@@ -1,0 +1,143 @@
+# Spec — my-office MVP
+
+> Playbook stage: 2. Design. Input: `intent/intent.md`. Next artifact: `plan.md`.
+> Status: **draft for review**. Open decisions are in §8.
+
+## 1. Overview
+
+A single-user web app on `localhost` for Italian-language Q&A over the user's own documents.
+All processing (parsing, embeddings, generation) runs on the local machine.
+
+```
+Browser (React SPA, Italian UI)
+   │  HTTP + SSE, same origin
+   ▼
+FastAPI backend ── 127.0.0.1:8000, serves API and the built SPA
+   ├─ SQLite (one file): documents, chunks, FTS5 index, sqlite-vec index, conversations
+   ├─ data dir: original uploaded files
+   └─ llama-server ×2 on loopback: chat model (GPU), embedding model
+```
+
+Stack: Python 3.12 + `uv`, FastAPI, SQLite ≥ 3.45 with FTS5 and the `sqlite-vec` extension
+(verified: the uv-managed Python 3.12 ships SQLite 3.53 with FTS5 and extension loading),
+React + Vite + TypeScript, llama.cpp `llama-server` built with CUDA.
+
+## 2. Documents (ingestion)
+
+- **FR-1** The user uploads one or more files from the Documents page. Accepted: `.pdf`, `.txt`, `.md`.
+- **FR-2** Each upload is stored under the data dir by document id. Its SHA-256 is recorded, and
+  re-uploading identical content is rejected as a duplicate.
+- **FR-3** Text extraction:
+  - PDFs use their text layer, one record per page. Use a permissively licensed parser (`pypdf` or
+    `pypdfium2`). Avoid PyMuPDF because it is AGPL.
+  - `.txt` and `.md` files are a single "page 1".
+- **FR-4** A PDF page with no extractable text is skipped. If a whole PDF has no text, the document
+  is marked `failed` with the Italian message "Nessun testo trovato (le scansioni non sono ancora
+  supportate)".
+- **FR-5** Chunking is per page, roughly 800 characters with about 15% overlap, and **a chunk never
+  spans two pages**, so every chunk maps to exactly one (document, page).
+- **FR-6** Each chunk is embedded (sqlite-vec) and indexed for keywords (FTS5, with diacritics
+  removed so "perché" matches "perche").
+- **FR-7** Ingestion runs in the background. Document status goes `processing` → `ready` | `failed`,
+  and the UI shows it without a manual page reload.
+- **FR-8** Deleting a document removes its file, its chunks, and its vector and FTS rows. Answers
+  already saved in conversations keep their citation text, but the link shows "documento eliminato".
+- **FR-9** Limits: 50 MB per file. Unsupported types and oversize files get a clear Italian error,
+  and nothing is stored.
+
+## 3. Retrieval and answers
+
+- **FR-10** Hybrid search: the top 20 results from vector search and the top 20 from FTS5 are fused
+  with Reciprocal Rank Fusion (k = 60). The top 6 chunks become the answer context.
+- **FR-11** The prompt gives the model the numbered sources `[1]…[n]` (file name, page, text) and
+  instructs it to:
+  - answer in Italian;
+  - use only those sources;
+  - cite them inline as `[n]`;
+  - output a fixed sentinel when the sources don't contain the answer.
+- **FR-12** The answer streams token by token to the UI (SSE). At the end, the server sends the
+  citation list. Each `[n]` the model actually used is resolved to (document id, file name, page,
+  excerpt). Out-of-range `[n]` markers are removed.
+- **FR-13** No-answer handling: if retrieval returns no chunks, or the model emits the sentinel, or
+  the answer has no valid citation, the reply is exactly "Non ho trovato la risposta nei tuoi
+  documenti." and has no citations.
+- **FR-14** Clicking a citation opens the original file. PDFs open in a new tab at the cited page
+  (`#page=N`). `.txt`/`.md` files open as plain text.
+
+## 4. Conversations
+
+- **FR-15** Every question/answer pair is persisted (with citations) in a conversation. A
+  conversation's title is the first question, truncated to 60 characters.
+- **FR-16** The sidebar lists conversations, most recently updated first. The user can open one,
+  continue it, start a new one or delete one.
+- **FR-17** Follow-up questions:
+  - Generation gets the last 3 turns of history.
+  - The retrieval query is the current question, concatenated with the previous user question when
+    the conversation has one.
+- **FR-18** Conversations survive backend restarts.
+
+## 5. Models
+
+- **FR-19** Disk budget for all GGUF files together: **≤ 4 GB**.
+  - Chat: an instruction-tuned model of about 3–4B parameters, quantized at about Q4, that fits in
+    8 GB VRAM with an 8k context.
+  - Embeddings: a multilingual model of 1 GB or less that handles Italian.
+
+  The plan picks the exact files, and the user confirms the sizes before anything is downloaded.
+- **FR-20** The binary and model paths come from environment variables (`LLAMA_SERVER`,
+  `MODELS_DIR`). The data dir defaults to `~/.local/share/my-office` (`DATA_DIR`).
+- **FR-21** `GET /api/health` reports whether the backend, the chat model and the embedding model
+  are reachable. When a model is down, the UI shows an Italian banner instead of failing silently.
+
+## 6. Non-functional
+
+- **NFR-1 Local only.** Every network endpoint the backend binds to or calls is restricted to
+  loopback:
+  - the backend binds only to `127.0.0.1`;
+  - configured llama-server URLs must point to loopback hosts, and startup is refused otherwise;
+  - no telemetry and no external fonts or CDNs in the SPA.
+- **NFR-2 File safety.** Files are served only by document id, never by a user-supplied path.
+  Uploaded file names are sanitized and used only for display.
+- **NFR-3 Testability.** The LLM and the embedder sit behind small interfaces with fake
+  implementations. `uv run pytest` passes with no models, no GPU and no network.
+- **NFR-4 Dependencies.** No torch or CUDA Python wheels. Linting uses ruff (Python) and ESLint
+  (TypeScript), and both pass in CI-equivalent local commands.
+- **NFR-5 Responsiveness (soft target, measured manually).** On the RTX 2070, the first answer
+  token appears within 5 s for a 6-chunk context.
+
+## 7. Acceptance criteria
+
+Each item is checked by an automated test (T) using fakes, or manually with real models (M).
+
+| ID | Criterion | How |
+|----|-----------|-----|
+| AC-1 | Uploading a 3-page PDF, a `.txt` and a `.md` file yields `ready` documents, with chunks mapped to the correct pages | T |
+| AC-2 | A text-less PDF ends `failed` with the scan message. Oversize and unsupported files are rejected and nothing is stored | T |
+| AC-3 | A duplicate upload is rejected | T |
+| AC-4 | Hybrid search returns a chunk that only FTS finds and a chunk that only vector search finds | T |
+| AC-5 | The fake LLM's `[1]`, `[3]` and `[9]` (with 6 sources) yield exactly two citations, with the correct doc and page | T |
+| AC-6 | No retrieved chunks, the sentinel, or no valid citation each produce the exact no-answer reply | T |
+| AC-7 | Deleting a document removes its file, chunks, FTS rows and vector rows | T |
+| AC-8 | Conversations persist across an app restart (new DB connection) and can be continued | T |
+| AC-9 | Startup is refused when a llama-server URL is not loopback. The file endpoint rejects unknown ids | T |
+| AC-10 | `uv run pytest`, `ruff check`, and `npm run lint && npm run build` all pass with no models present | T |
+| AC-11 | On 5–10 sample Italian documents, at least 8 of 10 golden questions are answered correctly with the right page, and 2 out-of-scope questions get the no-answer reply | M (eval script) |
+| AC-12 | Clicking a PDF citation opens the original at the cited page | M (Playwright later) |
+
+## 8. Open decisions (need the user's call before the plan)
+
+- **D1 — Who starts llama-server?**
+  - (a) The backend launches both llama-server processes as child processes and stops them on
+    exit. This is "one command" UX and closer to upstream, but adds process-supervision code.
+  - (b) A script `scripts/serve-models.sh` starts them, and the backend only connects. This is
+    simpler and keeps NFR-3 trivial.
+
+  *Recommendation: (b) for the MVP; revisit as a later intent.*
+- **D2 — Sample documents for AC-11.**
+  - (a) A script generates synthetic Italian invoices, contracts and meeting notes. This is
+    reproducible and safe to commit.
+  - (b) The user supplies real documents, kept out of git.
+
+  *Recommendation: (a), optionally plus (b) locally.*
+- **D3 — llama.cpp build.** Build from source with CUDA 12.2 (`nvcc` is present). Prebuilt release
+  binaries may not run on Ubuntu 20.04's glibc. *Recommendation: source build via a committed script.*
