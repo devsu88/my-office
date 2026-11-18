@@ -1,0 +1,203 @@
+# Plan — my-office MVP
+
+> Playbook stage: 3. Build (plan). Input: `spec/spec.md` (FR-1…21, NFR-1…5, AC-1…12, D1–D3).
+> Once approved, this plan is committed as `plan/plan.md` on `docs/plan` and merged to `main`.
+> If the implementation diverges, `plan/plan.md` is updated in the same commit.
+
+## Context
+
+The intent and the spec are approved and on `main`. The repo has no code yet. This plan breaks the
+MVP into vertical slices. Each slice:
+- lives on its own branch (`chore/…`, `feat/…`);
+- has its tests written first;
+- ends green on a single verification command;
+- is merged to `main` only after the user reviews it.
+
+## Verified environment facts (2026-11-19)
+
+- **Python and SQLite:** the uv-managed Python 3.12.14 ships SQLite 3.53.1, with FTS5 and
+  `enable_load_extension`. That is enough for `sqlite-vec`.
+- **Build tools:**
+  - CUDA 12.2 (`nvcc`), gcc 9.4, glibc 2.31.
+  - The system **cmake is 3.16**, but llama.cpp's CUDA backend needs **≥ 3.18**. The build uses
+    `uvx cmake` (the PyPI cmake wheel, about 30 MB), so no system packages change.
+  - Latest llama.cpp release tag: `v1.0.0`. The build script pins it.
+- **Disk:** about 11 GB free.
+- **Models** (sizes from the HF API, all Apache-2.0):
+  - chat: `unsloth/Qwen3.5-4B-GGUF` → `Qwen3.5-4B-Q4_K_M.gguf`, **2.74 GB** (no `mmproj`, since we
+    have no vision);
+  - embeddings: `Qwen/Qwen3-Embedding-0.6B-GGUF` → `Qwen3-Embedding-0.6B-Q8_0.gguf`, **0.64 GB**,
+    1024 dimensions;
+  - total **3.38 GB**, within FR-19's 4 GB budget.
+- **Qwen3.5 thinks by default.** Thinking must be disabled with
+  `chat_template_kwargs: {"enable_thinking": false}` on every request and `--reasoning-budget 0` on
+  the server. Any leftover `<think>…</think>` block is also stripped defensively.
+
+## Repo layout (target)
+
+```
+backend/            pyproject.toml (uv), app/, tests/
+  app/config.py     env settings + loopback validation (NFR-1, AC-9)
+  app/db.py         connection factory, schema, sqlite-vec loading
+  app/llm.py        Embedder/ChatModel protocols + llama-server HTTP clients
+  app/ingest.py     parse → chunk → embed → index (FR-1…9)
+  app/search.py     hybrid FTS5 + vec, RRF (FR-10)
+  app/answer.py     prompt, citation resolution, no-answer rules (FR-11…13)
+  app/main.py       FastAPI routes, SSE, static SPA, file serving (FR-14…18, 21)
+  tests/conftest.py fake embedder + scripted fake chat model, tmp DATA_DIR
+frontend/           Vite + React + TS + ESLint, Italian strings in one module
+scripts/            build_llama.sh, download_models.sh, serve-models.sh,
+                    make_samples.py, eval.py, eval/golden.json
+plan/plan.md
+```
+
+## Slices
+
+### 0. `chore/scaffold`
+
+- `backend/pyproject.toml`:
+  - runtime deps: `fastapi`, `uvicorn`, `python-multipart`, `httpx`, `pypdf` (BSD), `sqlite-vec`;
+  - dev deps: `pytest`, `ruff`;
+  - no torch.
+- `frontend/`: Vite React-TS template plus ESLint.
+- Root `.gitignore`: `.venv`, `node_modules`, `dist`, `models/`, `vendor/llama.cpp`, data dir.
+- Update the `CLAUDE.md` Commands section, adding the healthy outputs. This becomes the playbook's
+  single verification command:
+  `cd backend && uv run pytest && uv run ruff check . && cd ../frontend && npm run lint && npm run build`
+- Proof: a smoke test that imports `app.main` and `GET /api/health` returns 200. Lint and build are
+  green.
+
+### 1. `feat/llama-setup` (D1, D3, FR-19, FR-20)
+
+- **`scripts/build_llama.sh`:**
+  - shallow-clones the pinned tag into `vendor/llama.cpp` (gitignored);
+  - runs `uvx cmake -B build -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=75 -DLLAMA_CURL=OFF`;
+  - builds only the `llama-server` target;
+  - prints the binary path, then deletes the build intermediates to save disk.
+- **`scripts/download_models.sh`:**
+  - prints each file's size and asks for confirmation;
+  - downloads with `curl -L` into `models/`;
+  - checks the downloaded size against the HF API.
+- **`scripts/serve-models.sh`** starts both servers and stops them together on Ctrl-C:
+  - chat on `127.0.0.1:8081`: `-ngl 99 -c 8192 --jinja --reasoning-budget 0`;
+  - embeddings on `127.0.0.1:8082`: `--embedding --pooling last -ngl 99 -c 2048`.
+- Proof (manual, with real models): the compiled binary runs; `curl` on `/v1/chat/completions` returns
+  Italian text with no `<think>`; `/v1/embeddings` returns 1024 dimensions.
+
+### 2. `feat/ingest` (FR-1…9, AC-1, AC-2, AC-3, AC-7)
+
+- **Schema** (`db.py`):
+  - `documents(id, name, sha256 UNIQUE, mime, status, error, pages, created_at)`;
+  - `chunks(id, document_id, page, ord, text)`;
+  - `chunks_fts` FTS5 with `content=chunks`, `tokenize='unicode61 remove_diacritics 2'`;
+  - `chunks_vec` vec0 table `float[1024]`; its dimension is checked against the embedder at startup.
+  - `PRAGMA foreign_keys=ON`.
+- **Pipeline** (`ingest.py`):
+  - read the PDF with `pypdf`, page by page;
+  - per-page chunker of about 800 characters, 15% overlap, breaking on whitespace;
+  - embed in batches;
+  - write documents, chunks, FTS and vec rows in one transaction.
+- **Background work:** FastAPI `BackgroundTasks` for the MVP, with a single worker.
+  - The status is polled by the UI.
+  - Documents left `processing` at startup are marked `failed` with the message "interrotto".
+- **Files:** stored as `DATA_DIR/files/<id><ext>`; the original name is used only for display.
+  - The size limit is enforced while streaming the upload.
+  - On rejection, nothing is written.
+- **Tests:** a fixture builds PDFs in memory with `pypdf` (for the blank and text pages), plus
+  `.txt` and `.md` files. Each AC gets its own test.
+
+### 3. `feat/search` (FR-10, AC-4)
+
+- `search.py`:
+  - FTS5 `MATCH` with the query sanitized into quoted terms, so user input can't inject FTS syntax;
+  - vec0 KNN for the query vector;
+  - RRF with k = 60; returns the top 6.
+- The query embedding uses the Qwen3-Embedding instruct prefix
+  (`Instruct: …\nQuery: <q>`); documents are embedded with no prefix.
+- AC-4 test: the fake embedder maps chosen texts to chosen vectors, so one chunk is reachable only by
+  keyword and another only by vector.
+
+### 4. `feat/answer` (FR-11…13, AC-5, AC-6)
+
+- `answer.py`:
+  - builds the prompt: an Italian system prompt, numbered sources and a sentinel token
+    (`NESSUNA_RISPOSTA`);
+  - the chat client streams from the OpenAI-compatible `/v1/chat/completions`, with
+    `enable_thinking: false`;
+  - after the stream ends: strip `<think>` blocks; parse `[n]`; drop out-of-range markers; resolve
+    citations.
+- The no-answer rule applies exactly as FR-13 states.
+- **SSE** (`POST /api/conversations/{id}/messages`):
+  - events: `token`, then `final` (with the cleaned text and citations), or `error`;
+  - because the stream may show markers that get removed later, the UI replaces the streamed text
+    with the `final` text.
+- **Tests:** a scripted fake chat model drives the `[1] [3] [9]` case, the sentinel case, the
+  no-chunks case and the no-valid-citation case.
+
+### 5. `feat/conversations` (FR-15…18, FR-21, AC-8, AC-9)
+
+- **Tables:**
+  - `conversations(id, title, created_at, updated_at)`;
+  - `messages(id, conversation_id, role, content, citations_json, created_at)`.
+- **API:** list, create, get (with messages), and delete conversations; post a message (SSE).
+- **History:** the last 3 turns go into generation. The retrieval query is the current question
+  plus the previous user question.
+- **`config.py`:**
+  - refuses startup if `CHAT_URL` or `EMBED_URL` doesn't point to a loopback host (`127.0.0.0/8`,
+    `::1`, `localhost`);
+  - uvicorn is started with `--host 127.0.0.1`.
+- **Health:** `GET /api/health` pings both llama-servers with a short timeout.
+- **Files:** `GET /api/documents/{id}/file` looks up by id only; an unknown id returns 404.
+- **Tests:**
+  - AC-8: write, then reopen the DB with a new connection, then continue the conversation;
+  - AC-9: a non-loopback URL makes startup fail; an unknown file id returns 404.
+
+### 6. `feat/ui` (FR-7, FR-12, FR-14, FR-16, FR-21, AC-10)
+
+- Two views: **Documenti** (upload, status list polled every 2 s, delete) and **Chat** (conversation
+  sidebar and the message thread).
+- SSE is read with `fetch` plus a `ReadableStream` reader, because `EventSource` can't POST.
+- Citation chips link to `/api/documents/{id}/file#page=N` in a new tab.
+- A banner appears when `/api/health` reports a model down.
+- All strings live in `src/strings.it.ts`. No external fonts or CDNs (NFR-1).
+- The production build is served by FastAPI from `frontend/dist`. In development, the Vite proxy
+  forwards `/api` to `:8000`.
+- Proof: `npm run lint && npm run build`. Manual check in the browser; Playwright comes later.
+
+### 7. `feat/eval` (D2, AC-11, AC-12)
+
+- **`scripts/make_samples.py`:**
+  - run with `uv run --with reportlab` (BSD), so reportlab stays out of the app's dependencies;
+  - generates about 8 synthetic Italian PDF and Markdown documents (invoices, a supply contract,
+    meeting minutes) into `samples/`, which is committed;
+  - also generates `scripts/eval/golden.json`: 10 answerable questions with the expected file, page
+    and a key fact, plus 2 out-of-scope questions.
+- **`scripts/eval.py`:**
+  - uploads the samples through the API and asks every question;
+  - checks for the key fact (normalized substring), the cited file and page, and the exact
+    no-answer reply;
+  - prints a score; the target is at least 8/10 correct plus 2/2 no-answer.
+- Proof (manual, real models): run the eval, record the score in the PR or merge notes, and click one
+  PDF citation (AC-12).
+
+## Out of this plan (follow-up candidates)
+
+Two items from playbook stage 5 come once code exists, as their own small tasks:
+- `REVIEW.md`;
+- a verifier subagent in `.claude/agents/`.
+
+A format-on-edit hook is only an option, since you declined hooks during `/init`. The process
+supervisor, OCR and the rest of the future intents stay out.
+
+## Verification (each slice + end to end)
+
+1. Per slice: the single verification command from slice 0 exits 0, and the new AC tests are listed
+   in the output.
+2. End to end, once on real hardware:
+   - `scripts/build_llama.sh` → `scripts/download_models.sh` → `scripts/serve-models.sh`;
+   - `cd backend && uv run uvicorn app.main:app --host 127.0.0.1 --port 8000`;
+   - open `http://127.0.0.1:8000`, upload the samples, ask questions, open a citation, restart the
+     backend and continue the conversation;
+   - finally run `scripts/eval.py`.
+3. Disk hygiene: delete the llama.cpp build intermediates after the build. Keep one `.venv`. Don't
+   touch the uv cache.
