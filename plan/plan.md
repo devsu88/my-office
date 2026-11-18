@@ -45,7 +45,7 @@ backend/            pyproject.toml (uv), app/, tests/
   app/answer.py     prompt, citation resolution, no-answer rules (FR-11…13)
   app/main.py       FastAPI routes, SSE, static SPA, file serving (FR-14…18, 21)
   tests/conftest.py fake embedder + scripted fake chat model, tmp DATA_DIR
-frontend/           Vite + React + TS + ESLint, Italian strings in one module
+frontend/           Vite + React + TS + oxlint, Italian strings in one module
 scripts/            build_llama.sh, download_models.sh, serve-models.sh,
                     make_samples.py, eval.py, eval/golden.json
 plan/plan.md
@@ -59,7 +59,7 @@ plan/plan.md
   - runtime deps: `fastapi`, `uvicorn`, `python-multipart`, `httpx`, `pypdf` (BSD), `sqlite-vec`;
   - dev deps: `pytest`, `ruff`;
   - no torch.
-- `frontend/`: Vite React-TS template plus ESLint.
+- `frontend/`: Vite React-TS template; its default linter is oxlint (not ESLint). Vite 8 needs Node ≥ 22.12, so the repo pins Node 26.12.1 in `.nvmrc`.
 - Root `.gitignore`: `.venv`, `node_modules`, `dist`, `models/`, `vendor/llama.cpp`, data dir.
 - Update the `CLAUDE.md` Commands section, adding the healthy outputs. This becomes the playbook's
   single verification command:

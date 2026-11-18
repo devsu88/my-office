@@ -100,8 +100,8 @@ React + Vite + TypeScript, llama.cpp `llama-server` built with CUDA.
   Uploaded file names are sanitized and used only for display.
 - **NFR-3 Testability.** The LLM and the embedder sit behind small interfaces with fake
   implementations. `uv run pytest` passes with no models, no GPU and no network.
-- **NFR-4 Dependencies.** No torch or CUDA Python wheels. Linting uses ruff (Python) and ESLint
-  (TypeScript), and both pass in CI-equivalent local commands.
+- **NFR-4 Dependencies.** No torch or CUDA Python wheels. Linting uses ruff (Python) and oxlint
+  (TypeScript, the Vite template default), and both pass in CI-equivalent local commands.
 - **NFR-5 Responsiveness (soft target, measured manually).** On the RTX 2070, the first answer
   token appears within 5 s for a 6-chunk context.
 

@@ -46,4 +46,19 @@ Everything in English: code, comments, commit messages, and playbook artifacts (
 
 ## Commands
 
-None yet — add build/test/lint commands here as soon as code exists.
+Node: the frontend needs Node ≥ 22.12 (Vite 8); the default `node` here is 22.11, so always run
+`source ~/.nvm/nvm.sh && nvm use` (reads `.nvmrc`, 26.12.1) before npm commands.
+
+Single verification command — must exit 0 before any task is reported done:
+
+```bash
+(cd backend && uv run pytest -q && uv run ruff check . && uv run ruff format --check .) && \
+(cd frontend && source ~/.nvm/nvm.sh && nvm use --silent && npm run lint && npm run build)
+```
+
+Healthy output: `N passed`, `All checks passed!`, `N files already formatted`, oxlint with no
+errors, `✓ built in …`.
+
+- Single backend test: `cd backend && uv run pytest -q tests/test_smoke.py::test_health_returns_ok`
+- Dev servers: `cd backend && uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload` and
+  `cd frontend && npm run dev` (Vite proxies `/api` to :8000).
