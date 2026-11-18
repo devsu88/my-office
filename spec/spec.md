@@ -1,7 +1,7 @@
 # Spec — my-office MVP
 
 > Playbook stage: 2. Design. Input: `intent/intent.md`. Next artifact: `plan.md`.
-> Status: **draft for review**. Open decisions are in §8.
+> Status: **ready for approval**. Decisions are recorded in §8.
 
 ## 1. Overview
 
@@ -124,20 +124,14 @@ Each item is checked by an automated test (T) using fakes, or manually with real
 | AC-11 | On 5–10 sample Italian documents, at least 8 of 10 golden questions are answered correctly with the right page, and 2 out-of-scope questions get the no-answer reply | M (eval script) |
 | AC-12 | Clicking a PDF citation opens the original at the cited page | M (Playwright later) |
 
-## 8. Open decisions (need the user's call before the plan)
+## 8. Decisions (resolved with the user)
 
-- **D1 — Who starts llama-server?**
-  - (a) The backend launches both llama-server processes as child processes and stops them on
-    exit. This is "one command" UX and closer to upstream, but adds process-supervision code.
-  - (b) A script `scripts/serve-models.sh` starts them, and the backend only connects. This is
-    simpler and keeps NFR-3 trivial.
-
-  *Recommendation: (b) for the MVP; revisit as a later intent.*
-- **D2 — Sample documents for AC-11.**
-  - (a) A script generates synthetic Italian invoices, contracts and meeting notes. This is
-    reproducible and safe to commit.
-  - (b) The user supplies real documents, kept out of git.
-
-  *Recommendation: (a), optionally plus (b) locally.*
-- **D3 — llama.cpp build.** Build from source with CUDA 12.2 (`nvcc` is present). Prebuilt release
-  binaries may not run on Ubuntu 20.04's glibc. *Recommendation: source build via a committed script.*
+- **D1 — llama-server lifecycle.** A committed script, `scripts/serve-models.sh`, starts both
+  llama-server processes on loopback. The backend only connects to them and never spawns processes.
+  A built-in process supervisor is a future intent.
+- **D2 — Evaluation documents.** A committed script generates synthetic Italian invoices, contracts
+  and meeting notes, plus the golden question set used for AC-11. The user may add real documents
+  locally, outside git.
+- **D3 — llama.cpp build.** A committed script builds `llama-server` from source with CUDA 12.2
+  (`nvcc` is present). Prebuilt release binaries are not used, because they may not run on
+  Ubuntu 20.04's glibc.
