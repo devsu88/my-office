@@ -26,6 +26,9 @@ a committed artifact that the next stage reads; do not skip ahead.
 
 When Claude repeats the same mistake twice, add a correction to this file. Keep this file under a page.
 
+`AGENTS.md` mirrors this file for other coding agents: apply every change to both files in the same
+commit. Only the first three lines differ (the verification command checks this).
+
 ## Git
 
 - One branch per stage/feature: `docs/<topic>`, `feat/<topic>`, `fix/<topic>`.
@@ -52,6 +55,7 @@ Node: the frontend needs Node ≥ 22.12 (Vite 8); the default `node` here is 22.
 Single verification command — must exit 0 before any task is reported done:
 
 ```bash
+diff <(tail -n +4 CLAUDE.md) <(tail -n +4 AGENTS.md) && \
 (cd backend && uv run pytest -q && uv run ruff check . && uv run ruff format --check .) && \
 (cd frontend && source ~/.nvm/nvm.sh && nvm use --silent && npm run lint && npm run build)
 ```
