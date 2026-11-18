@@ -60,5 +60,8 @@ Healthy output: `N passed`, `All checks passed!`, `N files already formatted`, o
 errors, `✓ built in …`.
 
 - Single backend test: `cd backend && uv run pytest -q tests/test_smoke.py::test_health_returns_ok`
+- Local models (one-time, needs the user's go-ahead — disk!): `scripts/build_llama.sh` →
+  `scripts/download_models.sh` (asks to confirm sizes) → `scripts/serve-models.sh` (chat :8081,
+  embeddings :8082, loopback only). `vendor/` and `models/` are gitignored.
 - Dev servers: `cd backend && uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload` and
   `cd frontend && npm run dev` (Vite proxies `/api` to :8000).
