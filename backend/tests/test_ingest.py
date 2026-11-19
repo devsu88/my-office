@@ -1,0 +1,258 @@
+import json
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+from io import BytesIO
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from pypdf import PdfReader
+
+from app import db, ingest
+from app.llm import LlamaEmbedder
+from app.main import create_app
+from tests.conftest import FakeEmbedder, make_pdf
+
+LONG = " ".join(f"parola{i}" for i in range(400))  # ~4000 chars: several chunks
+
+
+def upload(client, name: str, content: bytes):
+    return client.post("/api/documents", files={"file": (name, content)})
+
+
+def documents(client) -> dict[str, dict]:
+    return {d["name"]: d for d in client.get("/api/documents").json()}
+
+
+@contextmanager
+def connect(settings) -> Iterator[sqlite3.Connection]:
+    conn = db.connect(settings.db_path)
+    try:
+        with conn:
+            yield conn
+    finally:
+        conn.close()
+
+
+def stored_files(settings) -> list[str]:
+    files_dir = settings.data_dir / "files"
+    return sorted(p.name for p in files_dir.iterdir()) if files_dir.exists() else []
+
+
+# --- fixtures and building blocks -------------------------------------------------------------
+
+
+def test_pdf_fixture_round_trips():
+    reader = PdfReader(BytesIO(make_pdf(["PAGINA UNO testo", None])))
+    assert "PAGINA UNO" in reader.pages[0].extract_text()
+    assert reader.pages[1].extract_text().strip() == ""
+
+
+def test_chunks_respect_size_overlap_and_cover_every_word():
+    chunks = ingest.chunk_text(LONG, size=800, overlap=120)
+    assert len(chunks) > 4
+    assert all(len(c) <= 800 for c in chunks)
+    for previous, current in zip(chunks, chunks[1:], strict=False):
+        assert previous.split()[-1] in current.split()  # consecutive chunks overlap
+    covered = {w for c in chunks for w in c.split()}
+    assert covered == set(LONG.split())
+
+
+def test_chunk_text_handles_short_and_empty_text():
+    assert ingest.chunk_text("  ciao \n mondo  ") == ["ciao mondo"]
+    assert ingest.chunk_text(" \n ") == []
+
+
+def test_llama_embedder_posts_batch_and_orders_by_index():
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/v1/embeddings"
+        texts = json.loads(request.content)["input"]
+        data = [{"index": i, "embedding": [float(i)]} for i in range(len(texts))]
+        return httpx.Response(200, json={"data": list(reversed(data))})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler), base_url="http://127.0.0.1:8082")
+    assert LlamaEmbedder(client).embed(["a", "b", "c"]) == [[0.0], [1.0], [2.0]]
+
+
+# --- AC-1: PDF, txt and md become ready, chunks mapped to the right pages ----------------------
+
+
+def test_ac1_pdf_txt_md_are_indexed_with_correct_pages(client, settings):
+    pdf = make_pdf([f"PAGINAUNO {LONG}", "PAGINADUE fattura numero 12", "PAGINATRE contratto"])
+    assert upload(client, "tre-pagine.pdf", pdf).status_code == 202
+    assert (
+        upload(client, "note.txt", b"Verbale della riunione.\nPresenti: tutti.").status_code == 202
+    )
+    assert upload(client, "appunti.md", b"# Titolo\n\nUn appunto in *markdown*.").status_code == 202
+
+    docs = documents(client)
+    assert {name: d["status"] for name, d in docs.items()} == {
+        "tre-pagine.pdf": "ready",
+        "note.txt": "ready",
+        "appunti.md": "ready",
+    }
+    assert docs["tre-pagine.pdf"]["pages"] == 3
+
+    with connect(settings) as conn:
+        rows = conn.execute(
+            "SELECT d.name, c.page, c.text FROM chunks c JOIN documents d ON d.id = c.document_id"
+        ).fetchall()
+        n_chunks = len(rows)
+        n_vec = conn.execute("SELECT count(*) FROM chunks_vec").fetchone()[0]
+        n_fts = conn.execute(
+            "SELECT count(*) FROM chunks_fts WHERE chunks_fts MATCH 'fattura'"
+        ).fetchone()[0]
+
+    pdf_pages = {}
+    for name, page, text in rows:
+        if name == "tre-pagine.pdf":
+            pdf_pages.setdefault(page, []).append(text)
+        else:
+            assert page == 1
+    assert sorted(pdf_pages) == [1, 2, 3]
+    assert len(pdf_pages[1]) > 1  # the long page is split into several chunks
+    markers = {1: "PAGINAUNO", 2: "PAGINADUE", 3: "PAGINATRE"}
+    for page, texts in pdf_pages.items():
+        others = [m for p, m in markers.items() if p != page]
+        assert all(not any(m in t for m in others) for t in texts)  # no chunk spans two pages
+    assert n_vec == n_chunks
+    assert n_fts == 1
+
+
+def test_blank_pdf_pages_are_skipped(client, settings):
+    upload(client, "con-bianca.pdf", make_pdf(["PRIMA pagina", None, "TERZA pagina"]))
+    assert documents(client)["con-bianca.pdf"]["status"] == "ready"
+    with connect(settings) as conn:
+        pages = [r[0] for r in conn.execute("SELECT page FROM chunks ORDER BY page")]
+    assert pages == [1, 3]
+
+
+def test_upload_name_is_sanitized_and_file_stored_by_id(client, settings):
+    response = upload(client, "../../etc/segreto.txt", b"contenuto")
+    assert response.status_code == 202
+    doc = response.json()
+    assert doc["name"] == "segreto.txt"
+    assert stored_files(settings) == [f"{doc['id']}.txt"]
+
+
+# --- AC-2: text-less PDF fails; oversize and unsupported files are rejected -------------------
+
+
+def test_ac2_textless_pdf_fails_with_scan_message(client):
+    upload(client, "scansione.pdf", make_pdf([None, None]))
+    doc = documents(client)["scansione.pdf"]
+    assert doc["status"] == "failed"
+    assert doc["error"] == "Nessun testo trovato (le scansioni non sono ancora supportate)"
+
+
+def test_ac2_unsupported_type_is_rejected_and_nothing_stored(client, settings):
+    response = upload(client, "lettera.docx", b"PK\x03\x04")
+    assert response.status_code == 415
+    assert "non supportato" in response.json()["detail"]
+    assert documents(client) == {}
+    assert stored_files(settings) == []
+
+
+def test_ac2_oversize_file_is_rejected_and_nothing_stored(client, settings, monkeypatch):
+    monkeypatch.setattr(ingest, "MAX_UPLOAD_BYTES", 1000)
+    response = upload(client, "grande.txt", b"x" * 1001)
+    assert response.status_code == 413
+    assert "troppo grande" in response.json()["detail"]
+    assert documents(client) == {}
+    assert stored_files(settings) == []
+
+
+# --- AC-3: duplicates ---------------------------------------------------------------------------
+
+
+def test_ac3_duplicate_content_is_rejected(client, settings):
+    assert upload(client, "a.txt", b"stesso contenuto").status_code == 202
+    response = upload(client, "b.txt", b"stesso contenuto")
+    assert response.status_code == 409
+    assert "già presente" in response.json()["detail"]
+    assert list(documents(client)) == ["a.txt"]
+    assert len(stored_files(settings)) == 1
+
+
+# --- AC-7: deleting a document removes file, chunks, FTS and vector rows ----------------------
+
+
+def test_ac7_delete_removes_file_chunks_fts_and_vectors(client, settings):
+    gone = upload(client, "da-eliminare.txt", f"elefante {LONG}".encode()).json()
+    kept = upload(client, "da-tenere.txt", b"giraffa nel parco").json()
+    with connect(settings) as conn:
+        gone_ids = [
+            r[0] for r in conn.execute("SELECT id FROM chunks WHERE document_id = ?", (gone["id"],))
+        ]
+    assert len(gone_ids) > 1
+
+    assert client.delete(f"/api/documents/{gone['id']}").status_code == 204
+    assert client.delete(f"/api/documents/{gone['id']}").status_code == 404
+
+    assert list(documents(client)) == ["da-tenere.txt"]
+    assert stored_files(settings) == [f"{kept['id']}.txt"]
+    with connect(settings) as conn:
+        assert (
+            conn.execute(
+                "SELECT count(*) FROM chunks WHERE document_id = ?", (gone["id"],)
+            ).fetchone()[0]
+            == 0
+        )
+
+        def fts(term: str) -> int:
+            sql = "SELECT count(*) FROM chunks_fts WHERE chunks_fts MATCH ?"
+            return conn.execute(sql, (term,)).fetchone()[0]
+
+        assert fts("elefante") == 0
+        assert fts("giraffa") == 1
+        conn.execute("INSERT INTO chunks_fts(chunks_fts) VALUES('integrity-check')")
+        vec_ids = {r[0] for r in conn.execute("SELECT rowid FROM chunks_vec")}
+        assert vec_ids.isdisjoint(gone_ids)
+        assert len(vec_ids) == 1
+
+
+# --- failures during processing -----------------------------------------------------------------
+
+
+class BrokenEmbedder:
+    def embed(self, texts):
+        raise httpx.ConnectError("connection refused")
+
+
+class WrongDimEmbedder(FakeEmbedder):
+    def __init__(self):
+        super().__init__(dim=8)
+
+
+@pytest.mark.parametrize(
+    ("bad_embedder", "message"),
+    [
+        (BrokenEmbedder(), "Modello di embedding non raggiungibile"),
+        (
+            WrongDimEmbedder(),
+            "Il modello di embedding restituisce vettori da 8 dimensioni invece di 1024",
+        ),
+    ],
+)
+def test_embedder_problems_mark_document_failed(settings, bad_embedder, message):
+    with TestClient(create_app(settings, bad_embedder)) as client:
+        upload(client, "doc.txt", b"testo da indicizzare")
+        doc = documents(client)["doc.txt"]
+    assert doc["status"] == "failed"
+    assert doc["error"] == message
+    with connect(settings) as conn:
+        assert conn.execute("SELECT count(*) FROM chunks").fetchone()[0] == 0
+
+
+def test_documents_left_processing_are_marked_interrupted_at_startup(settings, embedder):
+    settings.data_dir.mkdir(parents=True)
+    with connect(settings) as conn:
+        db.init_schema(conn)
+        conn.execute(
+            "INSERT INTO documents (name, sha256, mime, status) "
+            "VALUES ('x.txt', 'abc', 'text/plain', 'processing')"
+        )
+    with TestClient(create_app(settings, embedder)) as client:
+        doc = documents(client)["x.txt"]
+    assert (doc["status"], doc["error"]) == ("failed", "interrotto")

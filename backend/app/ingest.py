@@ -1,0 +1,233 @@
+"""Document ingestion: validate and store uploads, then parse → chunk → embed → index (FR-1…9)."""
+
+import hashlib
+import logging
+import sqlite3
+import threading
+from pathlib import Path
+from typing import BinaryIO
+from uuid import uuid4
+
+import httpx
+import sqlite_vec
+from pypdf import PdfReader
+
+from app import db
+from app.llm import Embedder
+
+log = logging.getLogger(__name__)
+
+SUPPORTED_TYPES = {".pdf": "application/pdf", ".txt": "text/plain", ".md": "text/markdown"}
+EXTENSIONS = {mime: ext for ext, mime in SUPPORTED_TYPES.items()}
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+CHUNK_SIZE = 800
+CHUNK_OVERLAP = 120  # 15%
+EMBED_BATCH = 16
+
+NO_TEXT_PDF_ERROR = "Nessun testo trovato (le scansioni non sono ancora supportate)"
+NO_TEXT_ERROR = "Nessun testo trovato"
+INTERRUPTED_ERROR = "interrotto"
+EMBEDDER_DOWN_ERROR = "Modello di embedding non raggiungibile"
+GENERIC_ERROR = "Errore durante l'elaborazione del file"
+
+DOCUMENT_COLUMNS = "id, name, mime, status, error, pages, created_at"
+
+# Single ingestion worker: documents are processed one at a time (GPU embedder, one SQLite writer).
+_worker = threading.Lock()
+
+
+class UploadRejected(Exception):
+    def __init__(self, status_code: int, message: str) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.message = message
+
+
+class IngestError(Exception):
+    """A processing failure whose message is shown to the user as is."""
+
+
+def display_name(raw: str | None) -> str:
+    """The upload's base name without path parts or control characters; used only for display."""
+    name = (raw or "").replace("\\", "/").rsplit("/", 1)[-1]
+    name = "".join(ch for ch in name if ch.isprintable()).strip()
+    return name[:255] or "documento"
+
+
+def file_path(files_dir: Path, doc_id: int, mime: str) -> Path:
+    return files_dir / f"{doc_id}{EXTENSIONS[mime]}"
+
+
+def get_document(conn: sqlite3.Connection, doc_id: int) -> dict | None:
+    row = conn.execute(
+        f"SELECT {DOCUMENT_COLUMNS} FROM documents WHERE id = ?", (doc_id,)
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def list_documents(conn: sqlite3.Connection) -> list[dict]:
+    rows = conn.execute(f"SELECT {DOCUMENT_COLUMNS} FROM documents ORDER BY id DESC")
+    return [dict(row) for row in rows]
+
+
+def store_upload(
+    conn: sqlite3.Connection, files_dir: Path, filename: str | None, stream: BinaryIO
+) -> dict:
+    """Validate and store an upload as a `processing` document. Nothing is kept on rejection."""
+    name = display_name(filename)
+    mime = SUPPORTED_TYPES.get(Path(name).suffix.lower())
+    if mime is None:
+        raise UploadRejected(415, "Tipo di file non supportato: puoi caricare PDF, .txt e .md.")
+
+    files_dir.mkdir(parents=True, exist_ok=True)
+    tmp = files_dir / f".upload-{uuid4().hex}.part"
+    digest = hashlib.sha256()
+    size = 0
+    try:
+        with tmp.open("wb") as out:
+            while block := stream.read(1 << 20):
+                size += len(block)
+                if size > MAX_UPLOAD_BYTES:
+                    limit_mb = MAX_UPLOAD_BYTES // (1024 * 1024)
+                    raise UploadRejected(413, f"File troppo grande: il limite è {limit_mb} MB.")
+                digest.update(block)
+                out.write(block)
+        try:
+            with conn:
+                cursor = conn.execute(
+                    "INSERT INTO documents (name, sha256, mime, status) "
+                    "VALUES (?, ?, ?, 'processing')",
+                    (name, digest.hexdigest(), mime),
+                )
+                doc_id = cursor.lastrowid
+                tmp.rename(file_path(files_dir, doc_id, mime))
+        except sqlite3.IntegrityError:
+            raise UploadRejected(
+                409,
+                "Questo file è già presente tra i tuoi documenti. "
+                "Se la sua elaborazione è fallita, eliminalo e caricalo di nuovo.",
+            ) from None
+    finally:
+        tmp.unlink(missing_ok=True)
+    return get_document(conn, doc_id)
+
+
+def delete_document(conn: sqlite3.Connection, files_dir: Path, doc_id: int) -> bool:
+    """Delete a document; chunks, FTS and vector rows follow via FK cascade and triggers."""
+    doc = get_document(conn, doc_id)
+    if doc is None:
+        return False
+    with conn:
+        conn.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
+    file_path(files_dir, doc_id, doc["mime"]).unlink(missing_ok=True)
+    return True
+
+
+def recover(conn: sqlite3.Connection, files_dir: Path) -> None:
+    """At startup: documents left `processing` by a previous run failed; drop partial uploads."""
+    with conn:
+        conn.execute(
+            "UPDATE documents SET status = 'failed', error = ? WHERE status = 'processing'",
+            (INTERRUPTED_ERROR,),
+        )
+    for partial in files_dir.glob(".upload-*.part"):
+        partial.unlink(missing_ok=True)
+
+
+def extract_pages(path: Path, mime: str) -> tuple[list[tuple[int, str]], int]:
+    """Return the (page number, text) pairs that have text, and the total page count."""
+    if mime == "application/pdf":
+        reader = PdfReader(path)
+        pages = [(n, page.extract_text() or "") for n, page in enumerate(reader.pages, start=1)]
+        return [(n, text) for n, text in pages if text.strip()], len(reader.pages)
+    raw = path.read_bytes()
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("latin-1")
+    return ([(1, text)] if text.strip() else []), 1
+
+
+def chunk_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> list[str]:
+    """Split one page's text into chunks of at most `size` chars, overlapping by about `overlap`,
+    breaking on whitespace whenever possible."""
+    text = " ".join(text.split())
+    chunks: list[str] = []
+    start = 0
+    while start < len(text):
+        end = min(start + size, len(text))
+        if end < len(text):
+            cut = text.rfind(" ", start, end + 1)
+            if cut > start + overlap:  # guarantees progress: the next start is after this one
+                end = cut
+        chunks.append(text[start:end].strip())
+        if end >= len(text):
+            break
+        next_start = end - overlap
+        space = text.find(" ", next_start, end)
+        start = space + 1 if space != -1 else next_start
+    return chunks
+
+
+def embed_all(embedder: Embedder, texts: list[str]) -> list[list[float]]:
+    vectors: list[list[float]] = []
+    for i in range(0, len(texts), EMBED_BATCH):
+        batch = embedder.embed(texts[i : i + EMBED_BATCH])
+        for vector in batch:
+            if len(vector) != db.EMBED_DIM:
+                raise IngestError(
+                    f"Il modello di embedding restituisce vettori da {len(vector)} dimensioni "
+                    f"invece di {db.EMBED_DIM}"
+                )
+        vectors.extend(batch)
+    return vectors
+
+
+def process_document(db_path: Path, files_dir: Path, doc_id: int, embedder: Embedder) -> None:
+    """Background task: index one `processing` document and mark it `ready` or `failed`."""
+    with _worker:
+        conn = db.connect(db_path)
+        try:
+            _process(conn, files_dir, doc_id, embedder)
+        finally:
+            conn.close()
+
+
+def _process(conn: sqlite3.Connection, files_dir: Path, doc_id: int, embedder: Embedder) -> None:
+    doc = get_document(conn, doc_id)
+    if doc is None or doc["status"] != "processing":
+        return  # deleted meanwhile, or already handled
+    try:
+        pages, page_count = extract_pages(file_path(files_dir, doc_id, doc["mime"]), doc["mime"])
+        chunks = [(page, chunk) for page, text in pages for chunk in chunk_text(text)]
+        if not chunks:
+            is_pdf = doc["mime"] == "application/pdf"
+            raise IngestError(NO_TEXT_PDF_ERROR if is_pdf else NO_TEXT_ERROR)
+        vectors = embed_all(embedder, [chunk for _, chunk in chunks])
+        with conn:
+            for ord_, ((page, chunk), vector) in enumerate(zip(chunks, vectors, strict=True)):
+                cursor = conn.execute(
+                    "INSERT INTO chunks (document_id, page, ord, text) VALUES (?, ?, ?, ?)",
+                    (doc_id, page, ord_, chunk),
+                )
+                conn.execute(
+                    "INSERT INTO chunks_vec (rowid, embedding) VALUES (?, ?)",
+                    (cursor.lastrowid, sqlite_vec.serialize_float32(vector)),
+                )
+            conn.execute(
+                "UPDATE documents SET status = 'ready', error = NULL, pages = ? WHERE id = ?",
+                (page_count, doc_id),
+            )
+        return
+    except IngestError as exc:
+        error = str(exc)
+    except httpx.HTTPError:
+        log.warning("Embedding server unreachable while indexing document %s", doc_id)
+        error = EMBEDDER_DOWN_ERROR
+    except Exception:
+        log.exception("Failed to index document %s", doc_id)
+        error = GENERIC_ERROR
+    with conn:
+        conn.execute(
+            "UPDATE documents SET status = 'failed', error = ? WHERE id = ?", (error, doc_id)
+        )
