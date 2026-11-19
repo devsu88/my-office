@@ -1,5 +1,7 @@
 import json
 import sqlite3
+import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from io import BytesIO
@@ -12,12 +14,13 @@ from pypdf import PdfReader
 from app import db, ingest
 from app.llm import LlamaEmbedder
 from app.main import create_app
-from tests.conftest import FakeEmbedder, make_pdf
+from tests.conftest import FakeEmbedder, make_pdf, upload_and_wait
 
 LONG = " ".join(f"parola{i}" for i in range(400))  # ~4000 chars: several chunks
 
 
 def upload(client, name: str, content: bytes):
+    """Upload without waiting: ingestion runs on the worker thread."""
     return client.post("/api/documents", files={"file": (name, content)})
 
 
@@ -80,11 +83,17 @@ def test_llama_embedder_posts_batch_and_orders_by_index():
 
 def test_ac1_pdf_txt_md_are_indexed_with_correct_pages(client, settings):
     pdf = make_pdf([f"PAGINAUNO {LONG}", "PAGINADUE fattura numero 12", "PAGINATRE contratto"])
-    assert upload(client, "tre-pagine.pdf", pdf).status_code == 202
+    assert upload_and_wait(client, "tre-pagine.pdf", pdf).status_code == 202
     assert (
-        upload(client, "note.txt", b"Verbale della riunione.\nPresenti: tutti.").status_code == 202
+        upload_and_wait(
+            client, "note.txt", b"Verbale della riunione.\nPresenti: tutti."
+        ).status_code
+        == 202
     )
-    assert upload(client, "appunti.md", b"# Titolo\n\nUn appunto in *markdown*.").status_code == 202
+    assert (
+        upload_and_wait(client, "appunti.md", b"# Titolo\n\nUn appunto in *markdown*.").status_code
+        == 202
+    )
 
     docs = documents(client)
     assert {name: d["status"] for name, d in docs.items()} == {
@@ -121,7 +130,7 @@ def test_ac1_pdf_txt_md_are_indexed_with_correct_pages(client, settings):
 
 
 def test_blank_pdf_pages_are_skipped(client, settings):
-    upload(client, "con-bianca.pdf", make_pdf(["PRIMA pagina", None, "TERZA pagina"]))
+    upload_and_wait(client, "con-bianca.pdf", make_pdf(["PRIMA pagina", None, "TERZA pagina"]))
     assert documents(client)["con-bianca.pdf"]["status"] == "ready"
     with connect(settings) as conn:
         pages = [r[0] for r in conn.execute("SELECT page FROM chunks ORDER BY page")]
@@ -129,7 +138,7 @@ def test_blank_pdf_pages_are_skipped(client, settings):
 
 
 def test_upload_name_is_sanitized_and_file_stored_by_id(client, settings):
-    response = upload(client, "../../etc/segreto.txt", b"contenuto")
+    response = upload_and_wait(client, "../../etc/segreto.txt", b"contenuto")
     assert response.status_code == 202
     doc = response.json()
     assert doc["name"] == "segreto.txt"
@@ -140,14 +149,14 @@ def test_upload_name_is_sanitized_and_file_stored_by_id(client, settings):
 
 
 def test_ac2_textless_pdf_fails_with_scan_message(client):
-    upload(client, "scansione.pdf", make_pdf([None, None]))
+    upload_and_wait(client, "scansione.pdf", make_pdf([None, None]))
     doc = documents(client)["scansione.pdf"]
     assert doc["status"] == "failed"
     assert doc["error"] == "Nessun testo trovato (le scansioni non sono ancora supportate)"
 
 
 def test_ac2_unsupported_type_is_rejected_and_nothing_stored(client, settings):
-    response = upload(client, "lettera.docx", b"PK\x03\x04")
+    response = upload_and_wait(client, "lettera.docx", b"PK\x03\x04")
     assert response.status_code == 415
     assert "non supportato" in response.json()["detail"]
     assert documents(client) == {}
@@ -156,7 +165,7 @@ def test_ac2_unsupported_type_is_rejected_and_nothing_stored(client, settings):
 
 def test_ac2_oversize_file_is_rejected_and_nothing_stored(client, settings, monkeypatch):
     monkeypatch.setattr(ingest, "MAX_UPLOAD_BYTES", 1000)
-    response = upload(client, "grande.txt", b"x" * 1001)
+    response = upload_and_wait(client, "grande.txt", b"x" * 1001)
     assert response.status_code == 413
     assert "troppo grande" in response.json()["detail"]
     assert documents(client) == {}
@@ -167,8 +176,8 @@ def test_ac2_oversize_file_is_rejected_and_nothing_stored(client, settings, monk
 
 
 def test_ac3_duplicate_content_is_rejected(client, settings):
-    assert upload(client, "a.txt", b"stesso contenuto").status_code == 202
-    response = upload(client, "b.txt", b"stesso contenuto")
+    assert upload_and_wait(client, "a.txt", b"stesso contenuto").status_code == 202
+    response = upload_and_wait(client, "b.txt", b"stesso contenuto")
     assert response.status_code == 409
     assert "già presente" in response.json()["detail"]
     assert list(documents(client)) == ["a.txt"]
@@ -179,8 +188,8 @@ def test_ac3_duplicate_content_is_rejected(client, settings):
 
 
 def test_ac7_delete_removes_file_chunks_fts_and_vectors(client, settings):
-    gone = upload(client, "da-eliminare.txt", f"elefante {LONG}".encode()).json()
-    kept = upload(client, "da-tenere.txt", b"giraffa nel parco").json()
+    gone = upload_and_wait(client, "da-eliminare.txt", f"elefante {LONG}".encode()).json()
+    kept = upload_and_wait(client, "da-tenere.txt", b"giraffa nel parco").json()
     with connect(settings) as conn:
         gone_ids = [
             r[0] for r in conn.execute("SELECT id FROM chunks WHERE document_id = ?", (gone["id"],))
@@ -237,7 +246,7 @@ class WrongDimEmbedder(FakeEmbedder):
 )
 def test_embedder_problems_mark_document_failed(settings, bad_embedder, message):
     with TestClient(create_app(settings, bad_embedder)) as client:
-        upload(client, "doc.txt", b"testo da indicizzare")
+        upload_and_wait(client, "doc.txt", b"testo da indicizzare")
         doc = documents(client)["doc.txt"]
     assert doc["status"] == "failed"
     assert doc["error"] == message
@@ -262,9 +271,9 @@ def test_documents_left_processing_are_marked_interrupted_at_startup(settings, e
 
 
 def test_deleted_document_id_is_not_reused(client):
-    first = upload(client, "a.txt", b"primo documento").json()
+    first = upload_and_wait(client, "a.txt", b"primo documento").json()
     assert client.delete(f"/api/documents/{first['id']}").status_code == 204
-    second = upload(client, "b.txt", b"secondo documento").json()
+    second = upload_and_wait(client, "b.txt", b"secondo documento").json()
     assert second["id"] != first["id"]
 
 
@@ -272,7 +281,38 @@ def test_deleted_document_id_is_not_reused(client):
 
 
 def test_fts_matches_without_diacritics(client, settings):
-    upload(client, "accenti.txt", "Perché la qualità è più alta?".encode())
+    upload_and_wait(client, "accenti.txt", "Perché la qualità è più alta?".encode())
     with connect(settings) as conn:
         sql = "SELECT count(*) FROM chunks_fts WHERE chunks_fts MATCH ?"
         assert conn.execute(sql, ("perche qualita piu",)).fetchone()[0] == 1
+
+
+# --- ingestion never runs on the request path (review finding, 2026-11-19) ----------------------
+
+
+class GatedEmbedder(FakeEmbedder):
+    """Blocks every embed call until the test opens the gate (or a safety timeout passes)."""
+
+    def __init__(self):
+        super().__init__()
+        self.gate = threading.Event()
+
+    def embed(self, texts):
+        self.gate.wait(timeout=3)
+        return super().embed(texts)
+
+
+def test_uploads_return_and_the_api_answers_while_ingestion_is_busy(settings):
+    embedder = GatedEmbedder()
+    with TestClient(create_app(settings, embedder)) as client:
+        started = time.monotonic()
+        for i in range(3):
+            assert upload(client, f"doc{i}.txt", f"documento {i}".encode()).status_code == 202
+        assert client.get("/api/health").status_code == 200
+        statuses = {d["status"] for d in client.get("/api/documents").json()}
+        assert time.monotonic() - started < 1.0  # nothing above waited for the embedder
+        assert statuses == {"processing"}
+
+        embedder.gate.set()
+        client.app.state.ingest_worker.join()
+        assert {d["status"] for d in client.get("/api/documents").json()} == {"ready"}

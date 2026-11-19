@@ -108,12 +108,16 @@ plan/plan.md
   - per-page chunker of about 800 characters, 15% overlap, breaking on whitespace;
   - embed in batches;
   - write documents, chunks, FTS and vec rows in one transaction.
-- **Background work:** FastAPI `BackgroundTasks` for the MVP, with a single worker (a lock
-  serializes ingestion).
+- **Background work:** one dedicated `IngestWorker` thread fed by a queue, started and stopped by
+  the app lifespan. Uploads only enqueue the document id. (First built with `BackgroundTasks` plus
+  a lock; the code review found that each queued upload then held a shared threadpool thread, so
+  ~40 uploads could freeze every endpoint.)
   - The status is polled by the UI.
   - Documents left `processing` at startup are marked `failed` with the message "interrotto".
 - **Files:** stored as `DATA_DIR/files/<id><ext>`; the original name is used only for display.
-  - The size limit is enforced while streaming the upload.
+  - The size limit is enforced while copying the upload into `DATA_DIR`, so an oversize file is
+    never stored there. Starlette has already received the whole body into its own temporary
+    file by then (deleted after the request): the limit does not stop the transfer itself.
   - On rejection, nothing is written.
 - **Tests:** a fixture builds PDFs in memory with `pypdf` (for the blank and text pages), plus
   `.txt` and `.md` files. Each AC gets its own test.

@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from app import db, search
 from app.db import EMBED_DIM
 from app.main import create_app
-from tests.conftest import FakeEmbedder
+from tests.conftest import FakeEmbedder, upload_and_wait
 
 
 def unit(*components: tuple[int, float]) -> list[float]:
@@ -38,7 +38,7 @@ DISTRACTORS = [f"Nota di magazzino numero {i}: scaffale {i} riordinato." for i i
 def build_index(settings, embedder) -> None:
     with TestClient(create_app(settings, embedder)) as client:
         for i, text in enumerate([KEYWORD_ONLY, VECTOR_ONLY, *DISTRACTORS]):
-            response = client.post("/api/documents", files={"file": (f"doc{i}.txt", text.encode())})
+            response = upload_and_wait(client, f"doc{i}.txt", text.encode())
             assert response.status_code == 202
         assert {d["status"] for d in client.get("/api/documents").json()} == {"ready"}
 

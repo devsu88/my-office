@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from typing import Annotated
 
 import httpx
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, HTTPException, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StringConstraints
@@ -44,6 +44,7 @@ def create_app(
     settings = settings or Settings.from_env()
     embedder = embedder or LlamaEmbedder.from_url(settings.embed_url)
     chat = chat or LlamaChat.from_url(settings.chat_url)
+    worker = ingest.IngestWorker(settings.db_path, settings.files_dir, embedder)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -54,9 +55,12 @@ def create_app(
             ingest.recover(conn, settings.files_dir)
         finally:
             conn.close()
+        worker.start()
         yield
+        worker.stop()
 
     app = FastAPI(title="my-office", lifespan=lifespan)
+    app.state.ingest_worker = worker
 
     def get_db() -> Iterator[sqlite3.Connection]:
         conn = db.connect(settings.db_path)
@@ -78,14 +82,12 @@ def create_app(
         return ingest.list_documents(conn)
 
     @app.post("/api/documents", status_code=202)
-    def upload_document(file: UploadFile, background: BackgroundTasks, conn: Conn) -> dict:
+    def upload_document(file: UploadFile, conn: Conn) -> dict:
         try:
             doc = ingest.store_upload(conn, settings.files_dir, file.filename, file.file)
         except ingest.UploadRejected as exc:
             raise HTTPException(exc.status_code, exc.message) from None
-        background.add_task(
-            ingest.process_document, settings.db_path, settings.files_dir, doc["id"], embedder
-        )
+        worker.submit(doc["id"])
         return doc
 
     @app.delete("/api/documents/{doc_id}", status_code=204)
