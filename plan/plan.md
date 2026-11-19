@@ -121,7 +121,8 @@ plan/plan.md
 ### 3. `feat/search` (FR-10, AC-4)
 
 - `search.py`:
-  - FTS5 `MATCH` with the query sanitized into quoted terms, so user input can't inject FTS syntax;
+  - FTS5 `MATCH` with the query sanitized into quoted terms joined by `OR` (recall first; bm25
+    ranks chunks matching more and rarer terms higher), so user input can't inject FTS syntax;
   - vec0 KNN for the query vector;
   - RRF with k = 60; returns the top 6.
 - The query embedding uses the Qwen3-Embedding instruct prefix
