@@ -85,6 +85,10 @@ plan/plan.md
   - embeddings on `127.0.0.1:8082`: `--embedding --pooling last -ngl 99 -c 2048`.
 - Proof (manual, with real models): the compiled binary runs; `curl` on `/v1/chat/completions` returns
   Italian text with no `<think>`; `/v1/embeddings` returns 1024 dimensions.
+- Process note: the build fix `faded96` (no embedded web UI) had no failing test, since there is
+  no harness for the build script; its evidence is the failed and then successful build log. The
+  exception was not recorded at the time (flagged by the code review); `CLAUDE.md` step 4 now
+  requires recording such exceptions in the fix commit.
 
 ### 2. `feat/ingest` (FR-1…9, AC-1, AC-2, AC-3, AC-7)
 
