@@ -7,7 +7,7 @@ EMBED_DIM = 1024
 
 SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS documents (
-    id         INTEGER PRIMARY KEY,
+    id         INTEGER PRIMARY KEY AUTOINCREMENT, -- never reused: ids end up in citations
     name       TEXT NOT NULL,
     sha256     TEXT NOT NULL UNIQUE,
     mime       TEXT NOT NULL,

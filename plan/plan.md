@@ -89,7 +89,9 @@ plan/plan.md
 ### 2. `feat/ingest` (FR-1…9, AC-1, AC-2, AC-3, AC-7)
 
 - **Schema** (`db.py`):
-  - `documents(id, name, sha256 UNIQUE, mime, status, error, pages, created_at)`;
+  - `documents(id, name, sha256 UNIQUE, mime, status, error, pages, created_at)`, with
+    `id AUTOINCREMENT` so a deleted document's id is never reused (stale ingestion tasks and saved
+    citations must not point at a newer document);
   - `chunks(id, document_id, page, ord, text)`;
   - `chunks_fts` FTS5 with `content=chunks`, `tokenize='unicode61 remove_diacritics 2'`;
   - `chunks_vec` vec0 table `float[1024]`; each embedder result is checked against this dimension
