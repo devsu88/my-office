@@ -256,3 +256,23 @@ def test_documents_left_processing_are_marked_interrupted_at_startup(settings, e
     with TestClient(create_app(settings, embedder)) as client:
         doc = documents(client)["x.txt"]
     assert (doc["status"], doc["error"]) == ("failed", "interrotto")
+
+
+# --- document ids are never reused (deleted docs must not alias new ones) ----------------------
+
+
+def test_deleted_document_id_is_not_reused(client):
+    first = upload(client, "a.txt", b"primo documento").json()
+    assert client.delete(f"/api/documents/{first['id']}").status_code == 204
+    second = upload(client, "b.txt", b"secondo documento").json()
+    assert second["id"] != first["id"]
+
+
+# --- FR-6: keyword search ignores diacritics ----------------------------------------------------
+
+
+def test_fts_matches_without_diacritics(client, settings):
+    upload(client, "accenti.txt", "Perché la qualità è più alta?".encode())
+    with connect(settings) as conn:
+        sql = "SELECT count(*) FROM chunks_fts WHERE chunks_fts MATCH ?"
+        assert conn.execute(sql, ("perche qualita piu",)).fetchone()[0] == 1
