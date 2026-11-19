@@ -237,7 +237,7 @@ class WrongDimEmbedder(FakeEmbedder):
 @pytest.mark.parametrize(
     ("bad_embedder", "message"),
     [
-        (BrokenEmbedder(), "Modello di embedding non raggiungibile"),
+        (BrokenEmbedder(), "Modello di embedding non raggiungibile."),
         (
             WrongDimEmbedder(),
             "Il modello di embedding restituisce vettori da 8 dimensioni invece di 1024",

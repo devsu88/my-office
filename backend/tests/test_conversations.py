@@ -4,7 +4,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import answer, db, main, search
+from app import db, main, search
 from app.config import Settings
 from app.main import create_app
 from tests.conftest import FakeEmbedder, ScriptedChat, make_pdf, upload_and_wait
@@ -166,7 +166,9 @@ def test_embedder_down_during_search_yields_error_and_saves_nothing(settings):
     with TestClient(create_app(settings, embedder, ScriptedChat(*ANSWER_TOKENS))) as client:
         _, conv_id = setup_conversation(client)
         embedder.fail = True
-        assert ask(client, conv_id, "Quanto è la penale?") == [("error", main.EMBEDDER_DOWN_ERROR)]
+        assert ask(client, conv_id, "Quanto è la penale?") == [
+            ("error", "Modello di embedding non raggiungibile.")
+        ]
         assert client.get(f"/api/conversations/{conv_id}").json()["messages"] == []
 
 
@@ -175,7 +177,7 @@ def test_chat_down_mid_stream_yields_error_and_saves_nothing(settings, embedder)
     with TestClient(create_app(settings, embedder, chat)) as client:
         _, conv_id = setup_conversation(client)
         events = ask(client, conv_id, "Quanto è la penale?")
-        assert events[-1] == ("error", answer.CHAT_DOWN_ERROR)
+        assert events[-1] == ("error", "Modello di chat non raggiungibile.")
         conversation = client.get(f"/api/conversations/{conv_id}").json()
         assert conversation["messages"] == [] and conversation["title"] is None
 

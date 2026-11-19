@@ -1,10 +1,19 @@
 import json
 from collections.abc import Iterator
-from typing import Protocol
+from typing import Literal, Protocol
 
 import httpx
 
 HEALTH_TIMEOUT = 2.0
+
+
+def model_error_message(error: httpx.HTTPError, model: Literal["chat", "embedding"]) -> str:
+    """The Italian message shown to the user for a failed llama-server call: "unreachable" only
+    when the server did not answer, otherwise the HTTP status it returned."""
+    if isinstance(error, httpx.HTTPStatusError):
+        code = error.response.status_code
+        return f"Il modello di {model} ha risposto con un errore (HTTP {code})."
+    return f"Modello di {model} non raggiungibile."
 
 
 class Embedder(Protocol):

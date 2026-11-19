@@ -101,7 +101,7 @@ def test_ac6_sentinel_or_no_valid_citation_gives_no_answer(tokens):
 
 def test_chat_failure_mid_stream_yields_an_italian_error_event():
     events = run(ScriptedChat("Il totale", " è", fail_after=1))
-    assert events[-1] == ("error", answer.CHAT_DOWN_ERROR)
+    assert events[-1] == ("error", "Modello di chat non raggiungibile.")
 
 
 # --- llama-server chat client ------------------------------------------------------------------

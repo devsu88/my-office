@@ -13,11 +13,10 @@ from pydantic import BaseModel, StringConstraints
 
 from app import answer, conversations, db, ingest, search
 from app.config import Settings
-from app.llm import ChatModel, Embedder, LlamaChat, LlamaEmbedder
+from app.llm import ChatModel, Embedder, LlamaChat, LlamaEmbedder, model_error_message
 
 log = logging.getLogger(__name__)
 
-EMBEDDER_DOWN_ERROR = "Modello di embedding non raggiungibile. Riprova tra poco."
 UNEXPECTED_ERROR = "Si è verificato un errore imprevisto. Riprova."
 FILE_MEDIA_TYPES = {
     "application/pdf": "application/pdf",
@@ -157,9 +156,9 @@ def create_app(
         retrieval_query = f"{previous} {question}" if previous else question
         try:
             hits = search.search(conn, embedder, retrieval_query)
-        except httpx.HTTPError:
-            log.warning("Embedding server unreachable while searching")
-            yield sse("error", EMBEDDER_DOWN_ERROR)
+        except httpx.HTTPError as exc:
+            log.warning("Embedding request failed while searching: %r", exc)
+            yield sse("error", model_error_message(exc, "embedding"))
             return
         for kind, payload in answer.answer_events(question, hits, chat, history):
             if kind == "final":

@@ -14,7 +14,7 @@ import sqlite_vec
 from pypdf import PdfReader
 
 from app import db
-from app.llm import Embedder
+from app.llm import Embedder, model_error_message
 
 log = logging.getLogger(__name__)
 
@@ -28,7 +28,6 @@ EMBED_BATCH = 16
 NO_TEXT_PDF_ERROR = "Nessun testo trovato (le scansioni non sono ancora supportate)"
 NO_TEXT_ERROR = "Nessun testo trovato"
 INTERRUPTED_ERROR = "interrotto"
-EMBEDDER_DOWN_ERROR = "Modello di embedding non raggiungibile"
 GENERIC_ERROR = "Errore durante l'elaborazione del file"
 
 DOCUMENT_COLUMNS = "id, name, mime, status, error, pages, created_at"
@@ -258,9 +257,9 @@ def _process(conn: sqlite3.Connection, files_dir: Path, doc_id: int, embedder: E
         return
     except IngestError as exc:
         error = str(exc)
-    except httpx.HTTPError:
-        log.warning("Embedding server unreachable while indexing document %s", doc_id)
-        error = EMBEDDER_DOWN_ERROR
+    except httpx.HTTPError as exc:
+        log.warning("Embedding request failed while indexing document %s: %r", doc_id, exc)
+        error = model_error_message(exc, "embedding")
     except Exception:
         log.exception("Failed to index document %s", doc_id)
         error = GENERIC_ERROR
