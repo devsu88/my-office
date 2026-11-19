@@ -59,11 +59,12 @@ Single verification command — must exit 0 before any task is reported done:
 ```bash
 diff <(tail -n +4 CLAUDE.md) <(tail -n +4 AGENTS.md) && \
 (cd backend && uv run pytest -q && uv run ruff check . ../scripts && uv run ruff format --check . ../scripts) && \
-(cd frontend && source ~/.nvm/nvm.sh && nvm use --silent && npm run lint && npm run build)
+(cd frontend && source ~/.nvm/nvm.sh && nvm use --silent && npm run lint && npm test && npm run build)
 ```
 
 Healthy output: `N passed`, `All checks passed!`, `N files already formatted`, oxlint with no
-errors, `✓ built in …`.
+errors, Vitest `Tests  N passed`, `✓ built in …`. Frontend tests: `src/*.test.tsx` (Vitest, jsdom,
+Testing Library; `fetch` is stubbed, no backend needed).
 
 - Single backend test: `cd backend && uv run pytest -q tests/test_smoke.py::test_health_returns_ok`
 - Local models (one-time, needs the user's go-ahead — disk!): `scripts/build_llama.sh` →
