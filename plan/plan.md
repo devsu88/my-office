@@ -115,7 +115,9 @@ plan/plan.md
   - The status is polled by the UI.
   - Documents left `processing` at startup are marked `failed` with the message "interrotto".
 - **Files:** stored as `DATA_DIR/files/<id><ext>`; the original name is used only for display.
-  - The size limit is enforced while streaming the upload.
+  - The size limit is enforced while copying the upload into `DATA_DIR`, so an oversize file is
+    never stored there. Starlette has already received the whole body into its own temporary
+    file by then (deleted after the request): the limit does not stop the transfer itself.
   - On rejection, nothing is written.
 - **Tests:** a fixture builds PDFs in memory with `pypdf` (for the blank and text pages), plus
   `.txt` and `.md` files. Each AC gets its own test.
