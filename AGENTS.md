@@ -22,8 +22,10 @@ a committed artifact that the next stage reads; do not skip ahead.
 4. **Build + Test** — every change ships with tests. Bug fixes: write and commit a failing test first,
    then make it pass without editing the test. When no automated test can reproduce the bug (build
    scripts, real-model behavior), say so in the fix commit and record the manual evidence there
-   (command output or measurement) — this was missed twice. Run the test/lint commands and confirm they pass
-   before reporting a task done; report failures verbatim.
+   (command output or measurement) — this was missed twice. Run `scripts/verify.sh` and confirm it
+   passes before reporting a task done; report failures verbatim. Then run the `verifier` subagent
+   (`.claude/agents/verifier.md`) in a fresh context: it runs the checks and the real app and
+   reports, it never fixes.
 5. **Review** — before asking for a merge, review the branch diff against `main` following
    `REVIEW.md` (e.g. `/code-review`). The agent that wrote the code does not approve it; the user
    approves merges.
@@ -56,17 +58,12 @@ Everything in English: code, comments, commit messages, and playbook artifacts (
 Node: the frontend needs Node ≥ 22.12 (Vite 8); the default `node` here is 22.11, so always run
 `source ~/.nvm/nvm.sh && nvm use` (reads `.nvmrc`, 26.12.1) before npm commands.
 
-Single verification command — must exit 0 before any task is reported done:
-
-```bash
-diff <(tail -n +4 CLAUDE.md) <(tail -n +4 AGENTS.md) && \
-(cd backend && uv run pytest -q && uv run ruff check . ../scripts && uv run ruff format --check . ../scripts) && \
-(cd frontend && source ~/.nvm/nvm.sh && nvm use --silent && npm run lint && npm test && npm run build)
-```
-
-Healthy output: `N passed`, `All checks passed!`, `N files already formatted`, oxlint with no
-errors, Vitest `Tests  N passed`, `✓ built in …`. Frontend tests: `src/*.test.tsx` (Vitest, jsdom,
-Testing Library; `fetch` is stubbed, no backend needed).
+Single verification command — must exit 0 before any task is reported done: `scripts/verify.sh`
+(this file and `AGENTS.md` in sync, backend pytest + ruff, frontend oxlint + Vitest + build; no
+models needed). Healthy output: `N passed`, `All checks passed!`, `N files already formatted`,
+oxlint with no errors, Vitest `Tests  N passed`, `✓ built in …`, `== verify: OK`.
+Frontend tests: `src/*.test.tsx` (Vitest, jsdom, Testing Library; `fetch` is stubbed, no backend
+needed).
 
 - Single backend test: `cd backend && uv run pytest -q tests/test_smoke.py::test_health_returns_ok`
 - Local models (one-time, needs the user's go-ahead — disk!): `scripts/build_llama.sh` →
