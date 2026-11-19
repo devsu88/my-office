@@ -17,6 +17,7 @@ from app.llm import ChatModel, Embedder, LlamaChat, LlamaEmbedder
 log = logging.getLogger(__name__)
 
 EMBEDDER_DOWN_ERROR = "Modello di embedding non raggiungibile. Riprova tra poco."
+UNEXPECTED_ERROR = "Si è verificato un errore imprevisto. Riprova."
 FILE_MEDIA_TYPES = {
     "application/pdf": "application/pdf",
     "text/plain": "text/plain; charset=utf-8",
@@ -140,23 +141,27 @@ def create_app(
     def _answer_stream(conv_id: int, question: str) -> Iterator[str]:
         conn = db.connect(settings.db_path)  # own connection: outlives the request handler
         try:
-            history, previous = conversations.context(conn, conv_id)
-            retrieval_query = f"{previous} {question}" if previous else question
-            try:
-                hits = search.search(conn, embedder, retrieval_query)
-            except httpx.HTTPError:
-                log.warning("Embedding server unreachable while searching")
-                yield sse("error", EMBEDDER_DOWN_ERROR)
-                return
-            for kind, payload in answer.answer_events(question, hits, chat, history):
-                if kind == "token":
-                    yield sse("token", payload)
-                elif kind == "error":
-                    yield sse("error", payload)
-                else:
-                    yield sse("final", conversations.save_turn(conn, conv_id, question, payload))
+            yield from _answer_events(conn, conv_id, question)
+        except Exception:
+            # Always end with `error` so the client never waits on a half-finished stream.
+            log.exception("Answer stream failed for conversation %s", conv_id)
+            yield sse("error", UNEXPECTED_ERROR)
         finally:
             conn.close()
+
+    def _answer_events(conn: sqlite3.Connection, conv_id: int, question: str) -> Iterator[str]:
+        history, previous = conversations.context(conn, conv_id)
+        retrieval_query = f"{previous} {question}" if previous else question
+        try:
+            hits = search.search(conn, embedder, retrieval_query)
+        except httpx.HTTPError:
+            log.warning("Embedding server unreachable while searching")
+            yield sse("error", EMBEDDER_DOWN_ERROR)
+            return
+        for kind, payload in answer.answer_events(question, hits, chat, history):
+            if kind == "final":
+                payload = conversations.save_turn(conn, conv_id, question, payload)
+            yield sse(kind, payload)
 
     return app
 

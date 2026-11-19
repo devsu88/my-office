@@ -27,7 +27,7 @@ Regole:
 - Se le fonti non contengono la risposta, rispondi soltanto: {SENTINEL}"""
 
 # Repeated after the question: with chat history (whose answers have no markers) the 4B model
-# otherwise often drops the citations. Measured on real models: 17/20 → 20/20.
+# otherwise often drops the citations. Measured on a follow-up: ~1/8 → 18/20 cited.
 CITATION_REMINDER = (
     "Rispondi solo con le fonti qui sopra e cita ogni affermazione con [n]. "
     f"Se le fonti non contengono la risposta, scrivi soltanto {SENTINEL}."

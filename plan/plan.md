@@ -166,7 +166,11 @@ plan/plan.md
   the previous user question.
 - **Prompt (found in the end-to-end run):** with history, the 4B model often dropped the
   citations, so FR-13 turned correct answers into the no-answer reply. A short citation reminder
-  after the question fixed it (17/20 → 20/20 on real models; out-of-scope still refused).
+  after the question mostly fixes it: on the hardest case (a follow-up after a cited answer) the
+  answer stays cited ~1/8 of the time without it and 18/20 with it. Out-of-scope questions are
+  still refused, and history ending in a no-answer reply doesn't hurt (8/8). Residual misses
+  degrade to the no-answer reply, never to an uncited claim; slice 7 should measure this.
+- **SSE robustness:** any unexpected exception still ends the stream with one `error` event.
 - **`config.py`:**
   - refuses startup if `CHAT_URL` or `EMBED_URL` doesn't point to a loopback host (`127.0.0.0/8`,
     `::1`, `localhost`);
