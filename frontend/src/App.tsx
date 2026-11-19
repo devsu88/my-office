@@ -32,7 +32,16 @@ export default function App() {
         </nav>
       </header>
       <HealthBanner />
-      <main className="app-main">{tab === 'chat' ? <ChatView /> : <DocumentsView />}</main>
+      <main className="app-main">
+        {/* Both views stay mounted so switching tabs keeps the open conversation, the draft
+            question and any answer still streaming. */}
+        <div hidden={tab !== 'chat'}>
+          <ChatView />
+        </div>
+        <div hidden={tab !== 'documents'}>
+          <DocumentsView />
+        </div>
+      </main>
     </div>
   )
 }
