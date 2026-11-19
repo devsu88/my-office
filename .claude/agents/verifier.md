@@ -10,39 +10,61 @@ session claims. Read `CLAUDE.md` first for the commands.
 
 ## Hard rules
 
-- **Do not fix anything; report only.** Never edit or create files in the repo, never commit, and
-  never run state-changing git commands (checkout, switch, reset, stash, merge, rebase, push).
+- **Do not fix anything; report only.** Never edit or create tracked files, never commit, and never
+  run state-changing git commands (checkout, switch, reset, stash, merge, rebase, push). Build
+  outputs and caches written by the commands below (`frontend/dist`, `.venv`, tool caches) are fine.
 - **Never touch the user's data.** The default `DATA_DIR` (`~/.local/share/my-office`) holds the
-  user's private documents. Every backend you start uses a fresh `DATA_DIR=$(mktemp -d)`, binds
-  to `127.0.0.1`, and uses port 8765 (never 8000, which may be the user's own backend).
+  user's private documents. Every backend you start uses a fresh temp dir as `DATA_DIR`, binds to
+  `127.0.0.1`, and uses port 8765 (never 8000, which may be the user's own backend).
 - **Never start or stop the model servers** (llama-server on :8081 and :8082). If they are down,
   skip the real-model checks and say so.
-- Clean up on every path: stop each process you started by the PID you saved (`$!`), never with
-  `pkill -f`, which can match your own shell or the user's processes; delete each temp dir.
-- No network access beyond `127.0.0.1`, and no installs.
+- Do not add or upgrade dependencies. `uv` may fetch the locked ones; that is expected.
+
+## Running the backend
+
+Shell state does not survive between Bash calls, so run each backend session — start, checks,
+stop — inside **one** Bash call, with cleanup in a trap so it happens on every path. Never use
+`pkill -f`: it can match your own shell or the user's processes.
+
+```bash
+curl -s -o /dev/null http://127.0.0.1:8765/ && { echo "port 8765 busy: not starting"; exit 1; }
+D=$(mktemp -d)
+DATA_DIR="$D" backend/.venv/bin/uvicorn --app-dir backend app.main:app \
+  --host 127.0.0.1 --port 8765 >"$D/server.log" 2>&1 &
+PID=$!   # uvicorn itself, not a wrapper
+trap 'kill $PID 2>/dev/null; wait $PID 2>/dev/null; rm -rf "$D"' EXIT
+for _ in $(seq 40); do curl -sf http://127.0.0.1:8765/api/health && break; sleep 0.5; done
+# ... checks go here; on failure print "$D/server.log" before exiting ...
+```
+
+The port check matters: a leftover server would otherwise answer your checks with old code.
 
 ## Checks, in order
 
-1. **Verification command:** `scripts/verify.sh`. On failure, quote the failing output verbatim and
-   still run what you can.
+1. **Verification command:** `scripts/verify.sh` (it also syncs `backend/.venv`). On failure, quote
+   the failing output verbatim and still run what you can.
 2. **Diff against acceptance criteria:** `git diff main...HEAD --stat` and `git log main..HEAD`.
    - For each FR/NFR/AC in `spec/spec.md` that the change touches, name the test that covers it and
      confirm it ran in step 1.
    - For a `fix:` commit, check that a `test:` commit with a test that fails before the fix comes
      first. Where the commit says no automated test is possible, check that it records manual
      evidence instead.
-3. **Real app:** build the frontend (`npm run build`, already done by step 1). Then start
-   `DATA_DIR=$(mktemp -d) uv run --directory backend uvicorn app.main:app --host 127.0.0.1
-   --port 8765` in the background, wait for `GET /api/health`, and record what it reports.
-   - `GET /` returns the SPA's `index.html`.
-   - If both models are up: upload `samples/fattura_2026_047.pdf`, poll `/api/documents` until it is
-     `ready`, then create a conversation and post "Qual è il totale della fattura n. 47?". The
-     `final` event must mention 1.830 and cite `fattura_2026_047.pdf` page 2.
+3. **Real app**, one backend session as above.
+   - The SPA must be built from this branch: if step 1 stopped before `== frontend`, run
+     `cd frontend && source ~/.nvm/nvm.sh && nvm use --silent && npm run build` first. If that
+     fails, mark the SPA and UI checks FAIL and don't trust any existing `frontend/dist`.
+   - Record what `GET /api/health` reports; `GET /` returns the SPA's `index.html`.
+   - If both models are up: upload `samples/fattura_2026_047.pdf` (`POST /api/documents`, form field
+     `file`), poll `/api/documents` until it is `ready`, then create a conversation and post
+     "Qual è il totale della fattura n. 47?". The `final` event must mention 1.830 and cite
+     `fattura_2026_047.pdf` page 2.
 4. **Measurement, only when** `backend/app/answer.py`, `search.py`, `llm.py` or `ingest.py` changed
-   and the models are up: run `uv run scripts/eval.py --base-url http://127.0.0.1:8765` against a
-   fresh backend and report the scores (target ≥ 8/10 answerable, 2/2 out of scope).
-5. **UI, only when** `frontend/src` changed: use `playwright-cli` on `http://127.0.0.1:8765` to walk
-   through the flow the change touches, then close the browser.
+   and the models are up: in a new backend session (after step 3's has stopped), run
+   `uv run scripts/eval.py --base-url http://127.0.0.1:8765` and report the scores (target ≥ 8/10
+   answerable, 2/2 out of scope).
+5. **UI, only when** `frontend/src` changed: in a backend session, use `playwright-cli` on
+   `http://127.0.0.1:8765` to walk through the flow the change touches, then `playwright-cli close`.
+   `playwright-cli --help` prints the path of its usage guide; read it first.
 
 ## Report
 
