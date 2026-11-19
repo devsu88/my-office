@@ -1,5 +1,7 @@
 import json
 import sqlite3
+import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from io import BytesIO
@@ -276,3 +278,34 @@ def test_fts_matches_without_diacritics(client, settings):
     with connect(settings) as conn:
         sql = "SELECT count(*) FROM chunks_fts WHERE chunks_fts MATCH ?"
         assert conn.execute(sql, ("perche qualita piu",)).fetchone()[0] == 1
+
+
+# --- ingestion never runs on the request path (review finding, 2026-11-19) ----------------------
+
+
+class GatedEmbedder(FakeEmbedder):
+    """Blocks every embed call until the test opens the gate (or a safety timeout passes)."""
+
+    def __init__(self):
+        super().__init__()
+        self.gate = threading.Event()
+
+    def embed(self, texts):
+        self.gate.wait(timeout=3)
+        return super().embed(texts)
+
+
+def test_uploads_return_and_the_api_answers_while_ingestion_is_busy(settings):
+    embedder = GatedEmbedder()
+    with TestClient(create_app(settings, embedder)) as client:
+        started = time.monotonic()
+        for i in range(3):
+            assert upload(client, f"doc{i}.txt", f"documento {i}".encode()).status_code == 202
+        assert client.get("/api/health").status_code == 200
+        statuses = {d["status"] for d in client.get("/api/documents").json()}
+        assert time.monotonic() - started < 1.0  # nothing above waited for the embedder
+        assert statuses == {"processing"}
+
+        embedder.gate.set()
+        client.app.state.ingest_worker.join()
+        assert {d["status"] for d in client.get("/api/documents").json()} == {"ready"}
