@@ -2,7 +2,7 @@
 
 import logging
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -25,6 +25,13 @@ Regole:
 - Dopo ogni affermazione cita la fonte con il suo numero tra parentesi quadre,
   ad esempio [1] o [2][3].
 - Se le fonti non contengono la risposta, rispondi soltanto: {SENTINEL}"""
+
+# Repeated after the question: with chat history (whose answers have no markers) the 4B model
+# otherwise often drops the citations. Measured on a follow-up: ~1/8 → 18/20 cited.
+CITATION_REMINDER = (
+    "Rispondi solo con le fonti qui sopra e cita ogni affermazione con [n]. "
+    f"Se le fonti non contengono la risposta, scrivi soltanto {SENTINEL}."
+)
 
 THINK_BLOCK = re.compile(r"<think>.*?(?:</think>|$)", re.DOTALL)
 MARKER_GROUP = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
@@ -54,14 +61,28 @@ Event = (
 )
 
 
-def build_messages(question: str, hits: list[Hit]) -> list[dict]:
+def strip_markers(text: str) -> str:
+    """Remove [n] markers, e.g. from past answers whose sources were numbered differently."""
+    return _tidy(MARKER_GROUP.sub("", text))
+
+
+def _tidy(text: str) -> str:
+    return MULTI_SPACE.sub(" ", SPACE_BEFORE_PUNCT.sub(r"\1", text)).strip()
+
+
+def build_messages(question: str, hits: list[Hit], history: Sequence[dict] = ()) -> list[dict]:
+    """System prompt, then past turns (plain role/content dicts), then sources + question."""
     sources = "\n\n".join(
         f"[{n}] {hit.document_name}, pagina {hit.page}\n{hit.text}"
         for n, hit in enumerate(hits, start=1)
     )
     return [
         {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": f"Fonti:\n\n{sources}\n\nDomanda: {question}"},
+        *history,
+        {
+            "role": "user",
+            "content": f"Fonti:\n\n{sources}\n\nDomanda: {question}\n\n{CITATION_REMINDER}",
+        },
     ]
 
 
@@ -81,7 +102,7 @@ def finalize(raw: str, hits: list[Hit]) -> Answer:
     text = MARKER_GROUP.sub(keep_valid, text)
     if not used:
         return NO_ANSWER_REPLY
-    text = MULTI_SPACE.sub(" ", SPACE_BEFORE_PUNCT.sub(r"\1", text)).strip()
+    text = _tidy(text)
     citations = [
         Citation(n, hits[n - 1].document_id, hits[n - 1].document_name, hits[n - 1].page,
                  hits[n - 1].text)
@@ -90,7 +111,9 @@ def finalize(raw: str, hits: list[Hit]) -> Answer:
     return Answer(text, citations)
 
 
-def answer_events(question: str, hits: list[Hit], chat: ChatModel) -> Iterator[Event]:
+def answer_events(
+    question: str, hits: list[Hit], chat: ChatModel, history: Sequence[dict] = ()
+) -> Iterator[Event]:
     """Yield `token` events while the model streams, then exactly one `final` or `error`.
 
     The streamed tokens are raw model output; clients must replace them with the `final` text,
@@ -100,7 +123,7 @@ def answer_events(question: str, hits: list[Hit], chat: ChatModel) -> Iterator[E
         return
     parts: list[str] = []
     try:
-        for token in chat.stream(build_messages(question, hits)):
+        for token in chat.stream(build_messages(question, hits, history)):
             parts.append(token)
             yield "token", token
     except httpx.HTTPError:

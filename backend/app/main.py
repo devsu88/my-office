@@ -1,18 +1,48 @@
+import json
+import logging
 import sqlite3
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from typing import Annotated
 
+import httpx
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, UploadFile
+from fastapi.responses import FileResponse, StreamingResponse
+from pydantic import BaseModel, StringConstraints
 
-from app import db, ingest
+from app import answer, conversations, db, ingest, search
 from app.config import Settings
-from app.llm import Embedder, LlamaEmbedder
+from app.llm import ChatModel, Embedder, LlamaChat, LlamaEmbedder
+
+log = logging.getLogger(__name__)
+
+EMBEDDER_DOWN_ERROR = "Modello di embedding non raggiungibile. Riprova tra poco."
+UNEXPECTED_ERROR = "Si è verificato un errore imprevisto. Riprova."
+FILE_MEDIA_TYPES = {
+    "application/pdf": "application/pdf",
+    "text/plain": "text/plain; charset=utf-8",
+    "text/markdown": "text/plain; charset=utf-8",  # FR-14: .md opens as plain text
+}
 
 
-def create_app(settings: Settings | None = None, embedder: Embedder | None = None) -> FastAPI:
+class QuestionIn(BaseModel):
+    question: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)
+    ]
+
+
+def sse(event: str, data: object) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+def create_app(
+    settings: Settings | None = None,
+    embedder: Embedder | None = None,
+    chat: ChatModel | None = None,
+) -> FastAPI:
     settings = settings or Settings.from_env()
     embedder = embedder or LlamaEmbedder.from_url(settings.embed_url)
+    chat = chat or LlamaChat.from_url(settings.chat_url)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -37,8 +67,10 @@ def create_app(settings: Settings | None = None, embedder: Embedder | None = Non
     Conn = Annotated[sqlite3.Connection, Depends(get_db)]
 
     @app.get("/api/health")
-    def health() -> dict[str, str]:
-        return {"status": "ok"}
+    def health() -> dict:
+        return {"status": "ok", "chat": chat.healthy(), "embeddings": embedder.healthy()}
+
+    # --- documents ------------------------------------------------------------------------------
 
     @app.get("/api/documents")
     def list_documents(conn: Conn) -> list[dict]:
@@ -59,6 +91,77 @@ def create_app(settings: Settings | None = None, embedder: Embedder | None = Non
     def delete_document(doc_id: int, conn: Conn) -> None:
         if not ingest.delete_document(conn, settings.files_dir, doc_id):
             raise HTTPException(404, "Documento non trovato")
+
+    @app.get("/api/documents/{doc_id}/file")
+    def document_file(doc_id: int, conn: Conn) -> FileResponse:
+        """NFR-2: files are looked up by document id only, never by a client-supplied path."""
+        doc = ingest.get_document(conn, doc_id)
+        path = ingest.file_path(settings.files_dir, doc_id, doc["mime"]) if doc else None
+        if path is None or not path.is_file():
+            raise HTTPException(404, "Documento non trovato")
+        return FileResponse(
+            path,
+            media_type=FILE_MEDIA_TYPES[doc["mime"]],
+            filename=doc["name"],
+            content_disposition_type="inline",
+        )
+
+    # --- conversations --------------------------------------------------------------------------
+
+    @app.get("/api/conversations")
+    def list_conversations(conn: Conn) -> list[dict]:
+        return conversations.list_all(conn)
+
+    @app.post("/api/conversations", status_code=201)
+    def create_conversation(conn: Conn) -> dict:
+        return conversations.create(conn)
+
+    @app.get("/api/conversations/{conv_id}")
+    def get_conversation(conv_id: int, conn: Conn) -> dict:
+        conversation = conversations.get(conn, conv_id)
+        if conversation is None:
+            raise HTTPException(404, "Conversazione non trovata")
+        return conversation
+
+    @app.delete("/api/conversations/{conv_id}", status_code=204)
+    def delete_conversation(conv_id: int, conn: Conn) -> None:
+        if not conversations.delete(conn, conv_id):
+            raise HTTPException(404, "Conversazione non trovata")
+
+    @app.post("/api/conversations/{conv_id}/messages")
+    def post_message(conv_id: int, body: QuestionIn, conn: Conn) -> StreamingResponse:
+        """Answer over SSE: `token`* then one `final` (the stored assistant message) or `error`.
+        The turn is persisted only when the answer completes."""
+        if not conversations.exists(conn, conv_id):
+            raise HTTPException(404, "Conversazione non trovata")
+        return StreamingResponse(
+            _answer_stream(conv_id, body.question), media_type="text/event-stream"
+        )
+
+    def _answer_stream(conv_id: int, question: str) -> Iterator[str]:
+        conn = db.connect(settings.db_path)  # own connection: outlives the request handler
+        try:
+            yield from _answer_events(conn, conv_id, question)
+        except Exception:
+            # Always end with `error` so the client never waits on a half-finished stream.
+            log.exception("Answer stream failed for conversation %s", conv_id)
+            yield sse("error", UNEXPECTED_ERROR)
+        finally:
+            conn.close()
+
+    def _answer_events(conn: sqlite3.Connection, conv_id: int, question: str) -> Iterator[str]:
+        history, previous = conversations.context(conn, conv_id)
+        retrieval_query = f"{previous} {question}" if previous else question
+        try:
+            hits = search.search(conn, embedder, retrieval_query)
+        except httpx.HTTPError:
+            log.warning("Embedding server unreachable while searching")
+            yield sse("error", EMBEDDER_DOWN_ERROR)
+            return
+        for kind, payload in answer.answer_events(question, hits, chat, history):
+            if kind == "final":
+                payload = conversations.save_turn(conn, conv_id, question, payload)
+            yield sse(kind, payload)
 
     return app
 

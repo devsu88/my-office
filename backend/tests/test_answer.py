@@ -6,22 +6,7 @@ import pytest
 from app import answer
 from app.llm import LlamaChat
 from app.search import Hit
-
-
-class ScriptedChat:
-    """Streams pre-written tokens and records the messages it was given."""
-
-    def __init__(self, *tokens: str, fail_after: int | None = None) -> None:
-        self.tokens = tokens
-        self.fail_after = fail_after
-        self.calls: list[list[dict]] = []
-
-    def stream(self, messages):
-        self.calls.append(messages)
-        for i, token in enumerate(self.tokens):
-            if self.fail_after is not None and i == self.fail_after:
-                raise httpx.ReadError("connection lost")
-            yield token
+from tests.conftest import ScriptedChat
 
 
 def hits(n: int = 6) -> list[Hit]:
@@ -55,7 +40,7 @@ def test_prompt_numbers_sources_with_file_and_page_and_asks_for_italian():
     assert "italiano" in system["content"] and answer.SENTINEL in system["content"]
     assert "[1] doc1.pdf, pagina 11\ntesto della fonte 1" in user["content"]
     assert "[2] doc2.pdf, pagina 12\ntesto della fonte 2" in user["content"]
-    assert user["content"].endswith("Domanda: Qual è il totale?")
+    assert user["content"].endswith(f"Domanda: Qual è il totale?\n\n{answer.CITATION_REMINDER}")
 
 
 # --- AC-5: citations ---------------------------------------------------------------------------
