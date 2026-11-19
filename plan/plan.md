@@ -225,7 +225,9 @@ plan/plan.md
   PDF citation (AC-12).
 - **Result (2026-11-19, RTX 2070, Qwen3.5-4B Q4_K_M + Qwen3-Embedding-0.6B Q8_0):** three runs,
   each 10/10 answerable (fact + expected file and page cited), 2/2 out-of-scope, 3/3 follow-ups.
-  AC-12 was checked in the slice 6 browser run (citation opens `…/file#page=2`).
+  AC-12, partly: the slice 6 browser run verified that the citation link targets
+  `…/file#page=2`, opens in a new tab and gets the PDF inline. Headless Chromium doesn't render
+  PDFs, so landing on the cited page still needs one manual click in a normal browser.
 - The verification command now also runs ruff on `scripts/`.
 
 ## Out of this plan (follow-up candidates)
