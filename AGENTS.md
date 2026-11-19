@@ -69,3 +69,6 @@ errors, `✓ built in …`.
   embeddings :8082, loopback only). `vendor/` and `models/` are gitignored.
 - Dev servers: `cd backend && uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload` and
   `cd frontend && npm run dev` (Vite proxies `/api` to :8000).
+- Backend env: `DATA_DIR` (default `~/.local/share/my-office`: SQLite DB + uploaded files),
+  `EMBED_URL` (default `http://127.0.0.1:8082`). Tests use `create_app(settings, FakeEmbedder())`
+  from `tests/conftest.py`, never the real servers.

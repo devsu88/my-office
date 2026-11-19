@@ -89,17 +89,27 @@ plan/plan.md
 ### 2. `feat/ingest` (FR-1…9, AC-1, AC-2, AC-3, AC-7)
 
 - **Schema** (`db.py`):
-  - `documents(id, name, sha256 UNIQUE, mime, status, error, pages, created_at)`;
+  - `documents(id, name, sha256 UNIQUE, mime, status, error, pages, created_at)`, with
+    `id AUTOINCREMENT` so a deleted document's id is never reused (stale ingestion tasks and saved
+    citations must not point at a newer document);
   - `chunks(id, document_id, page, ord, text)`;
   - `chunks_fts` FTS5 with `content=chunks`, `tokenize='unicode61 remove_diacritics 2'`;
-  - `chunks_vec` vec0 table `float[1024]`; its dimension is checked against the embedder at startup.
-  - `PRAGMA foreign_keys=ON`.
+  - `chunks_vec` vec0 table `float[1024]`; each embedder result is checked against this dimension
+    at ingestion time (a wrong size fails the document with a clear message). Not at startup: the
+    app must start even when the embedding server is down, so FR-21 can show its banner.
+  - Triggers keep `chunks_fts` and `chunks_vec` in sync with `chunks`, so deleting a document
+    cascades to both indexes.
+  - `PRAGMA foreign_keys=ON`, WAL journal.
+- **API:** one file per request — `POST /api/documents` (202 + the `processing` document;
+  415 unsupported type, 413 oversize, 409 duplicate, Italian `detail`), `GET /api/documents`,
+  `DELETE /api/documents/{id}` (204, 404). The UI sends one request per selected file.
 - **Pipeline** (`ingest.py`):
   - read the PDF with `pypdf`, page by page;
   - per-page chunker of about 800 characters, 15% overlap, breaking on whitespace;
   - embed in batches;
   - write documents, chunks, FTS and vec rows in one transaction.
-- **Background work:** FastAPI `BackgroundTasks` for the MVP, with a single worker.
+- **Background work:** FastAPI `BackgroundTasks` for the MVP, with a single worker (a lock
+  serializes ingestion).
   - The status is polled by the UI.
   - Documents left `processing` at startup are marked `failed` with the message "interrotto".
 - **Files:** stored as `DATA_DIR/files/<id><ext>`; the original name is used only for display.
