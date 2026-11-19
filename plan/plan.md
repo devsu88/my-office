@@ -139,9 +139,12 @@ plan/plan.md
     `enable_thinking: false`;
   - after the stream ends: strip `<think>` blocks; parse `[n]`; drop out-of-range markers; resolve
     citations.
+  - `[1, 3]` groups are normalized to `[1][3]`; citations keep the model's numbering.
 - The no-answer rule applies exactly as FR-13 states.
-- **SSE** (`POST /api/conversations/{id}/messages`):
-  - events: `token`, then `final` (with the cleaned text and citations), or `error`;
+- **Events:** `answer_events()` yields `token`, then exactly one `final` (with the cleaned text and
+  citations) or `error` (chat server down, Italian message). The SSE endpoint
+  (`POST /api/conversations/{id}/messages`) that sends these events is wired in slice 5, which
+  creates the conversations it belongs to, so no throwaway endpoint is built here:
   - because the stream may show markers that get removed later, the UI replaces the streamed text
     with the `final` text.
 - **Tests:** a scripted fake chat model drives the `[1] [3] [9]` case, the sentinel case, the
@@ -152,7 +155,8 @@ plan/plan.md
 - **Tables:**
   - `conversations(id, title, created_at, updated_at)`;
   - `messages(id, conversation_id, role, content, citations_json, created_at)`.
-- **API:** list, create, get (with messages), and delete conversations; post a message (SSE).
+- **API:** list, create, get (with messages), and delete conversations; post a message (SSE,
+  streaming slice 4's `answer_events()`; `CHAT_URL` joins the settings here).
 - **History:** the last 3 turns go into generation. The retrieval query is the current question
   plus the previous user question.
 - **`config.py`:**

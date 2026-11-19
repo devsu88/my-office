@@ -1,0 +1,145 @@
+import json
+
+import httpx
+import pytest
+
+from app import answer
+from app.llm import LlamaChat
+from app.search import Hit
+
+
+class ScriptedChat:
+    """Streams pre-written tokens and records the messages it was given."""
+
+    def __init__(self, *tokens: str, fail_after: int | None = None) -> None:
+        self.tokens = tokens
+        self.fail_after = fail_after
+        self.calls: list[list[dict]] = []
+
+    def stream(self, messages):
+        self.calls.append(messages)
+        for i, token in enumerate(self.tokens):
+            if self.fail_after is not None and i == self.fail_after:
+                raise httpx.ReadError("connection lost")
+            yield token
+
+
+def hits(n: int = 6) -> list[Hit]:
+    return [
+        Hit(chunk_id=100 + i, document_id=i, document_name=f"doc{i}.pdf", page=i + 10,
+            text=f"testo della fonte {i}", score=1 / (61 + i))
+        for i in range(1, n + 1)
+    ]  # fmt: skip
+
+
+def run(chat, question="Qual è il totale?", sources=None):
+    events = list(answer.answer_events(question, hits() if sources is None else sources, chat))
+    kinds = [kind for kind, _ in events]
+    assert kinds.count("final") + kinds.count("error") == 1 and kinds[-1] in {"final", "error"}
+    return events
+
+
+def final(events) -> answer.Answer:
+    kind, payload = events[-1]
+    assert kind == "final"
+    return payload
+
+
+# --- prompt ------------------------------------------------------------------------------------
+
+
+def test_prompt_numbers_sources_with_file_and_page_and_asks_for_italian():
+    messages = answer.build_messages("Qual è il totale?", hits(2))
+    system, user = messages
+    assert system["role"] == "system" and user["role"] == "user"
+    assert "italiano" in system["content"] and answer.SENTINEL in system["content"]
+    assert "[1] doc1.pdf, pagina 11\ntesto della fonte 1" in user["content"]
+    assert "[2] doc2.pdf, pagina 12\ntesto della fonte 2" in user["content"]
+    assert user["content"].endswith("Domanda: Qual è il totale?")
+
+
+# --- AC-5: citations ---------------------------------------------------------------------------
+
+
+def test_ac5_valid_markers_become_citations_and_out_of_range_ones_are_dropped():
+    chat = ScriptedChat("Il totale è 1.830 euro [1].", " La penale è del 2% [3]", "[9].")
+    events = run(chat)
+    assert [payload for kind, payload in events if kind == "token"] == list(chat.tokens)
+    result = final(events)
+    assert result.text == "Il totale è 1.830 euro [1]. La penale è del 2% [3]."
+    assert [(c.n, c.document_id, c.document_name, c.page) for c in result.citations] == [
+        (1, 1, "doc1.pdf", 11),
+        (3, 3, "doc3.pdf", 13),
+    ]
+    assert result.citations[0].excerpt == "testo della fonte 1"
+
+
+def test_grouped_and_repeated_markers_are_normalized():
+    result = final(run(ScriptedChat("Vale [1, 3, 7] e anche [3].")))
+    assert result.text == "Vale [1][3] e anche [3]."
+    assert [c.n for c in result.citations] == [1, 3]
+
+
+def test_think_blocks_are_stripped_before_parsing():
+    result = final(run(ScriptedChat("<think>forse [5]</think>", "Il totale è 10 euro [2].")))
+    assert result.text == "Il totale è 10 euro [2]."
+    assert [c.n for c in result.citations] == [2]
+
+
+# --- AC-6: the exact no-answer reply -----------------------------------------------------------
+
+
+def test_ac6_no_retrieved_chunks_gives_no_answer_without_calling_the_model():
+    chat = ScriptedChat("non dovrebbe essere chiamato [1]")
+    result = final(run(chat, sources=[]))
+    assert (result.text, result.citations) == (answer.NO_ANSWER, [])
+    assert chat.calls == []
+
+
+@pytest.mark.parametrize(
+    "tokens",
+    [
+        (answer.SENTINEL,),
+        ("Non lo so. ", answer.SENTINEL, " [1]"),
+        ("Il totale è 10 euro.",),  # no citation at all
+        ("Il totale è 10 euro [7][0].",),  # only out-of-range citations
+        ("<think>ragiono a lungo [1]",),  # unterminated thinking, nothing else
+    ],
+)
+def test_ac6_sentinel_or_no_valid_citation_gives_no_answer(tokens):
+    result = final(run(ScriptedChat(*tokens)))
+    assert (result.text, result.citations) == (answer.NO_ANSWER, [])
+
+
+# --- failures ----------------------------------------------------------------------------------
+
+
+def test_chat_failure_mid_stream_yields_an_italian_error_event():
+    events = run(ScriptedChat("Il totale", " è", fail_after=1))
+    assert events[-1] == ("error", answer.CHAT_DOWN_ERROR)
+
+
+# --- llama-server chat client ------------------------------------------------------------------
+
+
+def test_llama_chat_streams_content_deltas_with_thinking_disabled():
+    sent = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.update(json.loads(request.content))
+        chunks = [
+            {"choices": [{"delta": {"role": "assistant"}}]},
+            {"choices": [{"delta": {"reasoning_content": "hmm"}}]},
+            {"choices": [{"delta": {"content": "Ciao"}}]},
+            {"choices": [{"delta": {"content": " [1]."}}]},
+            {"choices": [{"delta": {}, "finish_reason": "stop"}]},
+        ]
+        body = "".join(f"data: {json.dumps(c)}\n\n" for c in chunks) + "data: [DONE]\n\n"
+        return httpx.Response(200, text=body, headers={"content-type": "text/event-stream"})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler), base_url="http://127.0.0.1:8081")
+    messages = [{"role": "user", "content": "ciao"}]
+    assert list(LlamaChat(client).stream(messages)) == ["Ciao", " [1]."]
+    assert sent["stream"] is True
+    assert sent["messages"] == messages
+    assert sent["chat_template_kwargs"] == {"enable_thinking": False}
