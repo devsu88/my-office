@@ -22,6 +22,8 @@ export default function ChatView() {
   const [question, setQuestion] = useState('')
   const [error, setError] = useState<string | null>(null)
   const threadEnd = useRef<HTMLDivElement>(null)
+  // Bumped by every selection, so a conversation that loads late can't override a newer choice.
+  const selection = useRef(0)
 
   const showError = (e: unknown) => setError(e instanceof ApiError ? e.message : strings.genericError)
 
@@ -50,18 +52,21 @@ export default function ChatView() {
 
   async function open(id: number) {
     if (pending) return
+    const current = ++selection.current
     setError(null)
     try {
       const conversation = await api.getConversation(id)
+      if (current !== selection.current) return
       setActiveId(id)
       setMessages(conversation.messages)
     } catch (e) {
-      showError(e)
+      if (current === selection.current) showError(e)
     }
   }
 
   function startNew() {
     if (pending) return
+    selection.current++
     setActiveId(null)
     setMessages([])
     setError(null)

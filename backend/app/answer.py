@@ -8,14 +8,13 @@ from typing import Literal
 
 import httpx
 
-from app.llm import ChatModel
+from app.llm import ChatModel, model_error_message
 from app.search import Hit
 
 log = logging.getLogger(__name__)
 
 NO_ANSWER = "Non ho trovato la risposta nei tuoi documenti."
 SENTINEL = "NESSUNA_RISPOSTA"
-CHAT_DOWN_ERROR = "Modello di chat non raggiungibile. Riprova tra poco."
 
 SYSTEM_PROMPT = f"""\
 Sei un assistente che risponde a domande sui documenti dell'utente.
@@ -126,8 +125,8 @@ def answer_events(
         for token in chat.stream(build_messages(question, hits, history)):
             parts.append(token)
             yield "token", token
-    except httpx.HTTPError:
-        log.warning("Chat server unreachable or failed mid-stream")
-        yield "error", CHAT_DOWN_ERROR
+    except httpx.HTTPError as exc:
+        log.warning("Chat request failed: %r", exc)
+        yield "error", model_error_message(exc, "chat")
         return
     yield "final", finalize("".join(parts), hits)
