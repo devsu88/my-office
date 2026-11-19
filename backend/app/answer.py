@@ -37,6 +37,16 @@ MARKER_GROUP = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
 SPACE_BEFORE_PUNCT = re.compile(r"[ \t]+([.,;:!?])")
 MULTI_SPACE = re.compile(r"[ \t]{2,}")
 
+# The UI shows answers as plain text, but the model copies markdown from the sources. Remove
+# emphasis, headings and inline code; keep list markers and look-alikes such as "2 * 3".
+MARKDOWN = [
+    (re.compile(r"(\*\*|__)(?=\S)(.+?)(?<=\S)\1"), r"\2"),  # **bold**, __bold__
+    (re.compile(r"(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])"), r"\1"),  # *italic*
+    (re.compile(r"(?<!\w)_(?=\S)([^_\n]+?)(?<=\S)_(?!\w)"), r"\1"),  # _italic_
+    (re.compile(r"`([^`\n]+)`"), r"\1"),  # `code`
+    (re.compile(r"^#{1,6}[ \t]+", re.MULTILINE), ""),  # # heading
+]
+
 
 @dataclass(frozen=True)
 class Citation:
@@ -90,6 +100,8 @@ def finalize(raw: str, hits: list[Hit]) -> Answer:
     text = THINK_BLOCK.sub("", raw).strip()
     if not text or SENTINEL in text:
         return NO_ANSWER_REPLY
+    for pattern, replacement in MARKDOWN:
+        text = pattern.sub(replacement, text)
 
     used: list[int] = []
 
