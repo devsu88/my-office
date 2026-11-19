@@ -8,6 +8,7 @@ from typing import Annotated
 import httpx
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StringConstraints
 
 from app import answer, conversations, db, ingest, search
@@ -162,6 +163,10 @@ def create_app(
             if kind == "final":
                 payload = conversations.save_turn(conn, conv_id, question, payload)
             yield sse(kind, payload)
+
+    # Last, so /api routes win. Skipped in development, where Vite serves the SPA.
+    if (settings.static_dir / "index.html").is_file():
+        app.mount("/", StaticFiles(directory=settings.static_dir, html=True), name="spa")
 
     return app
 

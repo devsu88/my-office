@@ -184,15 +184,23 @@ plan/plan.md
 
 ### 6. `feat/ui` (FR-7, FR-12, FR-14, FR-16, FR-21, AC-10)
 
-- Two views: **Documenti** (upload, status list polled every 2 s, delete) and **Chat** (conversation
-  sidebar and the message thread).
+- Two views: **Documenti** (upload, status list polled every 2 s while a document is processing,
+  delete) and **Chat** (conversation sidebar and the message thread). Selected files are uploaded
+  one request each; per-file errors (type, size, duplicate) are shown as the API words them.
+- A question with no open conversation creates one first. On `error` the question goes back into
+  the input, since the turn was not saved.
 - SSE is read with `fetch` plus a `ReadableStream` reader, because `EventSource` can't POST.
 - Citation chips link to `/api/documents/{id}/file#page=N` in a new tab.
 - A banner appears when `/api/health` reports a model down.
 - All strings live in `src/strings.it.ts`. No external fonts or CDNs (NFR-1).
-- The production build is served by FastAPI from `frontend/dist`. In development, the Vite proxy
-  forwards `/api` to `:8000`.
-- Proof: `npm run lint && npm run build`. Manual check in the browser; Playwright comes later.
+- The production build is served by FastAPI from `frontend/dist` (`Settings.static_dir`, mounted
+  after the API routes, skipped when there is no build). In development, the Vite proxy forwards
+  `/api` to `:8000`.
+- Proof: `npm run lint && npm run build`, a backend test for the static mount, and a manual
+  browser check with `playwright-cli` on real models: upload (incl. a rejected `.docx`), status
+  polling, question + follow-up with citations, citation opening `…/file#page=2` in a new tab
+  (AC-12), health banner, deleted-document chip, light/dark and 390 px width. Committed
+  Playwright tests come later.
 
 ### 7. `feat/eval` (D2, AC-11, AC-12)
 
@@ -201,12 +209,15 @@ plan/plan.md
   - generates about 8 synthetic Italian PDF and Markdown documents (invoices, a supply contract,
     meeting minutes) into `samples/`, which is committed;
   - also generates `scripts/eval/golden.json`: 10 answerable questions with the expected file, page
-    and a key fact, plus 2 out-of-scope questions.
+    and a key fact, plus 2 out-of-scope questions, plus 2–3 follow-up cases (a question asked after
+    a previous turn in the same conversation), because the only real-model regression so far
+    (uncited answers) appeared with history.
 - **`scripts/eval.py`:**
   - uploads the samples through the API and asks every question;
   - checks for the key fact (normalized substring), the cited file and page, and the exact
     no-answer reply;
-  - prints a score; the target is at least 8/10 correct plus 2/2 no-answer.
+  - prints a score; the target is at least 8/10 correct plus 2/2 no-answer. Follow-up cases are
+    reported separately (tracking the ~90% citation rate measured in slice 5).
 - Proof (manual, real models): run the eval, record the score in the PR or merge notes, and click one
   PDF citation (AC-12).
 
