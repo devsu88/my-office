@@ -148,6 +148,8 @@ plan/plan.md
   - after the stream ends: strip `<think>` blocks; parse `[n]`; drop out-of-range markers; resolve
     citations.
   - `[1, 3]` groups are normalized to `[1][3]`; citations keep the model's numbering.
+  - markdown emphasis, headings and inline code are removed, since the UI shows plain text and
+    the model copies markdown from the sources (found by the eval); list markers stay.
 - The no-answer rule applies exactly as FR-13 states.
 - **Events:** `answer_events()` yields `token`, then exactly one `final` (with the cleaned text and
   citations) or `error` (chat server down, Italian message). The SSE endpoint
