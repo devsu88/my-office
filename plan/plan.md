@@ -71,7 +71,9 @@ plan/plan.md
 
 - **`scripts/build_llama.sh`:**
   - shallow-clones the pinned tag into `vendor/llama.cpp` (gitignored);
-  - runs `uvx cmake -B build -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=75 -DLLAMA_CURL=OFF`;
+  - runs `uvx cmake -B build -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=75 -DBUILD_SHARED_LIBS=OFF
+    -DLLAMA_OPENSSL=OFF -DLLAMA_USE_PREBUILT_UI=OFF` (no embedded web UI: we have our own frontend,
+    and with a shallow clone llama.cpp would fetch the unpinned "latest" UI, which fails validation);
   - builds only the `llama-server` target;
   - prints the binary path, then deletes the build intermediates to save disk.
 - **`scripts/download_models.sh`:**

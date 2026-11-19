@@ -1,0 +1,71 @@
+# AGENTS.md
+
+This file provides guidance to AI coding agents (Codex, Cursor, Gemini CLI, …) working with code in this repository.
+
+## Project
+
+my-office: a local-first document assistant (RAG over the user's PDFs/text with page-level citations),
+inspired by [mfranzon/local-office](https://github.com/mfranzon/local-office). Write our own
+implementation — do not copy upstream code. Scope lives in `intent/intent.md`.
+
+## Development process — follow the AI-native SDLC playbook
+
+All work follows https://claude.com/resources/articles/the-ai-native-sdlc-playbook. Each stage ends with
+a committed artifact that the next stage reads; do not skip ahead.
+
+1. **Intent** — `intent/intent.md`, written with the user, approved before commit.
+2. **Design** — `spec.md` derived from the accepted intent, with testable acceptance criteria; flag
+   conflicts/open questions instead of guessing.
+3. **Plan** — use plan mode on the approved spec; commit `plan.md` only after the user accepts it.
+   No implementation before an accepted plan. If implementation diverges, update `plan.md` in the
+   same commit.
+4. **Build + Test** — every change ships with tests. Bug fixes: write and commit a failing test first,
+   then make it pass without editing the test. Run the test/lint commands and confirm they pass
+   before reporting a task done; report failures verbatim.
+5. **Review** — the agent that wrote the code does not approve it; the user approves merges.
+
+When Claude repeats the same mistake twice, add a correction to this file. Keep this file under a page.
+
+`AGENTS.md` mirrors this file for other coding agents: apply every change to both files in the same
+commit. Only the first three lines differ (the verification command checks this).
+
+## Git
+
+- One branch per stage/feature: `docs/<topic>`, `feat/<topic>`, `fix/<topic>`.
+- Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `chore:`).
+- Merge to `main` only after the user approves. Never push without explicit approval.
+
+## Language
+
+Everything in English: code, comments, commit messages, and playbook artifacts (intent/spec/plan).
+
+## Constraints
+
+- Fully local inference via llama.cpp (`llama-server`); no cloud LLM providers.
+- Hardware: RTX 2070 (8 GB VRAM), 16 GB RAM, Ubuntu 20.04, CUDA 12.2.
+- Disk is tight: confirm GGUF model sizes with the user before any download.
+- Python via `uv`; never install torch/CUDA Python wheels in the venv.
+- Tests must run without models (fake LLM and fake embedder).
+
+## Commands
+
+Node: the frontend needs Node ≥ 22.12 (Vite 8); the default `node` here is 22.11, so always run
+`source ~/.nvm/nvm.sh && nvm use` (reads `.nvmrc`, 26.12.1) before npm commands.
+
+Single verification command — must exit 0 before any task is reported done:
+
+```bash
+diff <(tail -n +4 CLAUDE.md) <(tail -n +4 AGENTS.md) && \
+(cd backend && uv run pytest -q && uv run ruff check . && uv run ruff format --check .) && \
+(cd frontend && source ~/.nvm/nvm.sh && nvm use --silent && npm run lint && npm run build)
+```
+
+Healthy output: `N passed`, `All checks passed!`, `N files already formatted`, oxlint with no
+errors, `✓ built in …`.
+
+- Single backend test: `cd backend && uv run pytest -q tests/test_smoke.py::test_health_returns_ok`
+- Local models (one-time, needs the user's go-ahead — disk!): `scripts/build_llama.sh` →
+  `scripts/download_models.sh` (asks to confirm sizes) → `scripts/serve-models.sh` (chat :8081,
+  embeddings :8082, loopback only). `vendor/` and `models/` are gitignored.
+- Dev servers: `cd backend && uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload` and
+  `cd frontend && npm run dev` (Vite proxies `/api` to :8000).
