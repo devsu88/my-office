@@ -1,0 +1,110 @@
+"""Grounded answers: prompt with numbered sources, stream, then resolve citations (FR-11…13)."""
+
+import logging
+import re
+from collections.abc import Iterator
+from dataclasses import dataclass
+from typing import Literal
+
+import httpx
+
+from app.llm import ChatModel
+from app.search import Hit
+
+log = logging.getLogger(__name__)
+
+NO_ANSWER = "Non ho trovato la risposta nei tuoi documenti."
+SENTINEL = "NESSUNA_RISPOSTA"
+CHAT_DOWN_ERROR = "Modello di chat non raggiungibile. Riprova tra poco."
+
+SYSTEM_PROMPT = f"""\
+Sei un assistente che risponde a domande sui documenti dell'utente.
+Regole:
+- Rispondi sempre in italiano, in modo breve e preciso.
+- Usa solo le informazioni delle fonti numerate che ricevi, mai conoscenze esterne.
+- Dopo ogni affermazione cita la fonte con il suo numero tra parentesi quadre,
+  ad esempio [1] o [2][3].
+- Se le fonti non contengono la risposta, rispondi soltanto: {SENTINEL}"""
+
+THINK_BLOCK = re.compile(r"<think>.*?(?:</think>|$)", re.DOTALL)
+MARKER_GROUP = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
+SPACE_BEFORE_PUNCT = re.compile(r"[ \t]+([.,;:!?])")
+MULTI_SPACE = re.compile(r"[ \t]{2,}")
+
+
+@dataclass(frozen=True)
+class Citation:
+    n: int  # the [n] marker in the answer text
+    document_id: int
+    document_name: str
+    page: int
+    excerpt: str
+
+
+@dataclass(frozen=True)
+class Answer:
+    text: str
+    citations: list[Citation]
+
+
+NO_ANSWER_REPLY = Answer(NO_ANSWER, [])
+
+Event = (
+    tuple[Literal["token"], str] | tuple[Literal["final"], Answer] | tuple[Literal["error"], str]
+)
+
+
+def build_messages(question: str, hits: list[Hit]) -> list[dict]:
+    sources = "\n\n".join(
+        f"[{n}] {hit.document_name}, pagina {hit.page}\n{hit.text}"
+        for n, hit in enumerate(hits, start=1)
+    )
+    return [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": f"Fonti:\n\n{sources}\n\nDomanda: {question}"},
+    ]
+
+
+def finalize(raw: str, hits: list[Hit]) -> Answer:
+    """Clean the streamed text and resolve its [n] markers against the numbered sources."""
+    text = THINK_BLOCK.sub("", raw).strip()
+    if not text or SENTINEL in text:
+        return NO_ANSWER_REPLY
+
+    used: list[int] = []
+
+    def keep_valid(match: re.Match) -> str:
+        valid = [n for n in map(int, match.group(1).split(",")) if 1 <= n <= len(hits)]
+        used.extend(n for n in valid if n not in used)
+        return "".join(f"[{n}]" for n in dict.fromkeys(valid))
+
+    text = MARKER_GROUP.sub(keep_valid, text)
+    if not used:
+        return NO_ANSWER_REPLY
+    text = MULTI_SPACE.sub(" ", SPACE_BEFORE_PUNCT.sub(r"\1", text)).strip()
+    citations = [
+        Citation(n, hits[n - 1].document_id, hits[n - 1].document_name, hits[n - 1].page,
+                 hits[n - 1].text)
+        for n in used
+    ]  # fmt: skip
+    return Answer(text, citations)
+
+
+def answer_events(question: str, hits: list[Hit], chat: ChatModel) -> Iterator[Event]:
+    """Yield `token` events while the model streams, then exactly one `final` or `error`.
+
+    The streamed tokens are raw model output; clients must replace them with the `final` text,
+    which has invalid markers removed (or is the no-answer reply)."""
+    if not hits:
+        yield "final", NO_ANSWER_REPLY
+        return
+    parts: list[str] = []
+    try:
+        for token in chat.stream(build_messages(question, hits)):
+            parts.append(token)
+            yield "token", token
+    except httpx.HTTPError:
+        log.warning("Chat server unreachable or failed mid-stream")
+        yield "error", CHAT_DOWN_ERROR
+        return
+    yield "final", finalize("".join(parts), hits)
