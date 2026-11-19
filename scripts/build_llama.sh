@@ -14,6 +14,8 @@ BIN_DIR="$ROOT/vendor/bin"
 command -v nvcc >/dev/null || { echo "nvcc not found: install the CUDA toolkit or add it to PATH" >&2; exit 1; }
 command -v uvx >/dev/null || { echo "uvx not found: install uv" >&2; exit 1; }
 
+# No embedded web UI: my-office has its own frontend, and with a shallow clone llama.cpp
+# would fetch the unpinned "latest" UI from Hugging Face, which fails validation.
 # The system cmake on Ubuntu 20.04 is 3.16; ggml-cuda needs >= 3.18, so use the PyPI wheel.
 CMAKE=(uvx --from "cmake>=3.18" cmake)
 
@@ -29,6 +31,7 @@ fi
   -DCMAKE_CUDA_ARCHITECTURES="$CUDA_ARCH" \
   -DBUILD_SHARED_LIBS=OFF \
   -DLLAMA_OPENSSL=OFF \
+  -DLLAMA_USE_PREBUILT_UI=OFF \
   -DLLAMA_BUILD_TESTS=OFF \
   -DLLAMA_BUILD_EXAMPLES=OFF
 
