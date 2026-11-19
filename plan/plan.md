@@ -189,6 +189,9 @@ plan/plan.md
   one request each; per-file errors (type, size, duplicate) are shown as the API words them.
 - A question with no open conversation creates one first. On `error` the question goes back into
   the input, since the turn was not saved.
+- Both views stay mounted (the inactive one is `hidden`), so switching tabs keeps the open
+  conversation, the draft and a streaming answer (code review fix; covered by the first Vitest
+  test, `src/App.test.tsx`).
 - SSE is read with `fetch` plus a `ReadableStream` reader, because `EventSource` can't POST.
 - Citation chips link to `/api/documents/{id}/file#page=N` in a new tab.
 - A banner appears when `/api/health` reports a model down.
