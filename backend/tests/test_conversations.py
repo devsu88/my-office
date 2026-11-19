@@ -238,3 +238,19 @@ def test_health_reports_models_down(settings):
             "chat": False,
             "embeddings": False,
         }
+
+
+class ExplodingEmbedder(SwitchableEmbedder):
+    def embed(self, texts):
+        if self.fail:
+            raise RuntimeError("unexpected bug")
+        return super().embed(texts)
+
+
+def test_unexpected_failure_still_ends_the_stream_with_an_error(settings):
+    embedder = ExplodingEmbedder()
+    with TestClient(create_app(settings, embedder, ScriptedChat(*ANSWER_TOKENS))) as client:
+        _, conv_id = setup_conversation(client)
+        embedder.fail = True
+        assert ask(client, conv_id, "Quanto è la penale?") == [("error", main.UNEXPECTED_ERROR)]
+        assert client.get(f"/api/conversations/{conv_id}").json()["messages"] == []
