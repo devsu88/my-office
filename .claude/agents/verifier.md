@@ -23,8 +23,10 @@ session claims. Read `CLAUDE.md` first for the commands.
 ## Running the backend
 
 Shell state does not survive between Bash calls, so run each backend session — start, checks,
-stop — inside **one** Bash call, with cleanup in a trap so it happens on every path. Never use
-`pkill -f`: it can match your own shell or the user's processes.
+stop — inside **one** Bash call, with cleanup in a trap so it happens on every path. Give that call
+an explicit timeout of 600000 ms (the default 120 s is too short with real models); if it still
+times out, report the check as `FAIL (timed out)`. Never use `pkill -f`: it can match your own
+shell or the user's processes.
 
 ```bash
 curl -s -o /dev/null http://127.0.0.1:8765/ && { echo "port 8765 busy: not starting"; exit 1; }
@@ -32,8 +34,10 @@ D=$(mktemp -d)
 DATA_DIR="$D" backend/.venv/bin/uvicorn --app-dir backend app.main:app \
   --host 127.0.0.1 --port 8765 >"$D/server.log" 2>&1 &
 PID=$!   # uvicorn itself, not a wrapper
-trap 'kill $PID 2>/dev/null; wait $PID 2>/dev/null; rm -rf "$D"' EXIT
-for _ in $(seq 40); do curl -sf http://127.0.0.1:8765/api/health && break; sleep 0.5; done
+# `set +e` first: under `set -e`, `wait` returns 143 and would abort the trap before `rm -rf`.
+trap 'set +e; playwright-cli close >/dev/null 2>&1; kill $PID 2>/dev/null; wait $PID 2>/dev/null; rm -rf "$D"' EXIT
+for _ in $(seq 40); do curl -sf http://127.0.0.1:8765/api/health >/dev/null && break; sleep 0.5; done
+curl -sf http://127.0.0.1:8765/api/health || { cat "$D/server.log"; exit 1; }
 # ... checks go here; on failure print "$D/server.log" before exiting ...
 ```
 
@@ -62,9 +66,16 @@ The port check matters: a leftover server would otherwise answer your checks wit
    and the models are up: in a new backend session (after step 3's has stopped), run
    `uv run scripts/eval.py --base-url http://127.0.0.1:8765` and report the scores (target ≥ 8/10
    answerable, 2/2 out of scope).
-5. **UI, only when** `frontend/src` changed: in a backend session, use `playwright-cli` on
-   `http://127.0.0.1:8765` to walk through the flow the change touches, then `playwright-cli close`.
-   `playwright-cli --help` prints the path of its usage guide; read it first.
+5. **UI, only when** `frontend/src` changed: `playwright-cli --help` prints the path of its usage
+   guide; read it first. Then walk through the flow the change touches inside one backend
+   session, so the whole walk is one Bash call. Snapshot refs (`e15`) can't be read back within
+   the call, so use locators and `find` (the trap closes the browser). For example:
+   ```bash
+   playwright-cli --raw open http://127.0.0.1:8765 >/dev/null
+   playwright-cli --raw click "getByRole('button', { name: 'Documenti' })" >/dev/null
+   playwright-cli --raw find "Carica documenti"
+   ```
+   UI labels live in `frontend/src/strings.it.ts`.
 
 ## Report
 
