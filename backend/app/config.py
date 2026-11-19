@@ -4,6 +4,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
+# The production build of the SPA (`npm run build`), served by the backend when present.
+DEFAULT_STATIC_DIR = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+
 
 def is_loopback_url(url: str) -> bool:
     parts = urlsplit(url)
@@ -23,6 +26,7 @@ class Settings:
     data_dir: Path
     embed_url: str
     chat_url: str = "http://127.0.0.1:8081"
+    static_dir: Path = DEFAULT_STATIC_DIR
 
     def __post_init__(self) -> None:
         # NFR-1: the backend only ever talks to llama-servers on this machine.
