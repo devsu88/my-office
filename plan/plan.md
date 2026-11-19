@@ -233,7 +233,7 @@ plan/plan.md
 ## Out of this plan (follow-up candidates)
 
 Two items from playbook stage 5 come once code exists, as their own small tasks:
-- `REVIEW.md`;
+- `REVIEW.md` (done: review policy at the repo root, referenced by step 5 of `CLAUDE.md`);
 - a verifier subagent in `.claude/agents/`.
 
 A format-on-edit hook is only an option, since you declined hooks during `/init`. The process

@@ -22,7 +22,9 @@ a committed artifact that the next stage reads; do not skip ahead.
 4. **Build + Test** — every change ships with tests. Bug fixes: write and commit a failing test first,
    then make it pass without editing the test. Run the test/lint commands and confirm they pass
    before reporting a task done; report failures verbatim.
-5. **Review** — the agent that wrote the code does not approve it; the user approves merges.
+5. **Review** — before asking for a merge, review the branch diff against `main` following
+   `REVIEW.md` (e.g. `/code-review`). The agent that wrote the code does not approve it; the user
+   approves merges.
 
 When Claude repeats the same mistake twice, add a correction to this file. Keep this file under a page.
 
