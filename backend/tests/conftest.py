@@ -3,6 +3,7 @@ import math
 import textwrap
 from io import BytesIO
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from pypdf import PdfWriter
@@ -16,9 +17,13 @@ from app.main import create_app
 class FakeEmbedder:
     """Deterministic unit vectors derived from the text hash: no model, no network."""
 
-    def __init__(self, dim: int = EMBED_DIM) -> None:
+    def __init__(self, dim: int = EMBED_DIM, healthy: bool = True) -> None:
         self.dim = dim
+        self.is_healthy = healthy
         self.calls: list[list[str]] = []
+
+    def healthy(self) -> bool:
+        return self.is_healthy
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         self.calls.append(list(texts))
@@ -29,6 +34,26 @@ class FakeEmbedder:
         raw = [((seed[i % len(seed)] + i) % 251) - 125.0 for i in range(self.dim)]
         norm = math.sqrt(sum(x * x for x in raw)) or 1.0
         return [x / norm for x in raw]
+
+
+class ScriptedChat:
+    """Streams the same pre-written tokens on every call and records the messages it got."""
+
+    def __init__(self, *tokens: str, fail_after: int | None = None, healthy: bool = True) -> None:
+        self.tokens = tokens
+        self.fail_after = fail_after
+        self.is_healthy = healthy
+        self.calls: list[list[dict]] = []
+
+    def stream(self, messages):
+        self.calls.append(messages)
+        for i, token in enumerate(self.tokens):
+            if self.fail_after is not None and i == self.fail_after:
+                raise httpx.ReadError("connection lost")
+            yield token
+
+    def healthy(self) -> bool:
+        return self.is_healthy
 
 
 def make_pdf(pages: list[str | None]) -> bytes:
@@ -71,6 +96,11 @@ def embedder():
 
 
 @pytest.fixture
-def client(settings, embedder):
-    with TestClient(create_app(settings, embedder)) as test_client:
+def chat():
+    return ScriptedChat("Risposta dai documenti [1].")
+
+
+@pytest.fixture
+def client(settings, embedder, chat):
+    with TestClient(create_app(settings, embedder, chat)) as test_client:
         yield test_client

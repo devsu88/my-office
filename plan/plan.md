@@ -157,13 +157,22 @@ plan/plan.md
   - `messages(id, conversation_id, role, content, citations_json, created_at)`.
 - **API:** list, create, get (with messages), and delete conversations; post a message (SSE,
   streaming slice 4's `answer_events()`; `CHAT_URL` joins the settings here).
-- **History:** the last 3 turns go into generation. The retrieval query is the current question
-  plus the previous user question.
+  - SSE events: `token`*, then one `final` carrying the stored assistant message, or `error`
+    (embedding or chat server down). The turn is saved only when the answer completes.
+  - The title is set when the first question is answered (`null` until then).
+  - Saved citations of deleted documents come back with `document_exists: false` (FR-8).
+- **History:** the last 3 turns go into generation, with `[n]` markers stripped from past answers
+  (their numbering referred to other sources). The retrieval query is the current question plus
+  the previous user question.
+- **Prompt (found in the end-to-end run):** with history, the 4B model often dropped the
+  citations, so FR-13 turned correct answers into the no-answer reply. A short citation reminder
+  after the question fixed it (17/20 → 20/20 on real models; out-of-scope still refused).
 - **`config.py`:**
   - refuses startup if `CHAT_URL` or `EMBED_URL` doesn't point to a loopback host (`127.0.0.0/8`,
     `::1`, `localhost`);
   - uvicorn is started with `--host 127.0.0.1`.
-- **Health:** `GET /api/health` pings both llama-servers with a short timeout.
+- **Health:** `GET /api/health` returns `{status, chat, embeddings}`; each model flag is true
+  only when its llama-server answers `/health` with 200 within 2 s.
 - **Files:** `GET /api/documents/{id}/file` looks up by id only; an unknown id returns 404.
 - **Tests:**
   - AC-8: write, then reopen the DB with a new connection, then continue the conversation;

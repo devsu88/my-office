@@ -1,12 +1,36 @@
+import ipaddress
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
+
+
+def is_loopback_url(url: str) -> bool:
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    if parts.scheme not in {"http", "https"} or not host:
+        return False
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 @dataclass(frozen=True)
 class Settings:
     data_dir: Path
     embed_url: str
+    chat_url: str = "http://127.0.0.1:8081"
+
+    def __post_init__(self) -> None:
+        # NFR-1: the backend only ever talks to llama-servers on this machine.
+        for name, url in (("EMBED_URL", self.embed_url), ("CHAT_URL", self.chat_url)):
+            if not is_loopback_url(url):
+                raise ValueError(
+                    f"{name} must point to a loopback host (127.0.0.1, ::1, localhost)"
+                )
 
     @property
     def db_path(self) -> Path:
@@ -21,4 +45,5 @@ class Settings:
         return cls(
             data_dir=Path(os.environ.get("DATA_DIR", "~/.local/share/my-office")).expanduser(),
             embed_url=os.environ.get("EMBED_URL", "http://127.0.0.1:8082"),
+            chat_url=os.environ.get("CHAT_URL", "http://127.0.0.1:8081"),
         )

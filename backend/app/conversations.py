@@ -1,0 +1,119 @@
+"""Conversations: persisted question/answer turns with citations (FR-15…18)."""
+
+import json
+import sqlite3
+from dataclasses import asdict
+
+from app.answer import Answer, strip_markers
+
+TITLE_MAX = 60
+HISTORY_TURNS = 3
+NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
+CONVERSATION_COLUMNS = "id, title, created_at, updated_at"
+
+
+def create(conn: sqlite3.Connection) -> dict:
+    with conn:
+        conv_id = conn.execute("INSERT INTO conversations DEFAULT VALUES").lastrowid
+    return _get_row(conn, conv_id)
+
+
+def list_all(conn: sqlite3.Connection) -> list[dict]:
+    rows = conn.execute(
+        f"SELECT {CONVERSATION_COLUMNS} FROM conversations ORDER BY updated_at DESC, id DESC"
+    )
+    return [dict(row) for row in rows]
+
+
+def exists(conn: sqlite3.Connection, conv_id: int) -> bool:
+    return _get_row(conn, conv_id) is not None
+
+
+def get(conn: sqlite3.Connection, conv_id: int) -> dict | None:
+    """The conversation with its messages. Citations of deleted documents keep their text and
+    page, flagged with `document_exists: false` (FR-8)."""
+    conversation = _get_row(conn, conv_id)
+    if conversation is None:
+        return None
+    rows = conn.execute(
+        "SELECT id, role, content, citations_json, created_at FROM messages "
+        "WHERE conversation_id = ? ORDER BY id",
+        (conv_id,),
+    ).fetchall()
+    messages = [{**dict(row), "citations": json.loads(row["citations_json"])} for row in rows]
+    cited = {c["document_id"] for m in messages for c in m["citations"]}
+    existing = _existing_documents(conn, cited)
+    for message in messages:
+        del message["citations_json"]
+        for citation in message["citations"]:
+            citation["document_exists"] = citation["document_id"] in existing
+    return {**conversation, "messages": messages}
+
+
+def delete(conn: sqlite3.Connection, conv_id: int) -> bool:
+    with conn:
+        return conn.execute("DELETE FROM conversations WHERE id = ?", (conv_id,)).rowcount > 0
+
+
+def context(conn: sqlite3.Connection, conv_id: int) -> tuple[list[dict], str | None]:
+    """The last HISTORY_TURNS turns as chat messages, and the previous user question (FR-17).
+
+    Past answers lose their [n] markers: those numbers referred to sources the model no longer
+    sees."""
+    rows = conn.execute(
+        "SELECT role, content FROM messages WHERE conversation_id = ? ORDER BY id DESC LIMIT ?",
+        (conv_id, HISTORY_TURNS * 2),
+    ).fetchall()
+    history = [
+        {
+            "role": row["role"],
+            "content": strip_markers(row["content"])
+            if row["role"] == "assistant"
+            else row["content"],
+        }
+        for row in reversed(rows)
+    ]
+    previous = next((m["content"] for m in reversed(history) if m["role"] == "user"), None)
+    return history, previous
+
+
+def save_turn(conn: sqlite3.Connection, conv_id: int, question: str, answer: Answer) -> dict:
+    """Persist one question/answer pair; the first question becomes the title. Returns the
+    stored assistant message."""
+    citations = [asdict(c) for c in answer.citations]
+    with conn:
+        conn.execute(
+            "INSERT INTO messages (conversation_id, role, content) VALUES (?, 'user', ?)",
+            (conv_id, question),
+        )
+        message_id = conn.execute(
+            "INSERT INTO messages (conversation_id, role, content, citations_json) "
+            "VALUES (?, 'assistant', ?, ?)",
+            (conv_id, answer.text, json.dumps(citations, ensure_ascii=False)),
+        ).lastrowid
+        conn.execute(
+            f"UPDATE conversations SET title = COALESCE(title, ?), updated_at = {NOW} WHERE id = ?",
+            (question[:TITLE_MAX], conv_id),
+        )
+    existing = _existing_documents(conn, {c["document_id"] for c in citations})
+    return {
+        "id": message_id,
+        "role": "assistant",
+        "content": answer.text,
+        "citations": [{**c, "document_exists": c["document_id"] in existing} for c in citations],
+    }
+
+
+def _get_row(conn: sqlite3.Connection, conv_id: int) -> dict | None:
+    row = conn.execute(
+        f"SELECT {CONVERSATION_COLUMNS} FROM conversations WHERE id = ?", (conv_id,)
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def _existing_documents(conn: sqlite3.Connection, ids: set[int]) -> set[int]:
+    if not ids:
+        return set()
+    placeholders = ",".join("?" * len(ids))
+    rows = conn.execute(f"SELECT id FROM documents WHERE id IN ({placeholders})", list(ids))
+    return {row[0] for row in rows}
