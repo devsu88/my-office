@@ -108,8 +108,10 @@ plan/plan.md
   - per-page chunker of about 800 characters, 15% overlap, breaking on whitespace;
   - embed in batches;
   - write documents, chunks, FTS and vec rows in one transaction.
-- **Background work:** FastAPI `BackgroundTasks` for the MVP, with a single worker (a lock
-  serializes ingestion).
+- **Background work:** one dedicated `IngestWorker` thread fed by a queue, started and stopped by
+  the app lifespan. Uploads only enqueue the document id. (First built with `BackgroundTasks` plus
+  a lock; the code review found that each queued upload then held a shared threadpool thread, so
+  ~40 uploads could freeze every endpoint.)
   - The status is polled by the UI.
   - Documents left `processing` at startup are marked `failed` with the message "interrotto".
 - **Files:** stored as `DATA_DIR/files/<id><ext>`; the original name is used only for display.

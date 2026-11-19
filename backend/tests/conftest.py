@@ -85,6 +85,13 @@ def make_pdf(pages: list[str | None]) -> bytes:
     return buffer.getvalue()
 
 
+def upload_and_wait(client, name: str, content: bytes):
+    """Upload through the API, then wait for the ingestion worker to finish."""
+    response = client.post("/api/documents", files={"file": (name, content)})
+    client.app.state.ingest_worker.join()
+    return response
+
+
 @pytest.fixture
 def settings(tmp_path):
     return Settings(data_dir=tmp_path / "data", embed_url="http://127.0.0.1:8082")

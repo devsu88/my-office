@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from app import answer, db, main, search
 from app.config import Settings
 from app.main import create_app
-from tests.conftest import FakeEmbedder, ScriptedChat, make_pdf
+from tests.conftest import FakeEmbedder, ScriptedChat, make_pdf, upload_and_wait
 
 DOC_TEXT = b"Contratto di fornitura: in caso di ritardo si applica una penale del 2%."
 ANSWER_TOKENS = ("La penale è del 2%", " [1].")
@@ -25,7 +25,7 @@ def ask(client, conv_id: int, question: str) -> list[tuple[str, object]]:
 
 
 def setup_conversation(client) -> tuple[int, int]:
-    doc = client.post("/api/documents", files={"file": ("contratto.txt", DOC_TEXT)}).json()
+    doc = upload_and_wait(client, "contratto.txt", DOC_TEXT).json()
     conv = client.post("/api/conversations").json()
     return doc["id"], conv["id"]
 

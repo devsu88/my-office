@@ -2,6 +2,7 @@
 
 import hashlib
 import logging
+import queue
 import sqlite3
 import threading
 from pathlib import Path
@@ -31,9 +32,6 @@ EMBEDDER_DOWN_ERROR = "Modello di embedding non raggiungibile"
 GENERIC_ERROR = "Errore durante l'elaborazione del file"
 
 DOCUMENT_COLUMNS = "id, name, mime, status, error, pages, created_at"
-
-# Single ingestion worker: documents are processed one at a time (GPU embedder, one SQLite writer).
-_worker = threading.Lock()
 
 
 class UploadRejected(Exception):
@@ -183,14 +181,53 @@ def embed_all(embedder: Embedder, texts: list[str]) -> list[list[float]]:
     return vectors
 
 
+class IngestWorker:
+    """One dedicated thread that indexes uploaded documents in order (FR-7).
+
+    Uploads only enqueue an id, so they return at once and never hold a request thread while
+    the embedder works. One thread also means one GPU user and one SQLite writer at a time.
+    Documents still queued at shutdown stay `processing` and are marked "interrotto" by
+    `recover()` at the next start."""
+
+    def __init__(self, db_path: Path, files_dir: Path, embedder: Embedder) -> None:
+        self._db_path = db_path
+        self._files_dir = files_dir
+        self._embedder = embedder
+        self._queue: queue.Queue[int | None] = queue.Queue()
+        self._thread = threading.Thread(target=self._run, name="ingest-worker", daemon=True)
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def submit(self, doc_id: int) -> None:
+        self._queue.put(doc_id)
+
+    def join(self) -> None:
+        """Wait until every submitted document has been processed."""
+        self._queue.join()
+
+    def stop(self, timeout: float = 5.0) -> None:
+        self._queue.put(None)
+        self._thread.join(timeout)
+
+    def _run(self) -> None:
+        while (doc_id := self._queue.get()) is not None:
+            try:
+                process_document(self._db_path, self._files_dir, doc_id, self._embedder)
+            except Exception:
+                log.exception("Ingestion worker failed on document %s", doc_id)
+            finally:
+                self._queue.task_done()
+        self._queue.task_done()
+
+
 def process_document(db_path: Path, files_dir: Path, doc_id: int, embedder: Embedder) -> None:
-    """Background task: index one `processing` document and mark it `ready` or `failed`."""
-    with _worker:
-        conn = db.connect(db_path)
-        try:
-            _process(conn, files_dir, doc_id, embedder)
-        finally:
-            conn.close()
+    """Index one `processing` document and mark it `ready` or `failed`."""
+    conn = db.connect(db_path)
+    try:
+        _process(conn, files_dir, doc_id, embedder)
+    finally:
+        conn.close()
 
 
 def _process(conn: sqlite3.Connection, files_dir: Path, doc_id: int, embedder: Embedder) -> None:
