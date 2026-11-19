@@ -128,3 +128,23 @@ def test_llama_chat_streams_content_deltas_with_thinking_disabled():
     assert sent["stream"] is True
     assert sent["messages"] == messages
     assert sent["chat_template_kwargs"] == {"enable_thinking": False}
+
+
+# --- answers are plain text (the UI shows them as is) ------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (
+            "Il rimborso è di **0,42 euro al chilometro** [1].",
+            "Il rimborso è di 0,42 euro al chilometro [1].",
+        ),
+        ("### Risposta\nIl totale è __1.830 euro__ [1].", "Risposta\nIl totale è 1.830 euro [1]."),
+        ("È *importante*: paga entro `30 giorni` [1].", "È importante: paga entro 30 giorni [1]."),
+        # look-alikes and lists stay as they are
+        ("- voce uno [1]\n- vale 2 * 3 per nome_file_v2 [2]", None),
+    ],
+)
+def test_markdown_formatting_is_removed_from_the_final_answer(raw, expected):
+    assert answer.finalize(raw, hits()).text == (expected or raw)
