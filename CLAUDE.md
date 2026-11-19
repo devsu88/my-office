@@ -56,7 +56,7 @@ Single verification command — must exit 0 before any task is reported done:
 
 ```bash
 diff <(tail -n +4 CLAUDE.md) <(tail -n +4 AGENTS.md) && \
-(cd backend && uv run pytest -q && uv run ruff check . && uv run ruff format --check .) && \
+(cd backend && uv run pytest -q && uv run ruff check . ../scripts && uv run ruff format --check . ../scripts) && \
 (cd frontend && source ~/.nvm/nvm.sh && nvm use --silent && npm run lint && npm run build)
 ```
 
@@ -71,6 +71,9 @@ errors, `✓ built in …`.
   `cd frontend && npm run dev` (Vite proxies `/api` to :8000).
 - Full app: `cd frontend && npm run build`, then run uvicorn as above: it serves the SPA from
   `frontend/dist` at http://127.0.0.1:8000. Browser checks: `playwright-cli` (skill).
+- Eval (AC-11, real models): `uv run scripts/make_samples.py` regenerates `samples/` and
+  `scripts/eval/golden.json` (edit the cases there, never the JSON); then start a backend with a
+  throwaway `DATA_DIR=$(mktemp -d)` and run `uv run scripts/eval.py`. Target: ≥ 8/10 and 2/2.
 - Backend env: `DATA_DIR` (default `~/.local/share/my-office`: SQLite DB + uploaded files),
   `EMBED_URL` / `CHAT_URL` (defaults `http://127.0.0.1:8082` / `:8081`; non-loopback URLs
   refuse startup). Tests use `create_app(settings, FakeEmbedder(), ScriptedChat(...))` from

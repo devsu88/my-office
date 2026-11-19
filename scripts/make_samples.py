@@ -1,0 +1,201 @@
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["reportlab>=4"]
+# ///
+"""Generate synthetic Italian sample documents and the golden question set (spec D2, AC-11).
+
+Run from the repo root:  uv run scripts/make_samples.py
+Writes samples/*.pdf|*.md and scripts/eval/golden.json. All names and figures are fictional.
+Documents and questions live together here so the expected facts can't drift from the text.
+"""
+
+import json
+import textwrap
+from pathlib import Path
+
+from reportlab.lib.pagesizes import A4
+from reportlab.pdfgen import canvas
+
+ROOT = Path(__file__).resolve().parents[1]
+SAMPLES = ROOT / "samples"
+GOLDEN = ROOT / "scripts" / "eval" / "golden.json"
+
+# file name -> list of pages (PDF) or a single text (Markdown)
+DOCUMENTS: dict[str, list[str] | str] = {
+    "fattura_2026_047.pdf": [
+        "FATTURA N. 47 del 12/03/2026\n\n"
+        "Fornitore: Officine Fittizie S.r.l., via dei Mille 12, 40121 Bologna, P.IVA 00000000001\n"
+        "Cliente: Studio Bianchi Associati, corso Italia 5, 50123 Firenze\n\n"
+        "Oggetto: manutenzione straordinaria delle stampanti dell'ufficio di Firenze, "
+        "intervento eseguito il 5 marzo 2026.",
+        "Dettaglio\n\n"
+        "Manodopera tecnica (12 ore): 900,00 euro\n"
+        "Ricambi (rulli e fusori): 600,00 euro\n"
+        "Imponibile: 1.500,00 euro\nIVA 22%: 330,00 euro\n"
+        "TOTALE DA PAGARE: 1.830,00 euro\n\n"
+        "Pagamento con bonifico bancario entro 30 giorni dalla data della fattura.\n"
+        "IBAN: IT00 X000 0000 0000 0000 0000 001",
+    ],
+    "fattura_2026_052.pdf": [
+        "FATTURA N. 52 del 28/03/2026\n\n"
+        "Fornitore: Officine Fittizie S.r.l., via dei Mille 12, 40121 Bologna\n"
+        "Cliente: Rossi Costruzioni S.p.A., via Emilia 200, 41121 Modena\n\n"
+        "Oggetto: noleggio di due gruppi elettrogeni per il cantiere di Modena, marzo 2026.\n"
+        "Imponibile: 3.450,82 euro - IVA 22%: 759,18 euro\n"
+        "TOTALE DA PAGARE: 4.210,00 euro\n\n"
+        "Pagamento a 60 giorni data fattura fine mese, tramite ricevuta bancaria."
+    ],
+    "contratto_fornitura.pdf": [
+        "CONTRATTO DI FORNITURA DI MATERIALE DI CANCELLERIA\n\n"
+        "Tra Cartotecnica Esempio S.r.l. (di seguito il Fornitore) e Studio Bianchi Associati "
+        "(di seguito il Cliente).\n\n"
+        "Art. 1 - Oggetto. Il Fornitore si impegna a fornire carta, toner e materiale di "
+        "cancelleria secondo gli ordini mensili del Cliente.\n"
+        "Art. 2 - Consegna. La merce viene consegnata presso la sede del Cliente entro 5 giorni "
+        "lavorativi dalla ricezione dell'ordine.",
+        "Art. 3 - Durata. Il contratto ha una durata di 24 mesi a partire dal 1 aprile 2026 e si "
+        "rinnova tacitamente di anno in anno.\n"
+        "Art. 4 - Recesso. Ciascuna parte può recedere con un preavviso di 90 giorni, comunicato "
+        "con posta elettronica certificata.\n"
+        "Art. 5 - Prezzi. I prezzi del listino allegato restano fissi per i primi 12 mesi.",
+        "Art. 6 - Penali. In caso di ritardo nella consegna si applica una penale del 2% del "
+        "valore dell'ordine per ogni settimana di ritardo, fino a un massimo del 10%.\n"
+        "Art. 7 - Foro competente. Per ogni controversia è competente in via esclusiva il Foro "
+        "di Bologna.\n\nLetto, confermato e sottoscritto.",
+    ],
+    "verbale_cda_2026_02.pdf": [
+        "VERBALE DEL CONSIGLIO DI AMMINISTRAZIONE del 20 febbraio 2026\n\n"
+        "Il giorno 20 febbraio 2026 alle ore 10:00 si è riunito il consiglio di amministrazione "
+        "di Officine Fittizie S.r.l.\n"
+        "Presenti: Marco Rossi (presidente), Anna Bianchi, Luca Verdi.\n"
+        "Assente giustificato: Paolo Neri.\n"
+        "Ordine del giorno: 1) approvazione del bilancio 2025; 2) apertura di un nuovo ufficio.",
+        "Punto 1. Il consiglio approva all'unanimità il bilancio dell'esercizio 2025, che chiude "
+        "con un utile di 128.000 euro, destinato interamente a riserva.\n"
+        "Punto 2. Sull'apertura di un nuovo ufficio a Milano il consiglio decide di rinviare la "
+        "decisione alla prossima riunione, in attesa dei preventivi per l'affitto.\n"
+        "La riunione si chiude alle ore 12:15.",
+    ],
+    "preventivo_sito_web.pdf": [
+        "PREVENTIVO N. 2026/18 - Realizzazione del nuovo sito web\n\n"
+        "Spettabile Studio Bianchi Associati,\n"
+        "con la presente vi proponiamo la realizzazione del nuovo sito web dello studio: "
+        "progettazione grafica, sviluppo, area riservata per i clienti e formazione del personale.",
+        "Condizioni economiche\n\n"
+        "Costo complessivo: 6.500,00 euro + IVA.\n"
+        "Tempi di consegna: 10 settimane dalla firma del preventivo.\n"
+        "Il preventivo è valido 60 giorni dalla data di emissione.\n"
+        "Pagamento: 40% alla firma, 60% alla consegna.",
+    ],
+    "regolamento_ferie.md": (
+        "# Regolamento ferie\n\n"
+        "Le richieste di ferie vanno inviate al proprio responsabile almeno **15 giorni prima** "
+        "del primo giorno di assenza.\n\n"
+        "Nel mese di agosto si possono prendere al massimo due settimane consecutive, per "
+        "garantire la presenza minima in ufficio.\n\n"
+        "Le ferie non godute entro il 30 giugno dell'anno successivo vengono pianificate "
+        "d'ufficio dal responsabile.\n"
+    ),
+    "procedura_rimborsi.md": (
+        "# Procedura per i rimborsi spese\n\n"
+        "Le spese di trasferta vanno presentate entro 30 giorni, allegando scontrini e "
+        "ricevute originali.\n\n"
+        "L'uso dell'auto propria per lavoro viene rimborsato a **0,42 euro al chilometro**, "
+        "indicando il percorso nel modulo.\n\n"
+        "I pasti sono rimborsati fino a 25 euro a persona.\n"
+    ),
+    "note_riunione_progetto.md": (
+        "# Note della riunione di avvio - progetto Archivio Digitale\n\n"
+        "- Responsabile del progetto: **Giulia Verdi**\n"
+        "- Obiettivo: digitalizzare l'archivio cartaceo dello studio.\n"
+        "- Budget approvato: 45.000 euro.\n"
+        "- Scadenza per la consegna: 30 giugno 2026.\n"
+        "- Prossimo incontro: ogni lunedì alle 9:30.\n"
+    ),
+}
+
+# Each answerable case: the facts (any alternative counts) and where the answer must be cited.
+ANSWERABLE = [
+    ("Qual è il totale della fattura n. 47?", ["1.830", "1830"], "fattura_2026_047.pdf", 2),
+    ("Entro quanti giorni va pagata la fattura numero 52?", ["60"], "fattura_2026_052.pdf", 1),
+    ("Quanto dura il contratto di fornitura?", ["24 mesi"], "contratto_fornitura.pdf", 2),
+    (
+        "Quale penale è prevista per i ritardi nelle consegne?",
+        ["2%", "2 %", "2 per cento"],
+        "contratto_fornitura.pdf",
+        3,
+    ),
+    ("Chi era assente alla riunione del consiglio di amministrazione?", ["Neri"],
+     "verbale_cda_2026_02.pdf", 1),
+    ("A quanto ammonta l'utile del bilancio 2025?", ["128.000", "128000"],
+     "verbale_cda_2026_02.pdf", 2),
+    ("Con quanto anticipo vanno chieste le ferie?", ["15 giorni"], "regolamento_ferie.md", 1),
+    ("Quanto viene rimborsato per ogni chilometro con l'auto propria?", ["0,42", "0.42"],
+     "procedura_rimborsi.md", 1),
+    ("Quanto costa il nuovo sito web secondo il preventivo?", ["6.500", "6500"],
+     "preventivo_sito_web.pdf", 2),
+    ("Chi è la responsabile del progetto Archivio Digitale?", ["Giulia Verdi"],
+     "note_riunione_progetto.md", 1),
+]  # fmt: skip
+
+OUT_OF_SCOPE = [
+    "Qual è la capitale dell'Australia?",
+    "Quanti dipendenti ha l'azienda?",
+]
+
+# A first question, then the follow-up that is scored (FR-17: history + previous question).
+FOLLOW_UPS = [
+    ("Qual è il totale della fattura n. 47?", "E entro quando va pagata?", ["30 giorni"],
+     "fattura_2026_047.pdf", 2),
+    ("Quanto dura il contratto di fornitura?", "E con quale preavviso si può recedere?",
+     ["90 giorni"], "contratto_fornitura.pdf", 2),
+    ("Chi era presente alla riunione del consiglio di amministrazione?",
+     "Cosa si è deciso sul nuovo ufficio?", ["rinvia", "rinvio", "rimand"],
+     "verbale_cda_2026_02.pdf", 2),
+]  # fmt: skip
+
+
+def write_pdf(path: Path, pages: list[str]) -> None:
+    pdf = canvas.Canvas(str(path), pagesize=A4, invariant=1)  # invariant: reproducible bytes
+    pdf.setTitle(path.stem)
+    for page in pages:
+        text = pdf.beginText(56, A4[1] - 72)
+        text.setFont("Helvetica", 11)
+        text.setLeading(16)
+        for paragraph in page.split("\n"):
+            for line in textwrap.wrap(paragraph, 88) or [""]:
+                text.textLine(line)
+        pdf.drawText(text)
+        pdf.showPage()
+    pdf.save()
+
+
+def main() -> None:
+    SAMPLES.mkdir(exist_ok=True)
+    for name, content in DOCUMENTS.items():
+        path = SAMPLES / name
+        if isinstance(content, list):
+            write_pdf(path, content)
+        else:
+            path.write_text(content, encoding="utf-8")
+
+    golden = {
+        "answerable": [
+            {"question": q, "facts": facts, "file": file, "page": page}
+            for q, facts, file, page in ANSWERABLE
+        ],
+        "out_of_scope": [{"question": q} for q in OUT_OF_SCOPE],
+        "follow_ups": [
+            {"first": first, "question": q, "facts": facts, "file": file, "page": page}
+            for first, q, facts, file, page in FOLLOW_UPS
+        ],
+    }
+    for case in golden["answerable"] + golden["follow_ups"]:
+        assert case["file"] in DOCUMENTS, case
+    GOLDEN.parent.mkdir(parents=True, exist_ok=True)
+    GOLDEN.write_text(json.dumps(golden, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"Wrote {len(DOCUMENTS)} documents to {SAMPLES} and the golden set to {GOLDEN}")
+
+
+if __name__ == "__main__":
+    main()

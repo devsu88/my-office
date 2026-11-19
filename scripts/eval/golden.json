@@ -1,0 +1,129 @@
+{
+  "answerable": [
+    {
+      "question": "Qual è il totale della fattura n. 47?",
+      "facts": [
+        "1.830",
+        "1830"
+      ],
+      "file": "fattura_2026_047.pdf",
+      "page": 2
+    },
+    {
+      "question": "Entro quanti giorni va pagata la fattura numero 52?",
+      "facts": [
+        "60"
+      ],
+      "file": "fattura_2026_052.pdf",
+      "page": 1
+    },
+    {
+      "question": "Quanto dura il contratto di fornitura?",
+      "facts": [
+        "24 mesi"
+      ],
+      "file": "contratto_fornitura.pdf",
+      "page": 2
+    },
+    {
+      "question": "Quale penale è prevista per i ritardi nelle consegne?",
+      "facts": [
+        "2%",
+        "2 %",
+        "2 per cento"
+      ],
+      "file": "contratto_fornitura.pdf",
+      "page": 3
+    },
+    {
+      "question": "Chi era assente alla riunione del consiglio di amministrazione?",
+      "facts": [
+        "Neri"
+      ],
+      "file": "verbale_cda_2026_02.pdf",
+      "page": 1
+    },
+    {
+      "question": "A quanto ammonta l'utile del bilancio 2025?",
+      "facts": [
+        "128.000",
+        "128000"
+      ],
+      "file": "verbale_cda_2026_02.pdf",
+      "page": 2
+    },
+    {
+      "question": "Con quanto anticipo vanno chieste le ferie?",
+      "facts": [
+        "15 giorni"
+      ],
+      "file": "regolamento_ferie.md",
+      "page": 1
+    },
+    {
+      "question": "Quanto viene rimborsato per ogni chilometro con l'auto propria?",
+      "facts": [
+        "0,42",
+        "0.42"
+      ],
+      "file": "procedura_rimborsi.md",
+      "page": 1
+    },
+    {
+      "question": "Quanto costa il nuovo sito web secondo il preventivo?",
+      "facts": [
+        "6.500",
+        "6500"
+      ],
+      "file": "preventivo_sito_web.pdf",
+      "page": 2
+    },
+    {
+      "question": "Chi è la responsabile del progetto Archivio Digitale?",
+      "facts": [
+        "Giulia Verdi"
+      ],
+      "file": "note_riunione_progetto.md",
+      "page": 1
+    }
+  ],
+  "out_of_scope": [
+    {
+      "question": "Qual è la capitale dell'Australia?"
+    },
+    {
+      "question": "Quanti dipendenti ha l'azienda?"
+    }
+  ],
+  "follow_ups": [
+    {
+      "first": "Qual è il totale della fattura n. 47?",
+      "question": "E entro quando va pagata?",
+      "facts": [
+        "30 giorni"
+      ],
+      "file": "fattura_2026_047.pdf",
+      "page": 2
+    },
+    {
+      "first": "Quanto dura il contratto di fornitura?",
+      "question": "E con quale preavviso si può recedere?",
+      "facts": [
+        "90 giorni"
+      ],
+      "file": "contratto_fornitura.pdf",
+      "page": 2
+    },
+    {
+      "first": "Chi era presente alla riunione del consiglio di amministrazione?",
+      "question": "Cosa si è deciso sul nuovo ufficio?",
+      "facts": [
+        "rinvia",
+        "rinvio",
+        "rimand"
+      ],
+      "file": "verbale_cda_2026_02.pdf",
+      "page": 2
+    }
+  ]
+}

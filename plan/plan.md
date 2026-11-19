@@ -205,7 +205,10 @@ plan/plan.md
 ### 7. `feat/eval` (D2, AC-11, AC-12)
 
 - **`scripts/make_samples.py`:**
-  - run with `uv run --with reportlab` (BSD), so reportlab stays out of the app's dependencies;
+  - run with `uv run scripts/make_samples.py`: reportlab (BSD) is declared in the script's PEP 723
+    header, so it stays out of the app's dependencies (same for httpx in `eval.py`);
+  - documents and golden cases live in the same script, so facts can't drift from the text; the
+    output is byte-reproducible (`invariant=1`);
   - generates about 8 synthetic Italian PDF and Markdown documents (invoices, a supply contract,
     meeting minutes) into `samples/`, which is committed;
   - also generates `scripts/eval/golden.json`: 10 answerable questions with the expected file, page
@@ -220,6 +223,12 @@ plan/plan.md
     reported separately (tracking the ~90% citation rate measured in slice 5).
 - Proof (manual, real models): run the eval, record the score in the PR or merge notes, and click one
   PDF citation (AC-12).
+- **Result (2026-11-19, RTX 2070, Qwen3.5-4B Q4_K_M + Qwen3-Embedding-0.6B Q8_0):** three runs,
+  each 10/10 answerable (fact + expected file and page cited), 2/2 out-of-scope, 3/3 follow-ups.
+  AC-12, partly: the slice 6 browser run verified that the citation link targets
+  `…/file#page=2`, opens in a new tab and gets the PDF inline. Headless Chromium doesn't render
+  PDFs, so landing on the cited page still needs one manual click in a normal browser.
+- The verification command now also runs ruff on `scripts/`.
 
 ## Out of this plan (follow-up candidates)
 
