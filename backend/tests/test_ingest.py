@@ -336,3 +336,25 @@ def test_windows_1252_txt_opens_with_its_own_charset(client):
     response = client.get(f"/api/documents/{doc['id']}/file")
     assert response.headers["content-type"] == "text/plain; charset=windows-1252"
     assert response.text == WINDOWS_TEXT
+
+
+def test_windows_1252_txt_with_an_undefined_byte_keeps_its_characters(client, settings):
+    # 0x81 is undefined in Windows-1252; browsers show it as U+0081 and still read € as €.
+    raw = WINDOWS_TEXT.encode("cp1252") + b" \x81"
+    doc = upload_and_wait(client, "preventivo.txt", raw).json()
+    with connect(settings) as conn:
+        [(text,)] = conn.execute("SELECT text FROM chunks WHERE document_id = ?", (doc["id"],))
+    assert text == WINDOWS_TEXT + " \x81"
+    response = client.get(f"/api/documents/{doc['id']}/file")
+    assert response.headers["content-type"] == "text/plain; charset=windows-1252"
+
+
+def test_utf16_txt_with_bom_is_indexed_and_served_as_utf16(client, settings):
+    # Notepad's "Unicode" save: UTF-16 with a byte order mark.
+    doc = upload_and_wait(client, "note.txt", WINDOWS_TEXT.encode("utf-16")).json()
+    with connect(settings) as conn:
+        [(text,)] = conn.execute("SELECT text FROM chunks WHERE document_id = ?", (doc["id"],))
+    assert text == WINDOWS_TEXT
+    response = client.get(f"/api/documents/{doc['id']}/file")
+    assert response.headers["content-type"] == "text/plain; charset=utf-16"
+    assert response.text == WINDOWS_TEXT
