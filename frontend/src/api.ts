@@ -123,8 +123,9 @@ export async function streamAnswer(
 
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
   let buffer = ''
+  let last: { name: string; data: unknown } | null = null
   try {
-    for (;;) {
+    read: for (;;) {
       const { value, done } = await reader.read()
       if (done) break
       buffer += value
@@ -133,14 +134,20 @@ export async function streamAnswer(
         const event = parseEvent(buffer.slice(0, end))
         buffer = buffer.slice(end + 2)
         if (event?.name === 'token') handlers.onToken(event.data as string)
-        else if (event?.name === 'final') return handlers.onFinal(event.data as Message)
-        else if (event?.name === 'error') return handlers.onError(event.data as string)
+        else if (event?.name === 'final' || event?.name === 'error') {
+          last = event
+          break read
+        }
       }
     }
   } catch {
     // connection dropped mid-answer
   }
-  handlers.onError(strings.streamInterrupted)
+  // Outside the try: an exception in onFinal/onError is the caller's bug, not a dropped
+  // connection, and must not trigger a second callback.
+  if (last?.name === 'final') handlers.onFinal(last.data as Message)
+  else if (last?.name === 'error') handlers.onError(last.data as string)
+  else handlers.onError(strings.streamInterrupted)
 }
 
 function parseEvent(block: string): { name: string; data: unknown } | null {
