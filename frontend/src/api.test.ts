@@ -47,3 +47,25 @@ it('a failing onToken handler is not reported as an interrupted answer', async (
   await expect(streamAnswer(1, 'Domanda?', handlers)).rejects.toBe(bug)
   expect(handlers.onError).not.toHaveBeenCalled()
 })
+
+it('cancels the answer stream when a handler throws', async () => {
+  const cancel = vi.fn()
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      // A token and then nothing: the server would keep generating while nobody reads.
+      controller.enqueue(new TextEncoder().encode('event: token\ndata: "Risposta"\n\n'))
+    },
+    cancel,
+  })
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(body)))
+  const handlers = {
+    onToken: vi.fn(() => {
+      throw new Error('bug in onToken')
+    }),
+    onFinal: vi.fn(),
+    onError: vi.fn(),
+  }
+
+  await expect(streamAnswer(1, 'Domanda?', handlers)).rejects.toThrow('bug in onToken')
+  await vi.waitFor(() => expect(cancel).toHaveBeenCalled())
+})

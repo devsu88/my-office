@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as api from './api'
 import ChatView from './ChatView'
@@ -85,4 +85,51 @@ it('a failing answer handler unlocks the chat and shows a generic error', async 
   )
   expect(consoleError).toHaveBeenCalledWith(bug)
   consoleError.mockRestore()
+})
+
+it('does not close a conversation the user opened while the list was refreshing', async () => {
+  const other = { id: 3, title: 'Altra', created_at: '', updated_at: '' }
+  const OTHER_ANSWER = "Risposta dell'altra conversazione."
+  let releaseList: () => void = () => {}
+  let listCalls = 0
+  fetchMock.mockImplementation(async (url: string) => {
+    if (url === '/api/conversations') {
+      listCalls++
+      if (listCalls === 1) {
+        return Response.json([{ id: 1, title: 'Vecchia', created_at: '', updated_at: '' }, other])
+      }
+      await new Promise<void>((resolve) => (releaseList = resolve)) // the refresh after the answer
+      return Response.json([other])
+    }
+    if (url === '/api/conversations/1/messages') {
+      const sse = `event: error\ndata: ${JSON.stringify(DELETED)}\n\n`
+      return new Response(sse, { headers: { 'Content-Type': 'text/event-stream' } })
+    }
+    if (url === '/api/conversations/3') {
+      return Response.json({
+        ...other,
+        messages: [{ id: 4, role: 'assistant', content: OTHER_ANSWER, citations: [] }],
+      })
+    }
+    return Response.json({
+      id: 1,
+      title: 'Vecchia',
+      created_at: '',
+      updated_at: '',
+      messages: [{ id: 2, role: 'assistant', content: OLD_ANSWER, citations: [] }],
+    })
+  })
+  render(<ChatView />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Vecchia' }))
+  await screen.findByText(OLD_ANSWER)
+  await askQuestion()
+  await screen.findByText(DELETED)
+
+  // The answer is over (the composer is unlocked) but the list has not come back yet.
+  fireEvent.click(screen.getByRole('button', { name: 'Altra' }))
+  await screen.findByText(OTHER_ANSWER)
+  await act(async () => releaseList())
+
+  expect(screen.getByText(OTHER_ANSWER)).not.toBeNull()
+  expect(screen.getByRole('button', { name: 'Altra' }).getAttribute('aria-current')).toBe('true')
 })
