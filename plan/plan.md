@@ -206,7 +206,9 @@ plan/plan.md
   delete) and **Chat** (conversation sidebar and the message thread). Selected files are uploaded
   one request each; per-file errors (type, size, duplicate) are shown as the API words them.
 - A question with no open conversation creates one first. On `error` the question goes back into
-  the input, since the turn was not saved.
+  the input, since the turn was not saved. If the open conversation is no longer listed after the
+  answer (deleted from another tab while it streamed), the chat closes it, so the retry starts a
+  new one. A handler that throws unlocks the chat with the generic error (later review fix).
 - Both views stay mounted (the inactive one is `hidden`), so switching tabs keeps the open
   conversation, the draft and a streaming answer (code review fix; covered by the first Vitest
   test, `src/App.test.tsx`).
