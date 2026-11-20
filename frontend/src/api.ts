@@ -124,27 +124,28 @@ export async function streamAnswer(
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
   let buffer = ''
   let last: { name: string; data: unknown } | null = null
-  try {
-    read: for (;;) {
-      const { value, done } = await reader.read()
-      if (done) break
-      buffer += value
-      let end: number
-      while ((end = buffer.indexOf('\n\n')) !== -1) {
-        const event = parseEvent(buffer.slice(0, end))
-        buffer = buffer.slice(end + 2)
-        if (event?.name === 'token') handlers.onToken(event.data as string)
-        else if (event?.name === 'final' || event?.name === 'error') {
-          last = event
-          break read
-        }
+  read: for (;;) {
+    // Only the read is guarded: an exception in a handler is the caller's bug, not a dropped
+    // connection, and must not trigger onError as well.
+    let chunk: ReadableStreamReadResult<string>
+    try {
+      chunk = await reader.read()
+    } catch {
+      break // connection dropped mid-answer
+    }
+    if (chunk.done) break
+    buffer += chunk.value
+    let end: number
+    while ((end = buffer.indexOf('\n\n')) !== -1) {
+      const event = parseEvent(buffer.slice(0, end))
+      buffer = buffer.slice(end + 2)
+      if (event?.name === 'token') handlers.onToken(event.data as string)
+      else if (event?.name === 'final' || event?.name === 'error') {
+        last = event
+        break read
       }
     }
-  } catch {
-    // connection dropped mid-answer
   }
-  // Outside the try: an exception in onFinal/onError is the caller's bug, not a dropped
-  // connection, and must not trigger a second callback.
   if (last?.name === 'final') handlers.onFinal(last.data as Message)
   else if (last?.name === 'error') handlers.onError(last.data as string)
   else handlers.onError(strings.streamInterrupted)
