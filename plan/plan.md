@@ -247,7 +247,18 @@ plan/plan.md
 
 Two items from playbook stage 5 come once code exists, as their own small tasks:
 - `REVIEW.md` (done: review policy at the repo root, referenced by step 5 of `CLAUDE.md`);
-- a verifier subagent in `.claude/agents/`.
+- a verifier subagent in `.claude/agents/` (done, `feat/verifier`):
+  - `.claude/agents/verifier.md` (tools `Bash, Read`, report only) runs `scripts/verify.sh`, maps
+    the diff to the AC tests, then starts the real app on a throwaway `DATA_DIR` and port 8765 and,
+    when the models are up, asks one golden question (plus `eval.py` when retrieval or answer code
+    changed). It never touches the user's data dir or the model servers;
+  - the single verification command moved from `CLAUDE.md` into `scripts/verify.sh`, so
+    `CLAUDE.md`, `AGENTS.md` and the verifier share one copy. It uses nvm only when present.
+
+CI is deferred: the repo has no remote, so a workflow could never run, and Claude in CI
+(`claude -p`, claude-code-action) would need an API key secret. With a GitHub remote, the first
+step is a plain workflow that runs `npm ci` then `scripts/verify.sh` (setup-node from `.nvmrc`,
+setup-uv).
 
 A format-on-edit hook is only an option, since you declined hooks during `/init`. The process
 supervisor, OCR and the rest of the future intents stay out.

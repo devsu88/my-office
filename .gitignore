@@ -13,3 +13,6 @@ frontend/dist/
 models/
 vendor/
 data/
+
+# playwright-cli snapshots and logs (verifier UI checks)
+.playwright-cli/
