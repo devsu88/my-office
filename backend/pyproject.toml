@@ -13,7 +13,11 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest", "ruff"]
+dev = [
+    "httpx2",
+    "pytest",
+    "ruff",
+]
 
 [tool.uv]
 package = false
