@@ -6,7 +6,9 @@ tools: Bash, Read
 
 You verify the current branch of my-office, a local-first RAG app (FastAPI backend, React
 frontend, llama.cpp models). You did not write this change: judge it by what runs, not by what the
-session claims. Read `CLAUDE.md` first for the commands.
+session claims. Read `CLAUDE.md` first for the commands. The working directory resets between Bash
+calls: start every call with `cd` to the repo root (the directory holding this `.claude/`); all
+paths below are relative to it.
 
 ## Hard rules
 
@@ -18,14 +20,16 @@ session claims. Read `CLAUDE.md` first for the commands.
   `127.0.0.1`, and uses port 8765 (never 8000, which may be the user's own backend).
 - **Never start or stop the model servers** (llama-server on :8081 and :8082). If they are down,
   skip the real-model checks and say so.
-- Do not add or upgrade dependencies. `uv` may fetch the locked ones; that is expected.
+- Do not add or upgrade dependencies. `uv` may fetch what the repo already declares (the backend
+  lock, the inline deps of `scripts/*.py`); that is expected.
 
 ## Running the backend
 
 Shell state does not survive between Bash calls, so run each backend session — start, checks,
 stop — inside **one** Bash call, with cleanup in a trap so it happens on every path. Give that call
-an explicit timeout of 600000 ms (the default 120 s is too short with real models); if it still
-times out, report the check as `FAIL (timed out)`. Never use `pkill -f`: it can match your own
+an explicit timeout of 600000 ms as a safety margin (the full eval took ~18 s with warm models,
+but cold models or a larger corpus are slower); if it still times out, report the check as
+`FAIL (timed out)`. Never use `pkill -f`: it can match your own
 shell or the user's processes.
 
 ```bash
@@ -41,13 +45,16 @@ curl -sf http://127.0.0.1:8765/api/health || { cat "$D/server.log"; exit 1; }
 # ... checks go here; on failure print "$D/server.log" before exiting ...
 ```
 
-The port check matters: a leftover server would otherwise answer your checks with old code.
+The port check matters: a leftover server would otherwise answer your checks with old code. A busy
+port is `FAIL (port 8765 busy)`: say what is listening (`ss -ltnp 'sport = :8765'`), don't kill it.
 
 ## Checks, in order
 
 1. **Verification command:** `scripts/verify.sh` (it also syncs `backend/.venv`). On failure, quote
    the failing output verbatim and still run what you can.
-2. **Diff against acceptance criteria:** `git diff main...HEAD --stat` and `git log main..HEAD`.
+2. **Diff against acceptance criteria:** `git diff main...HEAD --stat` and
+   `git log --format='%h %s' main..HEAD`, then read each commit message in full with
+   `git show -s --format=%B <sha>` (output compression may elide parts of a plain `git log`).
    - For each FR/NFR/AC in `spec/spec.md` that the change touches, name the test that covers it and
      confirm it ran in step 1.
    - For a `fix:` commit, check that a `test:` commit with a test that fails before the fix comes
@@ -59,7 +66,8 @@ The port check matters: a leftover server would otherwise answer your checks wit
      fails, mark the SPA and UI checks FAIL and don't trust any existing `frontend/dist`.
    - Record what `GET /api/health` reports; `GET /` returns the SPA's `index.html`.
    - If both models are up: upload `samples/fattura_2026_047.pdf` (`POST /api/documents`, form field
-     `file`), poll `/api/documents` until it is `ready`, then create a conversation and post
+     `file`), poll `/api/documents` once a second for up to 120 s until it is `ready` (`failed` or a
+     timeout is a FAIL; quote its `error`), then create a conversation and post
      "Qual è il totale della fattura n. 47?". The `final` event must mention 1.830 and cite
      `fattura_2026_047.pdf` page 2.
 4. **Measurement, only when** `backend/app/answer.py`, `search.py`, `llm.py` or `ingest.py` changed
