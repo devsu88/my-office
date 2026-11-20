@@ -61,11 +61,13 @@ Node: the frontend needs Node ≥ 22.12 (Vite 8); the default `node` here is 22.
 `source ~/.nvm/nvm.sh && nvm use` (reads `.nvmrc`, 26.12.1) before npm commands.
 
 Single verification command — must exit 0 before any task is reported done: `scripts/verify.sh`
-(this file and `AGENTS.md` in sync, backend pytest + ruff, frontend oxlint + Vitest + build; no
-models needed). Healthy output: `N passed`, `All checks passed!`, `N files already formatted`,
-oxlint with no errors, Vitest `Tests  N passed`, `✓ built in …`, `== verify: OK`.
+(this file and `AGENTS.md` in sync, backend pytest + ruff, frontend oxlint + Vitest + build +
+Playwright; no models needed, Google Chrome needed). Healthy output: `N passed`, `All checks
+passed!`, `N files already formatted`, oxlint with no errors, Vitest `Tests  N passed`,
+`✓ built in …`, Playwright `N passed`, `== verify: OK`.
 Frontend tests: `src/*.test.tsx` (Vitest, jsdom, Testing Library; `fetch` is stubbed, no backend
-needed).
+needed). End-to-end: `e2e/*.e2e.ts` (`npm run build && npm run e2e`): the system Chrome against
+`backend/tests/e2e_server.py`, the real backend with the test fakes on :8766 and a temp data dir.
 
 - Single backend test: `cd backend && uv run pytest -q tests/test_smoke.py::test_health_returns_ok`
 - Local models (one-time, needs the user's go-ahead — disk!): `scripts/build_llama.sh` →

@@ -22,7 +22,7 @@ diff <(tail -n +4 CLAUDE.md) <(tail -n +4 AGENTS.md)
 echo "== backend: tests, lint, format"
 (cd backend && uv run pytest -q && uv run ruff check . ../scripts && uv run ruff format --check . ../scripts)
 
-echo "== frontend: lint, tests, build"
-(cd frontend && npm run lint && npm test && npm run build)
+echo "== frontend: lint, tests, build, end-to-end (needs Google Chrome)"
+(cd frontend && npm run lint && npm test && npm run build && npm run e2e)
 
 echo "== verify: OK"

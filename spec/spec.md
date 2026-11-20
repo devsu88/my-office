@@ -122,7 +122,7 @@ Each item is checked by an automated test (T) using fakes, or manually with real
 | AC-9 | Startup is refused when a llama-server URL is not loopback. The file endpoint rejects unknown ids | T |
 | AC-10 | `uv run pytest`, `ruff check`, and `npm run lint && npm run build` all pass with no models present | T |
 | AC-11 | On 5–10 sample Italian documents, at least 8 of 10 golden questions are answered correctly with the right page, and 2 out-of-scope questions get the no-answer reply | M (eval script) |
-| AC-12 | Clicking a PDF citation opens the original at the cited page | M (Playwright later) |
+| AC-12 | Clicking a PDF citation opens the original at the cited page | T (Playwright: link to `#page=N`, PDF served inline) + M (the viewer opens at that page) |
 
 ## 8. Decisions (resolved with the user)
 
