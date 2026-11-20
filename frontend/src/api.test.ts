@@ -32,3 +32,18 @@ it('a failing onFinal handler is not reported as an interrupted answer', async (
   expect(handlers.onFinal).toHaveBeenCalledWith(final)
   expect(handlers.onError).not.toHaveBeenCalled()
 })
+
+it('a failing onToken handler is not reported as an interrupted answer', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => sseResponse(['token', 'Risposta'])))
+  const bug = new Error('bug in onToken')
+  const handlers = {
+    onToken: vi.fn(() => {
+      throw bug
+    }),
+    onFinal: vi.fn(),
+    onError: vi.fn(),
+  }
+
+  await expect(streamAnswer(1, 'Domanda?', handlers)).rejects.toBe(bug)
+  expect(handlers.onError).not.toHaveBeenCalled()
+})
