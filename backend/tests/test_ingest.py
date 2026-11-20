@@ -316,3 +316,23 @@ def test_uploads_return_and_the_api_answers_while_ingestion_is_busy(settings):
         embedder.gate.set()
         client.app.state.ingest_worker.join()
         assert {d["status"] for d in client.get("/api/documents").json()} == {"ready"}
+
+
+# --- .txt files not in UTF-8 (FR-3, FR-14) ------------------------------------------------------
+
+# What Windows editors save for Italian text: Windows-1252, where €, ’ and — are 0x80, 0x92, 0x97.
+WINDOWS_TEXT = "Il preventivo costa 1.200 € — l’IVA è inclusa."
+
+
+def test_windows_1252_txt_is_indexed_with_its_characters(client, settings):
+    doc = upload_and_wait(client, "preventivo.txt", WINDOWS_TEXT.encode("cp1252")).json()
+    with connect(settings) as conn:
+        [(text,)] = conn.execute("SELECT text FROM chunks WHERE document_id = ?", (doc["id"],))
+    assert text == WINDOWS_TEXT
+
+
+def test_windows_1252_txt_opens_with_its_own_charset(client):
+    doc = upload_and_wait(client, "preventivo.txt", WINDOWS_TEXT.encode("cp1252")).json()
+    response = client.get(f"/api/documents/{doc['id']}/file")
+    assert response.headers["content-type"] == "text/plain; charset=windows-1252"
+    assert response.text == WINDOWS_TEXT
