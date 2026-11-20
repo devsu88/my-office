@@ -18,11 +18,6 @@ from app.llm import ChatModel, Embedder, LlamaChat, LlamaEmbedder, model_error_m
 log = logging.getLogger(__name__)
 
 UNEXPECTED_ERROR = "Si è verificato un errore imprevisto. Riprova."
-FILE_MEDIA_TYPES = {
-    "application/pdf": "application/pdf",
-    "text/plain": "text/plain; charset=utf-8",
-    "text/markdown": "text/plain; charset=utf-8",  # FR-14: .md opens as plain text
-}
 
 
 class QuestionIn(BaseModel):
@@ -101,9 +96,13 @@ def create_app(
         path = ingest.file_path(settings.files_dir, doc_id, doc["mime"]) if doc else None
         if path is None or not path.is_file():
             raise HTTPException(404, "Documento non trovato")
+        if doc["mime"] == "application/pdf":
+            media_type = "application/pdf"
+        else:  # FR-14: .txt and .md open as plain text, declared in the file's own encoding
+            media_type = f"text/plain; charset={ingest.text_encoding(path.read_bytes())}"
         return FileResponse(
             path,
-            media_type=FILE_MEDIA_TYPES[doc["mime"]],
+            media_type=media_type,
             filename=doc["name"],
             content_disposition_type="inline",
         )

@@ -137,12 +137,40 @@ def extract_pages(path: Path, mime: str) -> tuple[list[tuple[int, str]], int]:
         reader = PdfReader(path)
         pages = [(n, page.extract_text() or "") for n, page in enumerate(reader.pages, start=1)]
         return [(n, text) for n, text in pages if text.strip()], len(reader.pages)
-    raw = path.read_bytes()
-    try:
-        text = raw.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        text = raw.decode("latin-1")
+    text = decode_text(path.read_bytes())
     return ([(1, text)] if text.strip() else []), 1
+
+
+# Windows-1252 as browsers decode it (WHATWG): its five undefined bytes (0x81, 0x8D, 0x8F, 0x90,
+# 0x9D) map to the same code points as in latin-1, instead of failing the whole file.
+_CP1252_C1 = {
+    byte: char for byte in range(0x80, 0xA0) if (char := bytes([byte]).decode("cp1252", "ignore"))
+}
+
+
+def text_encoding(raw: bytes) -> str:
+    """The encoding of a .txt/.md file, as a charset name browsers accept.
+
+    UTF-16 when the file starts with its byte order mark (Notepad's "Unicode"); UTF-8 when the
+    bytes are valid UTF-8; otherwise Windows-1252, which Windows editors write for Italian
+    (€ ’ — live in 0x80–0x9F, where latin-1 has control characters)."""
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return "utf-16"
+    try:
+        raw.decode("utf-8")
+        return "utf-8"
+    except UnicodeDecodeError:
+        return "windows-1252"
+
+
+def decode_text(raw: bytes) -> str:
+    """Decode a .txt/.md file the way a browser shows it under `text_encoding(raw)`."""
+    encoding = text_encoding(raw)
+    if encoding == "utf-16":
+        return raw.decode("utf-16", errors="replace")
+    if encoding == "utf-8":
+        return raw.decode("utf-8-sig")
+    return raw.decode("latin-1").translate(_CP1252_C1)
 
 
 def chunk_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> list[str]:
