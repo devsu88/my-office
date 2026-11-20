@@ -23,6 +23,6 @@ echo "== backend: tests, lint, format"
 (cd backend && uv run pytest -q && uv run ruff check . ../scripts && uv run ruff format --check . ../scripts)
 
 echo "== frontend: lint, tests, build, end-to-end (needs Google Chrome)"
-(cd frontend && npm run lint && npm test && npm run build && npm run e2e)
+(cd frontend && npm run lint && npm test && npm run e2e)  # e2e builds first
 
 echo "== verify: OK"

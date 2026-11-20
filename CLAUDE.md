@@ -66,7 +66,7 @@ Playwright; no models needed, Google Chrome needed). Healthy output: `N passed`,
 passed!`, `N files already formatted`, oxlint with no errors, Vitest `Tests  N passed`,
 `✓ built in …`, Playwright `N passed`, `== verify: OK`.
 Frontend tests: `src/*.test.tsx` (Vitest, jsdom, Testing Library; `fetch` is stubbed, no backend
-needed). End-to-end: `e2e/*.e2e.ts` (`npm run build && npm run e2e`): the system Chrome against
+needed). End-to-end: `e2e/*.e2e.ts` (`npm run e2e`, which builds first): the system Chrome against
 `backend/tests/e2e_server.py`, the real backend with the test fakes on :8766 and a temp data dir.
 
 - Single backend test: `cd backend && uv run pytest -q tests/test_smoke.py::test_health_returns_ok`

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
-import { strings } from '../src/strings.it'
+import { strings } from '../src/strings.it.ts'
 
 // The tests run in order against one backend (playwright.config.ts): the chat test asks about
 // the invoice the documents test uploads, and the last test deletes it.
@@ -31,7 +31,7 @@ test('uploads a PDF until it is ready and rejects an unsupported file (FR-1, FR-
 
   // The status list polls every 2 s while a document is processing.
   await expect(invoiceRow(page)).toContainText(strings.status.ready, { timeout: 15_000 })
-  await expect(invoiceRow(page)).toContainText('2') // pages
+  await expect(invoiceRow(page).getByRole('cell').nth(2)).toHaveText('2') // Pagine
   await expect(page.getByText(/Tipo di file non supportato/)).toBeVisible()
   await expect(page.getByRole('row').filter({ hasText: 'note.docx' })).toHaveCount(0)
 })

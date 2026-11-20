@@ -1,8 +1,10 @@
 """The real app with fake models, for the Playwright tests (`frontend/e2e/`).
 
 Run from `backend/`: `uv run python -m tests.e2e_server --port 8766`. It serves the built SPA from
-`frontend/dist` and keeps its data in a fresh temp dir that is removed on exit, so it never reads
-`DATA_DIR` or touches the user's documents.
+`frontend/dist` and keeps its data in a fresh temp dir that is removed on exit, so it never uses
+`DATA_DIR` or touches the user's documents. (Importing `app.main` still builds the default app
+from the environment, which only reads the variables: a non-loopback `EMBED_URL`/`CHAT_URL` in
+the shell makes this server refuse to start, like the real one.)
 """
 
 import argparse

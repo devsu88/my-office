@@ -1,8 +1,8 @@
 import { defineConfig } from '@playwright/test'
 
-// End-to-end tests: the built SPA (`npm run build` first) served by the real backend with fake
-// models (backend/tests/e2e_server.py), driven in the system Google Chrome, so no Playwright
-// browser download is needed. One worker: the tests share the backend and its database.
+// End-to-end tests (`npm run e2e` builds the SPA first): the built SPA served by the real backend
+// with fake models (backend/tests/e2e_server.py), driven in the system Google Chrome, so no
+// Playwright browser download is needed. One worker: the tests share the backend and its database.
 const port = 8766
 
 export default defineConfig({
@@ -21,7 +21,8 @@ export default defineConfig({
     cwd: '../backend',
     url: `http://127.0.0.1:${port}/api/health`,
     reuseExistingServer: false, // a leftover server would answer with old code
-    // SIGTERM lets uvicorn shut down and the server remove its temp data dir.
-    gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 },
+    // SIGTERM lets uvicorn shut down and the server remove its temp data dir. The timeout leaves
+    // room for the ingest worker's own 5 s stop before Playwright falls back to SIGKILL.
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 15_000 },
   },
 })
