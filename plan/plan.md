@@ -57,7 +57,8 @@ plan/plan.md
 
 - `backend/pyproject.toml`:
   - runtime deps: `fastapi`, `uvicorn`, `python-multipart`, `httpx`, `pypdf` (BSD), `sqlite-vec`;
-  - dev deps: `pytest`, `ruff`;
+  - dev deps: `pytest`, `ruff`, and `httpx2`, which Starlette's TestClient needs (added later,
+    `chore/httpx2`, with pytest's `filterwarnings = ["error"]` so deprecations fail the run);
   - no torch.
 - `frontend/`: Vite React-TS template; its default linter is oxlint (not ESLint). Vite 8 needs Node ≥ 22.12, so the repo pins Node 26.12.1 in `.nvmrc`.
 - Root `.gitignore`: `.venv`, `node_modules`, `dist`, `models/`, `vendor/llama.cpp`, data dir.

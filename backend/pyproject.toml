@@ -26,6 +26,9 @@ package = false
 testpaths = ["tests"]
 pythonpath = ["."]
 # Any warning fails the run, so deprecations surface when they appear instead of piling up.
+# In the ingest worker and the answer stream the app catches the resulting exception, so there a
+# warning shows up as a `failed` document or an `error` event, with the warning in the logged
+# traceback, rather than as the warning itself.
 filterwarnings = ["error"]
 
 [tool.ruff]
