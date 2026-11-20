@@ -21,6 +21,8 @@ package = false
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+# Any warning fails the run, so deprecations surface when they appear instead of piling up.
+filterwarnings = ["error"]
 
 [tool.ruff]
 line-length = 100
