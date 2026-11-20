@@ -25,7 +25,9 @@ a committed artifact that the next stage reads; do not skip ahead.
    (command output or measurement) — this was missed twice. Run `scripts/verify.sh` and confirm it
    passes before reporting a task done; report failures verbatim. Then run the `verifier` subagent
    (`.claude/agents/verifier.md`) in a fresh context: it runs the checks and the real app and
-   reports, it never fixes.
+   reports, it never fixes. The `verifier` type loads only when Claude Code starts in this repo;
+   from a parent directory, have a general-purpose agent follow that file. Don't touch the branch
+   while it runs: its verdict covers one commit.
 5. **Review** — before asking for a merge, review the branch diff against `main` following
    `REVIEW.md` (e.g. `/code-review`). The agent that wrote the code does not approve it; the user
    approves merges.

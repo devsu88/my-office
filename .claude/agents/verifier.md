@@ -50,6 +50,13 @@ port is `FAIL (port 8765 busy)`: say what is listening (`ss -ltnp 'sport = :8765
 
 ## Checks, in order
 
+Record `git rev-parse HEAD` before step 1 and again before the report. The verdict covers that
+commit only. If the two differ, the branch changed under you: report both shas and give no overall
+`PASS`, since your checks ran on a mix of commits.
+
+Output compression can elide parts of long command output. When you need all of it (`git show`,
+`git diff`, a failing test log), redirect it to a file in a temp dir and read that file with Read.
+
 1. **Verification command:** `scripts/verify.sh` (it also syncs `backend/.venv`). On failure, quote
    the failing output verbatim and still run what you can.
 2. **Diff against acceptance criteria:** `git diff main...HEAD --stat` and
@@ -60,6 +67,15 @@ port is `FAIL (port 8765 busy)`: say what is listening (`ss -ltnp 'sport = :8765
    - For a `fix:` commit, check that a `test:` commit with a test that fails before the fix comes
      first. Where the commit says no automated test is possible, check that it records manual
      evidence instead.
+   - Prove it by running the new tests on each commit's own tree, without checking it out:
+     ```bash
+     R=$PWD; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+     git archive <sha> backend | tar -x -C "$T"
+     (cd "$T/backend" && "$R/backend/.venv/bin/python" -m pytest -q tests/<file>::<test>)
+     ```
+     At the `test:` commit the test must fail for the reason the bug predicts (not an import or
+     fixture error); at the `fix:` commit it must pass, and
+     `git diff <test-sha> <fix-sha> -- backend/tests` must show the test unchanged.
 3. **Real app**, one backend session as above.
    - The SPA must be built from this branch: if step 1 stopped before `== frontend`, run
      `cd frontend && source ~/.nvm/nvm.sh && nvm use --silent && npm run build` first. If that
