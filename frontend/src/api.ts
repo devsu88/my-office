@@ -97,8 +97,9 @@ export interface AnswerHandlers {
 
 /**
  * Ask a question and read the SSE answer (`token`*, then one `final` or `error`).
- * `fetch` + a stream reader, because EventSource cannot POST. Exactly one of onFinal/onError
- * is called.
+ * `fetch` + a stream reader, because EventSource cannot POST. At most one of onFinal/onError is
+ * called: exactly one, unless a handler throws. Then the promise rejects with that error (a bug
+ * in the caller, never reported through onError) and the stream is cancelled.
  */
 export async function streamAnswer(
   conversationId: number,
@@ -124,27 +125,32 @@ export async function streamAnswer(
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
   let buffer = ''
   let last: { name: string; data: unknown } | null = null
-  read: for (;;) {
-    // Only the read is guarded: an exception in a handler is the caller's bug, not a dropped
-    // connection, and must not trigger onError as well.
-    let chunk: ReadableStreamReadResult<string>
-    try {
-      chunk = await reader.read()
-    } catch {
-      break // connection dropped mid-answer
-    }
-    if (chunk.done) break
-    buffer += chunk.value
-    let end: number
-    while ((end = buffer.indexOf('\n\n')) !== -1) {
-      const event = parseEvent(buffer.slice(0, end))
-      buffer = buffer.slice(end + 2)
-      if (event?.name === 'token') handlers.onToken(event.data as string)
-      else if (event?.name === 'final' || event?.name === 'error') {
-        last = event
-        break read
+  try {
+    read: for (;;) {
+      // Only the read is guarded: an exception in a handler is the caller's bug, not a dropped
+      // connection, and must not trigger onError as well.
+      let chunk: ReadableStreamReadResult<string>
+      try {
+        chunk = await reader.read()
+      } catch {
+        break // connection dropped mid-answer
+      }
+      if (chunk.done) break
+      buffer += chunk.value
+      let end: number
+      while ((end = buffer.indexOf('\n\n')) !== -1) {
+        const event = parseEvent(buffer.slice(0, end))
+        buffer = buffer.slice(end + 2)
+        if (event?.name === 'token') handlers.onToken(event.data as string)
+        else if (event?.name === 'final' || event?.name === 'error') {
+          last = event
+          break read
+        }
       }
     }
+  } finally {
+    // Stops the server's work if a handler threw; harmless after the final or error event.
+    reader.cancel().catch(() => {})
   }
   if (last?.name === 'final') handlers.onFinal(last.data as Message)
   else if (last?.name === 'error') handlers.onError(last.data as string)

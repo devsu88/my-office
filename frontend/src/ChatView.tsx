@@ -103,6 +103,7 @@ export default function ChatView() {
     }
     setQuestion('')
     setPending({ question: text, streamed: '' })
+    const asked = selection.current
     try {
       await streamAnswer(id, text, {
         onToken: (token) => setPending((p) => p && { ...p, streamed: p.streamed + token }),
@@ -124,8 +125,9 @@ export default function ChatView() {
       setPending(null)
     }
     const list = await refreshList()
-    if (list && !list.some((c) => c.id === id)) {
-      // Deleted meanwhile (e.g. from another tab): the next question starts a new conversation.
+    if (list && selection.current === asked && !list.some((c) => c.id === id)) {
+      // Deleted meanwhile (e.g. from another tab), and the user has not opened another one since:
+      // the next question starts a new conversation.
       selection.current++
       setActiveId(null)
       setMessages([])
