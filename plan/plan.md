@@ -220,7 +220,7 @@ plan/plan.md
   browser check with `playwright-cli` on real models: upload (incl. a rejected `.docx`), status
   polling, question + follow-up with citations, citation opening `…/file#page=2` in a new tab
   (AC-12), health banner, deleted-document chip, light/dark and 390 px width. Committed
-  Playwright tests come later.
+  Playwright tests came later (`feat/e2e-playwright`, see "Out of this plan").
 
 ### 7. `feat/eval` (D2, AC-11, AC-12)
 
@@ -263,10 +263,24 @@ Two items from playbook stage 5 come once code exists, as their own small tasks:
   - the single verification command moved from `CLAUDE.md` into `scripts/verify.sh`, so
     `CLAUDE.md`, `AGENTS.md` and the verifier share one copy. It uses nvm only when present.
 
+Committed Playwright tests (done, `feat/e2e-playwright`):
+- `frontend/e2e/app.e2e.ts`, run by `scripts/verify.sh` after the build (`npm run e2e`), cover
+  three steps in order: upload a PDF until ready plus a rejected `.docx`; ask a question, get the
+  cited answer, and keep it after a reload; delete the document.
+- They drive the built SPA served by the real backend with the test fakes
+  (`backend/tests/e2e_server.py`: `ScriptedChat` cites `[1] [2]`, so both pages of the two-page
+  invoice get a chip whatever the fake ranking). The backend runs on port 8766, with a temp data
+  dir removed on exit, and the tests use one worker because they share it.
+- The browser is the system Google Chrome (`channel: 'chrome'`), so `@playwright/test` (pinned,
+  ~14 MB) needs no browser download.
+- AC-12 is now half automated: the test checks that the page-2 chip links to
+  `…/file#page=2` in a new tab and that the link serves the PDF inline. Headless Chrome downloads
+  PDFs instead of showing them, so the viewer landing on page 2 stays the manual check above.
+
 CI is deferred: the repo has no remote, so a workflow could never run, and Claude in CI
 (`claude -p`, claude-code-action) would need an API key secret. With a GitHub remote, the first
 step is a plain workflow that runs `npm ci` then `scripts/verify.sh` (setup-node from `.nvmrc`,
-setup-uv).
+setup-uv; GitHub's Ubuntu runners already have the Google Chrome the e2e tests use).
 
 A format-on-edit hook is only an option, since you declined hooks during `/init`. The process
 supervisor, OCR and the rest of the future intents stay out.
