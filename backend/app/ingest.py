@@ -138,11 +138,24 @@ def extract_pages(path: Path, mime: str) -> tuple[list[tuple[int, str]], int]:
         pages = [(n, page.extract_text() or "") for n, page in enumerate(reader.pages, start=1)]
         return [(n, text) for n, text in pages if text.strip()], len(reader.pages)
     raw = path.read_bytes()
-    try:
-        text = raw.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        text = raw.decode("latin-1")
+    encoding = text_encoding(raw)
+    text = raw.decode("utf-8-sig" if encoding == "utf-8" else encoding)
     return ([(1, text)] if text.strip() else []), 1
+
+
+def text_encoding(raw: bytes) -> str:
+    """The encoding of a .txt/.md file, as a name both Python and browsers accept.
+
+    UTF-8 when the bytes are valid UTF-8; otherwise Windows-1252, which Windows editors write for
+    Italian (€ ’ — live in 0x80–0x9F, where latin-1 has control characters) and which browsers use
+    for latin-1 anyway; ISO-8859-1 only for the few bytes Windows-1252 leaves undefined."""
+    for encoding in ("utf-8", "windows-1252"):
+        try:
+            raw.decode(encoding)
+            return encoding
+        except UnicodeDecodeError:
+            pass
+    return "iso-8859-1"
 
 
 def chunk_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> list[str]:

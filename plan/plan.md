@@ -109,6 +109,9 @@ plan/plan.md
   `DELETE /api/documents/{id}` (204, 404). The UI sends one request per selected file.
 - **Pipeline** (`ingest.py`):
   - read the PDF with `pypdf`, page by page;
+  - read `.txt`/`.md` as UTF-8, else Windows-1252 (what Windows editors write for Italian; first
+    built with a latin-1 fallback, which turned € ’ — into control characters), else ISO-8859-1.
+    The file endpoint declares the same charset, so the original opens with its accents (FR-14);
   - per-page chunker of about 800 characters, 15% overlap, breaking on whitespace;
   - embed in batches;
   - write documents, chunks, FTS and vec rows in one transaction.
