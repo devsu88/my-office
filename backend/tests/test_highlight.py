@@ -215,7 +215,8 @@ def test_one_call_per_cited_source_each_with_its_own_claim():
     assert set(spans) == {1, 2} and len(chat.json_calls) == 2
     assert "Il contratto dura 24 mesi." in chat.json_calls[0][1]["content"]
     assert "I prezzi restano fissi." in chat.json_calls[1][1]["content"]
-    assert "I prezzi restano fissi." not in chat.json_calls[0][1]["content"]
+    # (the excerpt itself holds that sentence: compare the claim line)
+    assert 'dimostrare: "I prezzi restano fissi."' not in chat.json_calls[0][1]["content"]
 
 
 def test_a_failed_call_leaves_that_citation_whole_and_the_others_marked():

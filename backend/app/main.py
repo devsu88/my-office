@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StringConstraints
 
-from app import answer, conversations, db, ingest, search
+from app import answer, conversations, db, highlight, ingest, search
 from app.config import Settings
 from app.llm import ChatModel, Embedder, LlamaChat, LlamaEmbedder, model_error_message
 
@@ -162,10 +162,12 @@ def create_app(
             log.warning("Embedding request failed while searching: %r", exc)
             yield sse("error", model_error_message(exc, "embedding"))
             return
+        result = saved = None
         for kind, payload in answer.answer_events(question, hits, chat, history):
             if kind == "final":
+                result = payload
                 try:
-                    payload = conversations.save_turn(conn, conv_id, question, payload)
+                    payload = saved = conversations.save_turn(conn, conv_id, question, payload)
                 except sqlite3.IntegrityError:
                     # Deleted while the answer streamed (another tab, or the API): the foreign
                     # key refuses the turn. Any other integrity failure stays unexpected.
@@ -174,6 +176,22 @@ def create_app(
                     yield sse("error", CONVERSATION_DELETED_ERROR)
                     return
             yield sse(kind, payload)
+        if saved is not None:
+            yield from _highlight_events(conn, result, saved["id"])
+
+    def _highlight_events(conn: sqlite3.Connection, result: answer.Answer, message_id: int):
+        """FR-22, after `final`: one `highlights` event if any source got marked sentences. This
+        is best effort: whatever goes wrong is logged and the stream just ends."""
+        try:
+            spans = {
+                n: [list(span) for span in found]
+                for n, found in highlight.pick_spans(result, chat).items()
+            }
+            if spans and conversations.set_spans(conn, message_id, spans):
+                payload = {str(n): found for n, found in spans.items()}
+                yield sse("highlights", {"message_id": message_id, "spans": payload})
+        except Exception:
+            log.exception("Supporting sentences failed for message %s", message_id)
 
     # Last, so /api routes win. Skipped in development, where Vite serves the SPA.
     if (settings.static_dir / "index.html").is_file():

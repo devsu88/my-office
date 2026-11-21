@@ -5,6 +5,7 @@ from typing import Literal, Protocol
 import httpx
 
 HEALTH_TIMEOUT = 2.0
+JSON_TIMEOUT = httpx.Timeout(15, connect=5)  # a pick is a few tokens: a slow call is a failure
 
 
 def model_error_message(error: httpx.HTTPError, model: Literal["chat", "embedding"]) -> str:
@@ -24,6 +25,8 @@ class Embedder(Protocol):
 
 class ChatModel(Protocol):
     def stream(self, messages: list[dict]) -> Iterator[str]: ...
+
+    def complete_json(self, messages: list[dict], schema: dict) -> str: ...
 
     def healthy(self) -> bool: ...
 
@@ -80,3 +83,20 @@ class LlamaChat(_LlamaServer):
                 for choice in json.loads(data).get("choices", []):
                     if content := choice.get("delta", {}).get("content"):
                         yield content
+
+    def complete_json(self, messages: list[dict], schema: dict) -> str:
+        """One non-streaming call whose reply the server's grammar forces to match `schema`."""
+        body = {
+            "messages": messages,
+            "stream": False,
+            "temperature": 0,
+            "max_tokens": 48,
+            "chat_template_kwargs": {"enable_thinking": False},
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"name": "picks", "strict": True, "schema": schema},
+            },
+        }
+        response = self._client.post("/v1/chat/completions", json=body, timeout=JSON_TIMEOUT)
+        response.raise_for_status()
+        return response.json()["choices"][0]["message"]["content"]
