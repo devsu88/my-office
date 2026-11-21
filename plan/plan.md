@@ -286,13 +286,77 @@ Committed Playwright tests (done, `feat/e2e-playwright`):
   `…/file#page=2` in a new tab and that the link serves the PDF inline. Headless Chrome downloads
   PDFs instead of showing them, so the viewer landing on page 2 stays the manual check above.
 
-CI is deferred: the repo has no remote, so a workflow could never run, and Claude in CI
-(`claude -p`, claude-code-action) would need an API key secret. With a GitHub remote, the first
+CI is deferred to the end (see "At the end: licence and CI"): the repo has no remote, so a
+workflow could never run, and Claude in CI (`claude -p`, claude-code-action) would need an API
+key secret. With a GitHub remote, the first
 step is a plain workflow that runs `npm ci` then `scripts/verify.sh` (setup-node from `.nvmrc`,
 setup-uv; GitHub's Ubuntu runners already have the Google Chrome the e2e tests use).
 
 A format-on-edit hook is only an option, since you declined hooks during `/init`. The process
 supervisor, OCR and the rest of the future intents stay out.
+
+## Next tasks (after the MVP; in this order)
+
+Each one keeps the process of the slices above: its own branch, tests first, `scripts/verify.sh`,
+the verifier subagent, a review against `REVIEW.md`, and the user's approval before the merge.
+
+### A. `fix/lost-citations`: follow-ups that lose their citations
+
+- **Problem:** with a conversation history, the 4B model sometimes answers correctly but without
+  `[n]` markers. FR-13 then turns the answer into the no-answer reply, so the user loses a good
+  answer (about 10% of follow-ups in the end-to-end runs; slice 5 records the prompt fix that took
+  the hardest case from about 1/8 to 18/20 cited). It degrades to "not found", never to an
+  uncited claim, and that guarantee must stay.
+- **First, measure.** A script (repeatable, real models, throwaway `DATA_DIR`) that asks each
+  follow-up case of the golden set N times (about 20) and reports how often the answer is cited,
+  how often it is the no-answer reply, and the time per answer. The baseline goes in the commit
+  message; without it no change can be judged.
+- **Then try, one change at a time, keeping what the measurement supports:**
+  - one regeneration when a turn with history ends with no valid citation although sources were
+    found (the retry says the answer must cite its sources); it costs one more generation only on
+    the misses, so it also keeps the first-token latency of the cited ones;
+  - where the citation reminder sits in the prompt (system message, before the sources, or after
+    the question) and its wording;
+  - a short worked example of a cited follow-up in the prompt, if the first two are not enough.
+- **Tests:** unit tests with the scripted chat for the retry (uncited then cited gives the cited
+  answer; uncited twice still gives the no-answer reply; no sources never calls the model; the SSE
+  stream shows no duplicated tokens). The effect on the real model is manual evidence from the
+  measurement script, recorded in the commit.
+- **Done when:** on the follow-up cases at least 19 of 20 runs are cited (against the recorded
+  baseline), `scripts/eval.py` still gives 10/10, 2/2 and 3/3, out-of-scope questions are still
+  refused, and the first-token time (NFR-5) has not got worse on cited answers.
+
+### B. `feat/ui-restyle`: restyling of the UI
+
+- **Direction first.** Today's UI is functional and plain. Before any code, agree the direction
+  with the user (layout, palette, typography, density), working from screenshots of the current
+  pages taken with `playwright-cli` and, if useful, annotated by the user (`show --annotate`).
+  The agreed direction is written into this section and committed first.
+- **Scope:** the stylesheet (`frontend/src/index.css`) first, then the markup of the two views,
+  the sidebar and the citation chips only where the design needs it. No change to behaviour, to
+  the API or to the Italian copy in `src/strings.it.ts`, unless the user asks for it.
+- **Keep:**
+  - NFR-1: no external fonts, CDNs or images fetched at run time; system fonts or files in the repo;
+  - accessibility: roles, labels, focus rings, keyboard use and contrast (WCAG AA) as they are
+    today, in light and dark, with reduced motion respected;
+  - the layout at 390 px width.
+- **Tests:** the Vitest and Playwright tests find elements by role and name, so they must pass
+  unchanged, and that is the proof that behaviour did not move. A restyle has no failing test to
+  write first; the evidence is before/after screenshots (light, dark, 390 px, both views, a long
+  answer with citations, an error banner), kept out of the repo and shown to the user.
+- **Done when:** the user approves the screenshots, `scripts/verify.sh` passes with no test
+  edited, and the verifier's UI walk finds nothing stuck or unreadable.
+
+### At the end: licence and CI
+
+Done last, once A and B are merged, because both need the user's decisions and neither blocks
+the others.
+- **Licence:** the user picks it (for example MIT or Apache-2.0); then a `LICENSE` file and one
+  line in the README. The models are Apache-2.0 and `sqlite-vec`, `pypdf` and the other
+  dependencies keep their own licences, so check them against the chosen one first.
+- **Remote and CI:** the user creates the remote (the repo has none), and pushes only with an
+  explicit go-ahead. Then the workflow described under "Out of this plan": `npm ci` and
+  `scripts/verify.sh` on every push and pull request.
 
 ## Verification (each slice + end to end)
 
