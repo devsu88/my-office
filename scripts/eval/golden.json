@@ -125,5 +125,160 @@
       "file": "verbale_cda_2026_02.pdf",
       "page": 2
     }
+  ],
+  "hard_follow_ups": [
+    {
+      "history": [
+        "Qual è il totale della fattura n. 47?",
+        "E entro quando va pagata?"
+      ],
+      "question": "E la fattura 52 invece?",
+      "facts": [
+        "60"
+      ],
+      "file": "fattura_2026_052.pdf",
+      "page": 1
+    },
+    {
+      "history": [
+        "Quanto dura il contratto di fornitura?",
+        "E con quale preavviso si può recedere?"
+      ],
+      "question": "E se la consegna è in ritardo?",
+      "facts": [
+        "2%",
+        "2 %",
+        "2 per cento"
+      ],
+      "file": "contratto_fornitura.pdf",
+      "page": 3
+    },
+    {
+      "history": [
+        "Quanto dura il contratto di fornitura?",
+        "E in quale foro si risolvono le controversie?"
+      ],
+      "question": "E qual è il massimo della penale?",
+      "facts": [
+        "10%",
+        "10 %",
+        "10 per cento"
+      ],
+      "file": "contratto_fornitura.pdf",
+      "page": 3
+    },
+    {
+      "history": [
+        "Chi era presente alla riunione del consiglio di amministrazione?",
+        "Cosa si è deciso sul nuovo ufficio?"
+      ],
+      "question": "E l'utile del bilancio?",
+      "facts": [
+        "128.000",
+        "128000"
+      ],
+      "file": "verbale_cda_2026_02.pdf",
+      "page": 2
+    },
+    {
+      "history": [
+        "Chi era assente alla riunione del consiglio di amministrazione?",
+        "E chi era il presidente?"
+      ],
+      "question": "Perché si è rinviata la decisione sull'ufficio?",
+      "facts": [
+        "preventiv"
+      ],
+      "file": "verbale_cda_2026_02.pdf",
+      "page": 2
+    },
+    {
+      "history": [
+        "Quanto viene rimborsato per ogni chilometro con l'auto propria?",
+        "E i pasti?"
+      ],
+      "question": "Entro quanto vanno presentate le spese?",
+      "facts": [
+        "30 giorni"
+      ],
+      "file": "procedura_rimborsi.md",
+      "page": 1
+    },
+    {
+      "history": [
+        "Con quanto anticipo vanno chieste le ferie?",
+        "E le ferie non godute?"
+      ],
+      "question": "E in agosto?",
+      "facts": [
+        "due settimane"
+      ],
+      "file": "regolamento_ferie.md",
+      "page": 1
+    },
+    {
+      "history": [
+        "Quanto costa il nuovo sito web secondo il preventivo?",
+        "Quanto tempo serve per realizzarlo?"
+      ],
+      "question": "E come si paga?",
+      "facts": [
+        "40%",
+        "40 %"
+      ],
+      "file": "preventivo_sito_web.pdf",
+      "page": 2
+    },
+    {
+      "history": [
+        "Quanto dura il contratto di fornitura?",
+        "Chi è la responsabile del progetto Archivio Digitale?"
+      ],
+      "question": "E il budget?",
+      "facts": [
+        "45.000",
+        "45000"
+      ],
+      "file": "note_riunione_progetto.md",
+      "page": 1
+    },
+    {
+      "history": [
+        "Chi è la responsabile del progetto Archivio Digitale?",
+        "Qual è la scadenza per la consegna?"
+      ],
+      "question": "E ogni quanto ci si incontra?",
+      "facts": [
+        "lunedì"
+      ],
+      "file": "note_riunione_progetto.md",
+      "page": 1
+    },
+    {
+      "history": [
+        "Qual è il totale della fattura n. 47?",
+        "E entro quando va pagata?",
+        "E la manodopera quanto costa?"
+      ],
+      "question": "E i ricambi?",
+      "facts": [
+        "600"
+      ],
+      "file": "fattura_2026_047.pdf",
+      "page": 2
+    },
+    {
+      "history": [
+        "Quanto viene rimborsato per ogni chilometro con l'auto propria?",
+        "E i pasti?",
+        "Entro quanto vanno presentate le spese?"
+      ],
+      "question": "E cosa bisogna allegare?",
+      "facts": [
+        "scontrini"
+      ],
+      "file": "procedura_rimborsi.md",
+      "page": 1
+    }
   ]
 }
