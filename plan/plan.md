@@ -566,6 +566,17 @@ useful message (the text is in FR-23), and a CV among the sample documents to re
   text now says "Non uso conoscenze esterne né internet" (user's choice) instead of "Non conosco
   altro". Measuring only with phrasings that are held out is what exposed (b): the first numbers
   (90%) were the phrases named in the prompt.
+- **Next step, chosen by the user (2026-11-21): a classification call (FR-23).** The prompt cannot
+  settle this on a 4B model: the second wording was worse, and phrasings it does not name still get
+  CV-voiced answers. A short call that sees only the question (plus the previous user question)
+  answers `assistente` / `altro` under a JSON schema, runs in a thread next to retrieval, and on
+  `assistente` replaces the generation by the fixed reply. Failure, a 5 s timeout or a bad reply
+  mean `altro`. `complete_json` gets a timeout argument. The classifier prompt names no golden
+  phrase; the golden set gets six new questions to the assistant and six new second-person
+  questions about the documents, none in any prompt, as the real test. Measure: those held-out
+  about-the-assistant phrasings at least 80% on all samples and with the CV alone, no
+  on-topic question (eval, follow-ups, polite, chit-chat cases) sent to the assistant reply,
+  time to the final answer not worse by more than 0.3 s in the median.
 - **Known limits:** (0) questions to the assistant, in phrasings the prompt does not name, can
   still be answered by the model with the CV's content and a citation when the CV is the only
   document; prompt wording does not fix it on a 4B model. Options not built: a small classification

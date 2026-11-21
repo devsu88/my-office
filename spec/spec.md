@@ -73,9 +73,16 @@ React + Vite + TypeScript, llama.cpp `llama-server` built with CUDA.
   panel shows the first source of the latest answer; a new answer or another conversation drops
   the pick.
 
-- **FR-23** Off-topic messages, questions about the assistant, and greetings. The model decides in the same single generation that
-  answers questions (there is no separate step before retrieval, because a follow-up such as "E in
-  agosto?" cannot be judged without the history and the sources). It signals the category with a
+- **FR-23** Off-topic messages, questions about the assistant, and greetings. Retrieval always runs
+  and the model decides the category in the same generation that answers questions (a follow-up
+  such as "E in agosto?" cannot be judged without the history and the sources). One category is
+  also decided before the answer is generated: a question addressed to the assistant. A model that
+  sees a CV next to "Di cosa ti occupi?" answers as the CV's owner, so a short classification call
+  sees only the question (and the previous user question, as context) and answers `assistente` or
+  `altro` under a JSON schema. It runs in parallel with retrieval, so it adds little time. When it
+  says `assistente` the reply below is sent and no answer is generated; on `altro`, a failure, a
+  timeout (5 s) or an invalid reply, the normal flow goes on and the model may still end with
+  `SU_DI_TE`. Retrieval errors do not hide this reply. It signals the category with a
   sentinel and never writes the reply itself; the server replaces the whole answer with a fixed
   Italian message and no citations:
   - `FUORI_CONTESTO` (general knowledge, news, requests for something else): "Questa domanda non
@@ -188,7 +195,7 @@ Each item is checked by an automated test (T) using fakes, or manually with real
 | AC-11 | On 5–10 sample Italian documents, at least 8 of 10 golden questions are answered correctly with the right page, and every out-of-scope question gets one of the fixed replies (no-answer, off-topic, assistant, greeting) with no citations | M (eval script) |
 | AC-12 | A plain click on a citation shows the cited passage in the side panel without opening a tab; the panel link opens the original PDF at the cited page | T (Playwright: click shows the panel and opens no tab, link to `#page=N`, PDF served inline) + M (the viewer opens at that page) |
 | AC-13 | On the golden set, with the expected supporting sentence labelled for each case, the model pick (FR-22) marks the expected sentence in at least 80% of cases and no less often than the lexical reference | M (measurement script, real models; the result goes in the commit) + T (splitter, parsing, event order and persistence with fake models) |
-| AC-14 | On the golden set's out-of-scope messages, the model picks the expected category in at least 80% of the runs, greetings in at least 90%, and questions to the assistant in at least 80% also with a CV among the documents, and no run gives a free-text answer or a citation; on-topic questions do not get worse than before the change: `scripts/eval.py` still 10/10 answered and every out-of-scope message refused with a fixed reply, follow-ups cited at least 19 of 20, and an on-topic question asked after a greeting, after an off-topic question, or with a greeting in front is answered with a citation | M (eval and measurement scripts, real models; the numbers go in the commit) + T (routing of each sentinel with fake models) |
+| AC-14 | On the golden set's out-of-scope messages, the model picks the expected category in at least 80% of the runs, greetings in at least 90%, and questions to the assistant in at least 80% also with a CV among the documents, counting only phrasings that no prompt names, with no on-topic question (including second-person ones such as "Puoi dirmi…") sent to the assistant reply, and no run gives a free-text answer or a citation; on-topic questions do not get worse than before the change: `scripts/eval.py` still 10/10 answered and every out-of-scope message refused with a fixed reply, follow-ups cited at least 19 of 20, and an on-topic question asked after a greeting, after an off-topic question, or with a greeting in front is answered with a citation | M (eval and measurement scripts, real models; the numbers go in the commit) + T (routing of each sentinel with fake models) |
 
 ## 8. Decisions (resolved with the user)
 
