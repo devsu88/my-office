@@ -43,6 +43,9 @@ export const strings = {
   sources: 'Fonti',
   page: (n: number) => `p. ${n}`,
   documentDeleted: 'documento eliminato',
+  sourcePanel: 'Fonte selezionata',
+  sourcePanelEmpty: 'Le fonti delle risposte compaiono qui.',
+  openFileAtPage: (n: number) => `Apri il file a pagina ${n}`,
 
   // errors
   networkError: 'Impossibile contattare il server. Riprova.',
