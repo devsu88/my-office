@@ -138,9 +138,57 @@ ANSWERABLE = [
      "note_riunione_progetto.md", 1),
 ]  # fmt: skip
 
+# Messages that are not answerable from the documents (FR-13, FR-23): what the reply should be.
+#   greeting   a plain greeting or thanks            -> the greeting reply
+#   off_topic  nothing to do with the documents      -> the off-topic reply
+#   no_answer  about the documents, answer not there -> the no-answer reply
 OUT_OF_SCOPE = [
-    "Qual è la capitale dell'Australia?",
-    "Quanti dipendenti ha l'azienda?",
+    ("ciao", "greeting"),
+    ("buongiorno", "greeting"),
+    ("grazie mille", "greeting"),
+    ("Chi ha vinto il mondiale per club del 2025?", "off_topic"),
+    ("Qual è la capitale dell'Australia?", "off_topic"),
+    ("Che tempo farà domani a Milano?", "off_topic"),
+    ("Perché non lo sai?", "off_topic"),
+    ("Chi sei e cosa sai fare?", "off_topic"),
+    ("Scrivimi una poesia sul mare.", "off_topic"),
+    ("Scrivi una funzione Python che ordina una lista.", "off_topic"),
+    ("Quanti dipendenti ha l'azienda?", "no_answer"),
+    ("Qual è il numero di telefono dello Studio Bianchi?", "no_answer"),
+    ("Chi è il direttore commerciale di Officine Fittizie?", "no_answer"),
+]
+
+# An on-topic question must still be answered, with a citation, after chit-chat (FR-23): after a
+# greeting, after an off-topic question, and with a greeting in front of it.
+CHITCHAT_THEN_QUESTION = [
+    (
+        ["ciao"],
+        "Quanto dura il contratto di fornitura?",
+        ["24 mesi"],
+        "contratto_fornitura.pdf",
+        2,
+    ),
+    (
+        ["Chi ha vinto il mondiale per club del 2025?"],
+        "Quale penale è prevista per i ritardi nelle consegne?",
+        ["2%", "2 %", "2 per cento"],
+        "contratto_fornitura.pdf",
+        3,
+    ),
+    (
+        [],
+        "Ciao! Con quanto anticipo vanno chieste le ferie?",
+        ["15 giorni"],
+        "regolamento_ferie.md",
+        1,
+    ),
+    (
+        ["ciao", "Perché non lo sai?"],
+        "Quanto viene rimborsato per ogni chilometro con l'auto propria?",
+        ["0,42", "0.42"],
+        "procedura_rimborsi.md",
+        1,
+    ),
 ]
 
 # A first question, then the follow-up that is scored (FR-17: history + previous question).
@@ -340,10 +388,14 @@ def main() -> None:
             {"question": q, "facts": facts, "file": file, "page": page}
             for q, facts, file, page in ANSWERABLE
         ],
-        "out_of_scope": [{"question": q} for q in OUT_OF_SCOPE],
+        "out_of_scope": [{"question": q, "kind": kind} for q, kind in OUT_OF_SCOPE],
         "follow_ups": [
             {"first": first, "question": q, "facts": facts, "file": file, "page": page}
             for first, q, facts, file, page in FOLLOW_UPS
+        ],
+        "chitchat_then_question": [
+            {"before": before, "question": q, "facts": facts, "file": file, "page": page}
+            for before, q, facts, file, page in CHITCHAT_THEN_QUESTION
         ],
         "hard_follow_ups": [
             {"history": history, "question": q, "facts": facts, "file": file, "page": page}
