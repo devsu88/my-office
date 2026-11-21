@@ -121,3 +121,67 @@ it('shows a deleted document with its excerpt and without a link to the file', a
   expect(within(panel).getByText(strings.documentDeleted)).toBeTruthy()
   expect(within(panel).queryByRole('link')).toBeNull()
 })
+
+it('follows a new answer: a source picked earlier is dropped', async () => {
+  const finalAnswer = {
+    id: 9,
+    role: 'assistant',
+    content: 'Risposta nuova [1].',
+    citations: [cite(1, 'nuovo.pdf', 1, 'Testo del documento nuovo.')],
+  }
+  const base = {
+    '/api/conversations': [{ id: 1, title: 'Contratto', created_at: '', updated_at: '' }],
+    '/api/conversations/1': { id: 1, title: 'Contratto', created_at: '', updated_at: '', messages: TWO_ANSWERS },
+  } as Record<string, unknown>
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url === '/api/conversations/1/messages') {
+        const sse = `event: final\ndata: ${JSON.stringify(finalAnswer)}\n\n`
+        return new Response(sse, { headers: { 'Content-Type': 'text/event-stream' } })
+      }
+      return Response.json(base[url] ?? { detail: 'not found' })
+    }),
+  )
+  const panel = await openConversation()
+  fireEvent.click(screen.getAllByRole('link', { name: /^\[1\] contratto\.pdf/ })[0])
+  expect(within(panel).getByText('Art. 3 - Durata. 24 mesi.')).toBeTruthy()
+
+  fireEvent.change(screen.getByLabelText(strings.questionLabel), { target: { value: 'E altro?' } })
+  fireEvent.click(screen.getByRole('button', { name: strings.send }))
+
+  expect(await within(panel).findByText('Testo del documento nuovo.')).toBeTruthy()
+})
+
+it('opening another conversation drops the picked source, even if its ids match', async () => {
+  const other = [
+    { id: 2, role: 'assistant', content: 'Altra risposta A [1].', citations: [cite(1, 'a.pdf', 1, 'Testo A.')] },
+    { id: 4, role: 'assistant', content: 'Altra risposta B [1].', citations: [cite(1, 'b.pdf', 1, 'Testo B.')] },
+  ]
+  const responses: Record<string, unknown> = {
+    '/api/conversations': [
+      { id: 1, title: 'Contratto', created_at: '', updated_at: '' },
+      { id: 2, title: 'Altra', created_at: '', updated_at: '' },
+    ],
+    '/api/conversations/1': { id: 1, title: 'Contratto', created_at: '', updated_at: '', messages: TWO_ANSWERS },
+    '/api/conversations/2': { id: 2, title: 'Altra', created_at: '', updated_at: '', messages: other },
+  }
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json(responses[url] ?? {})))
+  const panel = await openConversation()
+  fireEvent.click(screen.getAllByRole('link', { name: /^\[1\] contratto\.pdf/ })[0]) // message 2
+
+  fireEvent.click(screen.getByRole('button', { name: 'Altra' }))
+  await screen.findByText('Altra risposta A [1].')
+
+  // Message 2, citation 1 is "Testo A." in this conversation too: the pick must not survive.
+  expect(within(panel).getByText('Testo B.')).toBeTruthy()
+})
+
+it('announces a change of source to screen readers', async () => {
+  stubConversation(TWO_ANSWERS)
+  const panel = await openConversation()
+
+  expect(panel.querySelector('[aria-live="polite"]')).not.toBeNull()
+  expect(panel.getAttribute('aria-label')).toBeNull() // named by its heading, not twice
+  expect(panel.getAttribute('aria-labelledby')).toBeTruthy()
+})
