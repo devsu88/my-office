@@ -47,6 +47,7 @@ def get(conn: sqlite3.Connection, conv_id: int) -> dict | None:
         del message["citations_json"]
         for citation in message["citations"]:
             citation["document_exists"] = citation["document_id"] in existing
+            citation.setdefault("spans", [])  # messages saved before FR-22
     return {**conversation, "messages": messages}
 
 
@@ -102,6 +103,23 @@ def save_turn(conn: sqlite3.Connection, conv_id: int, question: str, answer: Ans
         "content": answer.text,
         "citations": [{**c, "document_exists": c["document_id"] in existing} for c in citations],
     }
+
+
+def set_spans(conn: sqlite3.Connection, message_id: int, spans: dict[int, list[list[int]]]) -> bool:
+    """Store the supporting-sentence spans on a saved message. False when it is gone."""
+    row = conn.execute("SELECT citations_json FROM messages WHERE id = ?", (message_id,)).fetchone()
+    if row is None:
+        return False
+    citations = json.loads(row[0])
+    for citation in citations:
+        if citation["n"] in spans:
+            citation["spans"] = spans[citation["n"]]
+    with conn:
+        conn.execute(
+            "UPDATE messages SET citations_json = ? WHERE id = ?",
+            (json.dumps(citations, ensure_ascii=False), message_id),
+        )
+    return True
 
 
 def _get_row(conn: sqlite3.Connection, conv_id: int) -> dict | None:

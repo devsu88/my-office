@@ -44,6 +44,7 @@ export const strings = {
   page: (n: number) => `p. ${n}`,
   documentDeleted: 'documento eliminato',
   sourcePanel: 'Fonte selezionata',
+  citedSource: 'Fonte citata',
   sourcePanelEmpty: 'Le fonti delle risposte compaiono qui.',
   openFileAtPage: (n: number) => `Apri il file a pagina ${n}`,
 

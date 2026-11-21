@@ -396,15 +396,29 @@ the model (a 4B copies badly), and a separate span-NLI model (one more model). L
 finer citations are often *worse* than paragraph level, so the whole passage stays the fallback.
 
 - **Order:** spike, tests first, measurement, implementation, UI, review.
-- **Spike (no commit of code):** with the local models, confirm that llama-server accepts a JSON
-  schema (`response_format` or `json_schema`) together with `enable_thinking=false` for Qwen3.5-4B
-  and returns valid JSON every time on 20 runs. If it does not, report before going on.
+- **Spike (done 2026-11-21, scripts kept outside the repo):** with the local Qwen3.5-4B,
+  `response_format` (json_schema) and the top-level `json_schema` both gave valid JSON 20/20, with
+  `enable_thinking=false`. At temperature 0 the 20 runs are identical, so repeated runs prove
+  nothing: measure over cases, not repeats. The prompt matters a lot, on 9 cases from the sample
+  chunks (one to three sentences each, one claim each):
+  - numbered `[1.k]` sentences after the answer, "all sentences that support it, at most 2":
+    the expected sentence was included 8/9 but alone only 2/9 (it padded the list to two);
+  - plain numbering, ask "which sentence": the reply had no key the schema accepted (a prompt
+    bug, not a result);
+  - **sentences numbered `1)`, `2)` first, then the claim, "the sentence that proves it":**
+    **9/9 exact, median 0.27 s per call.** This is the prompt to use, one call per cited source
+    (so FR-22 is per citation, not per answer; 1 to 3 calls is about 1 s).
+  These chunks are tiny and each claim is single, so 9/9 is an upper bound; the real measure is
+  the golden set below, with multi-claim answers, where the claim passed is the answer sentences
+  citing that source.
 - **Golden set:** `make_samples.py` gains the expected supporting sentence for every answerable
   and follow-up case (the samples' pages hold one to three sentences, so the test is easy; add two
   cases on pages with several sentences, e.g. the contract's articles). Say plainly in the commit
   that real documents have longer chunks than the samples.
 - **Backend** (`app/highlight.py`, new): `split_sentences(text) -> list[(start, end)]`,
-  `build_prompt`, `parse_picks` (drops out-of-range indices, caps at 2 per citation),
+  `build_prompt` (sentences first, then the claim), `parse_picks` (drops out-of-range indices, caps
+  at 2 per citation), `claims_by_citation` (the answer sentences that cite each `[n]`, markers
+  removed),
   `overlap_pick` (the reference), and the conversion of offsets to UTF-16. `ChatModel` gains
   `complete_json(messages, schema) -> str` (`LlamaChat`: non-streaming, `temperature` 0, short
   timeout; the test fake returns a scripted string). `answer_events` stays as it is; `main.py`
@@ -427,6 +441,15 @@ finer citations are often *worse* than paragraph level, so the whole passage sta
 - **Measure** with `scripts/measure_highlights.py` (real models, throwaway `DATA_DIR`): per
   case, 20 runs of the model pick and the deterministic reference, hit rate against the labelled
   sentence, valid-JSON rate, and extra seconds after `final`. The numbers go in the commit.
+- **Outcome (2026-11-21):** built as planned, one short call per cited source. Measurement
+  (`scripts/measure_highlights.py`, 25 cases x 3 runs, 75 scored runs): model hit 72/75 (96%),
+  wrong sentence 0, marked nothing 3; reference (word overlap) hit 72/75 (96%), wrong sentence 3;
+  median 0.31 s and max 0.43 s after `final`. The model never marks a wrong sentence, the reference
+  does; the hit rates tie because the sample claims echo the source wording. Found by the
+  measurement: the ingestion flattens line breaks, so list items after a period needed a rule in
+  the splitter. The first measurement had run against a stale backend process (every pick was
+  "none", 0.00 s): check `ps` for old servers before trusting a run. Still open: documents with
+  longer chunks than the samples.
 - **Done when:** AC-13 is met (model pick at least 80% and no worse than the reference),
   `scripts/eval.py` still gives 10/10, 2/2 and 3/3, `scripts/measure_followups.py` is not worse,
   the first-token time has not changed, and `scripts/verify.sh` passes. If the model pick does not

@@ -7,6 +7,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
   type MouseEvent,
+  type ReactNode,
   type Ref,
 } from 'react'
 import {
@@ -15,7 +16,9 @@ import {
   streamAnswer,
   type Citation,
   type ConversationSummary,
+  type Highlights,
   type Message,
+  type Span,
 } from './api'
 import { strings } from './strings.it'
 
@@ -124,6 +127,14 @@ export default function ChatView() {
     await refreshList()
   }
 
+  /** FR-22: the server found the supporting sentences after the answer; add them to its message. */
+  function markSupportingSentences({ message_id, spans }: Highlights) {
+    const withSpans = (c: Citation): Citation => ({ ...c, spans: spans[String(c.n)] ?? c.spans })
+    setMessages((all) =>
+      all.map((m) => (m.id === message_id ? { ...m, citations: m.citations.map(withSpans) } : m)),
+    )
+  }
+
   async function ask(event?: FormEvent) {
     event?.preventDefault()
     const text = question.trim()
@@ -157,7 +168,9 @@ export default function ChatView() {
           setMessages((m) => [...m, { id: -answer.id, role: 'user', content: text, citations: [] }, answer])
           setPicked(null) // the panel follows the new answer
           setPending(null)
+          void refreshList() // the title is saved with the answer: no need to wait for the highlights
         },
+        onHighlights: markSupportingSentences,
         onError: (message) => {
           setError(message)
           restoreQuestion() // the turn was not saved: let the user retry
@@ -276,6 +289,28 @@ export default function ChatView() {
   )
 }
 
+/** The cited passage, with the supporting sentences marked when the server picked any. */
+function Excerpt({ text, spans }: { text: string; spans: Span[] }) {
+  const marked: Span[] = []
+  let from = 0
+  for (const [start, end] of [...spans].sort((a, b) => a[0] - b[0])) {
+    const s = Math.max(start, from)
+    const e = Math.min(end, text.length)
+    if (s < e) marked.push([s, e])
+    from = Math.max(from, e)
+  }
+  if (marked.length === 0) return <blockquote className="source-excerpt">{text}</blockquote>
+  const parts: ReactNode[] = []
+  let at = 0
+  marked.forEach(([s, e]) => {
+    if (s > at) parts.push(text.slice(at, s))
+    parts.push(<mark key={s}>{text.slice(s, e)}</mark>)
+    at = e
+  })
+  if (at < text.length) parts.push(text.slice(at))
+  return <blockquote className="source-excerpt has-marks">{parts}</blockquote>
+}
+
 function SourcePanel({ source: c, ref }: { source: Citation | null; ref: Ref<HTMLElement> }) {
   const headingId = useId()
   return (
@@ -283,24 +318,27 @@ function SourcePanel({ source: c, ref }: { source: Citation | null; ref: Ref<HTM
       <h2 className="source-heading" id={headingId}>
         {strings.sourcePanel}
       </h2>
-      <div aria-live="polite">
-        {c ? (
-          <div className="source-card">
+      {c ? (
+        <div className="source-card">
+          {/* Only the file and page are announced when the source changes; the highlights that
+              follow change the passage and would otherwise be read out a second time. */}
+          <div aria-live="polite" className="source-where">
             <div className="source-file">{c.document_name}</div>
             <div className="source-page">{strings.page(c.page)}</div>
-            <blockquote className="source-excerpt">{c.excerpt}</blockquote>
-            {c.document_exists ? (
-              <a href={api.documentFileUrl(c.document_id, c.page)} target="_blank" rel="noreferrer">
-                {strings.openFileAtPage(c.page)}
-              </a>
-            ) : (
-              <span className="muted">{strings.documentDeleted}</span>
-            )}
           </div>
-        ) : (
-          <p className="muted">{strings.sourcePanelEmpty}</p>
-        )}
-      </div>
+          <div className="source-label">{strings.citedSource}</div>
+          <Excerpt text={c.excerpt} spans={c.spans ?? []} />
+          {c.document_exists ? (
+            <a href={api.documentFileUrl(c.document_id, c.page)} target="_blank" rel="noreferrer">
+              {strings.openFileAtPage(c.page)}
+            </a>
+          ) : (
+            <span className="muted">{strings.documentDeleted}</span>
+          )}
+        </div>
+      ) : (
+        <p className="muted">{strings.sourcePanelEmpty}</p>
+      )}
     </aside>
   )
 }

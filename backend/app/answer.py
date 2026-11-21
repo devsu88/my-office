@@ -3,7 +3,7 @@
 import logging
 import re
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 import httpx
@@ -55,6 +55,7 @@ class Citation:
     document_name: str
     page: int
     excerpt: str
+    spans: list[list[int]] = field(default_factory=list)  # FR-22; filled after `final`
 
 
 @dataclass(frozen=True)
