@@ -37,13 +37,26 @@ class FakeEmbedder:
 
 
 class ScriptedChat:
-    """Streams the same pre-written tokens on every call and records the messages it got."""
+    """Streams the same pre-written tokens on every call and records the messages it got.
 
-    def __init__(self, *tokens: str, fail_after: int | None = None, healthy: bool = True) -> None:
+    `complete_json` (the supporting-sentence picks, FR-22) returns the next of `json_replies`, or
+    an empty pick when they run out; `json_error` makes it fail like a model that is down."""
+
+    def __init__(
+        self,
+        *tokens: str,
+        fail_after: int | None = None,
+        healthy: bool = True,
+        json_replies: tuple[str, ...] = (),
+        json_error: Exception | None = None,
+    ) -> None:
         self.tokens = tokens
         self.fail_after = fail_after
         self.is_healthy = healthy
         self.calls: list[list[dict]] = []
+        self.json_replies = list(json_replies)
+        self.json_error = json_error
+        self.json_calls: list[list[dict]] = []
 
     def stream(self, messages):
         self.calls.append(messages)
@@ -51,6 +64,12 @@ class ScriptedChat:
             if self.fail_after is not None and i == self.fail_after:
                 raise httpx.ReadError("connection lost")
             yield token
+
+    def complete_json(self, messages, schema) -> str:
+        self.json_calls.append(messages)
+        if self.json_error is not None:
+            raise self.json_error
+        return self.json_replies.pop(0) if self.json_replies else '{"sentences": []}'
 
     def healthy(self) -> bool:
         return self.is_healthy
