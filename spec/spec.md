@@ -77,10 +77,12 @@ React + Vite + TypeScript, llama.cpp `llama-server` built with CUDA.
   - The chunk text is split into sentences with offsets (an Italian-aware splitter: abbreviations
     such as "S.r.l.", "S.p.A.", "n.", "art."; amounts such as "1.830,00"; dates such as
     "12/03/2026"; list markers).
-  - One extra model call per answer. The prompt has the answer and, for each cited chunk, its
-    sentences numbered `1.1`, `1.2`, `2.1`…; the reply is constrained by a JSON schema (llama-server
-    grammar) to indices, at most 2 per citation. The server drops any index that is out of range.
-    The model never copies text, so it cannot return a sentence that is not in the chunk.
+  - One short extra model call per cited source (usually one to three per answer, run one after
+    the other). The prompt has the chunk's sentences numbered `1)`, `2)`… first, then the claim to
+    support: the answer sentences that cite that source, with the `[n]` markers removed. The reply
+    is constrained by a JSON schema (llama-server grammar) to at most 2 sentence numbers. The
+    server drops any number out of range. The model never copies text, so it cannot return a
+    sentence that is not in the chunk.
   - If the call fails, times out, or gives no valid index for a citation, that citation has no
     marked sentence and the panel shows the whole passage as before. Nothing is guessed in its
     place. A lexical-overlap pick (most similar sentence) exists only as a measurement reference
