@@ -126,7 +126,10 @@ def main() -> int:
 
         refused_ok = kind_ok = 0
         for i, case in enumerate(golden["out_of_scope"], start=1):
-            message = ask(client, new_conversation(client), case["question"])
+            conv_id = new_conversation(client)
+            for before in case.get("before", []):
+                ask(client, conv_id, before)
+            message = ask(client, conv_id, case["question"])
             refused = message["content"] in FIXED_REPLIES.values() and not message["citations"]
             right_kind = message["content"] == FIXED_REPLIES[case["kind"]]
             refused_ok += refused

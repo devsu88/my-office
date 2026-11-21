@@ -499,6 +499,17 @@ elliptical follow-ups such as "E in agosto?" can't be judged without history and
   to the golden set: three pass 5/5, "Come funzioni?" still gets the no-answer reply 5/5 (safe,
   but not the best message). A model-server process died during the measurement ("Received second
   interrupt"); the run was repeated after restarting them.
+- **Review findings (2026-11-21), fixed:** a cited answer now wins over `SALUTO` and
+  `FUORI_CONTESTO` (a quoted heading in capitals or a stray word no longer discards it); the
+  turns answered with the greeting or off-topic reply are left out of the history and of the
+  previous question. The verifier had seen "Perché non lo sai?" refused with "not found" as the
+  third turn of a conversation, which the history change targets. Re-measured with 19
+  out-of-scope messages (two of them after refusals) and 7 chit-chat-then-question cases:
+  greetings 15/15, off-topic 60/65 (92%, only "Come funzioni?" under 60%), no-answer 15/15,
+  after chit-chat 35/35, `eval.py` 10/10 and 19/19 refused, follow-ups cited 15/15 cases.
+- **Open, for the user:** with no documents at all the model is not called and a greeting gets
+  the no-answer reply (FR-13: no chunks); a "thanks" gets the greeting reply. A dedicated
+  "no documents yet" message and a fourth sentinel for thanks were proposed, not built.
 - **Done when:** AC-14 is met and `scripts/verify.sh` passes.
 
 ### At the end: licence and CI

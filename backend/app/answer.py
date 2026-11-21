@@ -43,7 +43,8 @@ Regole:
 - Se il messaggio è solo un saluto o un ringraziamento, rispondi soltanto: {GREETING_SENTINEL}"""
 
 # Repeated after the question: with chat history (whose answers have no markers) the 4B model
-# otherwise often drops the citations. Measured on a follow-up: ~1/8 → 18/20 cited.
+# otherwise often drops the citations (a follow-up: ~1/8 → 18/20 cited with it; follow-ups cited
+# 75/75 with the three sentinels in it, plan task D).
 CITATION_REMINDER = (
     "Rispondi solo con le fonti qui sopra e cita ogni affermazione con [n]. "
     f"Se le fonti non contengono la risposta, scrivi soltanto {SENTINEL}; "
@@ -123,14 +124,26 @@ def build_messages(question: str, hits: list[Hit], history: Sequence[dict] = ())
     ]
 
 
+def _cited(text: str, sources: int) -> bool:
+    """True when the text has a marker that points at one of the numbered sources."""
+    return any(
+        1 <= int(n) <= sources for group in MARKER_GROUP.findall(text) for n in group.split(",")
+    )
+
+
 def finalize(raw: str, hits: list[Hit]) -> Answer:
     """Clean the streamed text and resolve its [n] markers against the numbered sources."""
     text = THINK_BLOCK.sub("", raw).strip()
     if not text:
         return NO_ANSWER_REPLY
-    for sentinel, reply in SENTINEL_REPLIES:
-        if sentinel in text:
-            return reply
+    if SENTINEL in text:
+        return NO_ANSWER_REPLY
+    # The greeting and off-topic words are plain Italian in capitals: a source heading quoted in a
+    # cited answer, or a stray one after a real answer, must not discard that answer.
+    if not _cited(text, len(hits)):
+        for sentinel, reply in SENTINEL_REPLIES[1:]:
+            if sentinel in text:
+                return reply
     for pattern, replacement in MARKDOWN:
         text = pattern.sub(replacement, text)
 

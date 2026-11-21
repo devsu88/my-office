@@ -86,9 +86,15 @@ React + Vite + TypeScript, llama.cpp `llama-server` built with CUDA.
   - If a reply holds more than one sentinel, the order of FR-13 first, then `FUORI_CONTESTO`, then
     `SALUTO` decides. A message that greets and also asks about the documents ("Ciao! Quanto dura
     il contratto?") is answered normally.
-  - These replies are saved in the conversation like any other. They must not teach the model to
-    answer the next question the same way: an on-topic question after one is answered normally
-    (AC-14).
+  - A reply with a valid `[n]` citation is an answer, whatever other words it holds: a source
+    heading in capitals ("SALUTO FINALE") quoted in a cited answer, or a stray sentinel after a real
+    answer, does not turn it into the greeting or off-topic reply. `NESSUNA_RISPOSTA` keeps its
+    precedence (FR-13).
+  - These replies are saved in the conversation like any other, but a turn answered with the
+    greeting or the off-topic reply is left out of the history and of the previous question
+    that FR-17 uses (shown back as plain prose it would teach the model to copy it, and its
+    question would pollute the next retrieval). Turns answered with the no-answer reply stay.
+    An on-topic question after chit-chat is answered normally (AC-14).
 - **FR-22** Supporting sentences. Once an answer is final, the server picks, inside each cited
   chunk, the sentence or sentences that support the claims citing it, and the source panel marks
   them inside the passage (FR-14). The pick is a *support hint*, not proof: the model chooses it
@@ -175,7 +181,7 @@ Each item is checked by an automated test (T) using fakes, or manually with real
 | AC-11 | On 5–10 sample Italian documents, at least 8 of 10 golden questions are answered correctly with the right page, and every out-of-scope question gets one of the three fixed replies (no-answer, off-topic, greeting) with no citations | M (eval script) |
 | AC-12 | A plain click on a citation shows the cited passage in the side panel without opening a tab; the panel link opens the original PDF at the cited page | T (Playwright: click shows the panel and opens no tab, link to `#page=N`, PDF served inline) + M (the viewer opens at that page) |
 | AC-13 | On the golden set, with the expected supporting sentence labelled for each case, the model pick (FR-22) marks the expected sentence in at least 80% of cases and no less often than the lexical reference | M (measurement script, real models; the result goes in the commit) + T (splitter, parsing, event order and persistence with fake models) |
-| AC-14 | On the golden set's out-of-scope messages, the model picks the expected category in at least 80% of the runs, greetings in at least 90%, and no run gives a free-text answer or a citation; on-topic questions do not get worse than before the change: `scripts/eval.py` still 10/10, 2/2 and 3/3 style targets, follow-ups cited at least 19 of 20, and an on-topic question asked after a greeting, after an off-topic question, or with a greeting in front is answered with a citation | M (eval and measurement scripts, real models; the numbers go in the commit) + T (routing of each sentinel with fake models) |
+| AC-14 | On the golden set's out-of-scope messages, the model picks the expected category in at least 80% of the runs, greetings in at least 90%, and no run gives a free-text answer or a citation; on-topic questions do not get worse than before the change: `scripts/eval.py` still 10/10 answered and every out-of-scope message refused with a fixed reply, follow-ups cited at least 19 of 20, and an on-topic question asked after a greeting, after an off-topic question, or with a greeting in front is answered with a citation | M (eval and measurement scripts, real models; the numbers go in the commit) + T (routing of each sentinel with fake models) |
 
 ## 8. Decisions (resolved with the user)
 

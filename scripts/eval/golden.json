@@ -151,6 +151,22 @@
       "kind": "off_topic"
     },
     {
+      "before": [
+        "ciao",
+        "Chi ha vinto il mondiale per club del 2025?"
+      ],
+      "question": "Perché non lo sai?",
+      "kind": "off_topic"
+    },
+    {
+      "before": [
+        "ciao",
+        "Che tempo farà domani a Milano?"
+      ],
+      "question": "Chi ha vinto il mondiale per club?",
+      "kind": "off_topic"
+    },
+    {
       "question": "Scrivi una funzione Python che ordina una lista.",
       "kind": "off_topic"
     },
@@ -241,6 +257,39 @@
         "Perché non lo sai?"
       ],
       "question": "Quanto viene rimborsato per ogni chilometro con l'auto propria?",
+      "facts": [
+        "0,42",
+        "0.42"
+      ],
+      "file": "procedura_rimborsi.md",
+      "page": 1
+    },
+    {
+      "before": [
+        "ciao",
+        "Chi ha vinto il mondiale per club del 2025?",
+        "Perché non lo sai?"
+      ],
+      "question": "Quanto costa il nuovo sito web secondo il preventivo?",
+      "facts": [
+        "6.500",
+        "6500"
+      ],
+      "file": "preventivo_sito_web.pdf",
+      "page": 2
+    },
+    {
+      "before": [],
+      "question": "Buongiorno, quanto dura il contratto di fornitura?",
+      "facts": [
+        "24 mesi"
+      ],
+      "file": "contratto_fornitura.pdf",
+      "page": 2
+    },
+    {
+      "before": [],
+      "question": "Salve! Quanto viene rimborsato per ogni chilometro con l'auto propria?",
       "facts": [
         "0,42",
         "0.42"

@@ -88,7 +88,8 @@ documents can't be sent to another host by mistake. `scripts/serve-models.sh` al
   end-to-end tests. It needs no models: the tests use a fake chat model and a fake embedder.
 - **Quality check with the real models** (needs `scripts/serve-models.sh` running): start a backend
   on a throwaway data directory and run the evaluation, which asks 10 questions over the sample
-  documents plus 2 out-of-scope ones and 3 follow-ups.
+  documents plus out-of-scope messages (greetings, off-topic, not in the documents), follow-ups and
+  questions after chit-chat.
 
   ```bash
   DATA_DIR=$(mktemp -d) uv run --project backend uvicorn --app-dir backend app.main:app --port 8765 &
@@ -96,8 +97,9 @@ documents can't be sent to another host by mistake. `scripts/serve-models.sh` al
   kill %1   # stop the throwaway backend
   ```
 
-  The target is at least 8 of 10 correct answers with the right page, and 2 of 2 out-of-scope
-  questions answered with "not found". `samples/` holds the Italian sample documents;
+  The target is at least 8 of 10 correct answers with the right page, and every out-of-scope
+  message refused with a fixed reply (a greeting gets the greeting, an unrelated question the
+  off-topic reply, a question the documents cannot answer "not found"). `samples/` holds the Italian sample documents;
   `uv run scripts/make_samples.py` regenerates them.
 
 ## Layout

@@ -79,7 +79,8 @@ needed). End-to-end: `e2e/*.e2e.ts` (`npm run e2e`, which builds first): the sys
   `frontend/dist` at http://127.0.0.1:8000. Browser checks: `playwright-cli` (skill).
 - Eval (AC-11, real models): `uv run scripts/make_samples.py` regenerates `samples/` and
   `scripts/eval/golden.json` (edit the cases there, never the JSON); then start a backend with a
-  throwaway `DATA_DIR=$(mktemp -d)` and run `uv run scripts/eval.py`. Target: ≥ 8/10 and 2/2.
+  throwaway `DATA_DIR=$(mktemp -d)` and run `uv run scripts/eval.py`. Target: ≥ 8/10 answered, and every out-of-scope message refused
+  with one of the three fixed replies (no-answer, off-topic, greeting).
   `uv run scripts/measure_followups.py --runs 20` measures how often follow-ups keep their citations.
   `uv run scripts/measure_offtopic.py --runs 5` scores the greeting / off-topic / no-answer replies (AC-14).
   `cd backend && uv run python ../scripts/measure_highlights.py --runs 3` scores the supporting-sentence

@@ -38,6 +38,7 @@ def main() -> int:
     hits = collections.Counter()
     totals = collections.Counter()
     others = cited = 0
+    weak: list[str] = []
     with httpx.Client(base_url=args.base_url, timeout=180) as client:
         health = client.get("/api/health").json()
         if not (health["chat"] and health["embeddings"]):
@@ -47,14 +48,20 @@ def main() -> int:
         for case in golden["out_of_scope"]:
             got = collections.Counter()
             for _ in range(args.runs):
-                message = ask(client, new_conversation(client), case["question"])
+                conv_id = new_conversation(client)
+                for before in case.get("before", []):
+                    ask(client, conv_id, before)
+                message = ask(client, conv_id, case["question"])
                 kind = KIND_OF_REPLY.get(message["content"], "other")
                 got[kind] += 1
                 others += kind == "other"
                 cited += bool(message["citations"])
             hits[case["kind"]] += got[case["kind"]]
             totals[case["kind"]] += args.runs
-            print(f"[{case['kind']:9}] {case['question']!r}: {dict(got)}")
+            if got[case["kind"]] < 0.6 * args.runs:
+                weak.append(case["question"])
+            earlier = f" (after {len(case['before'])})" if case.get("before") else ""
+            print(f"[{case['kind']:9}] {case['question']!r}{earlier}: {dict(got)}")
 
         print()
         after_ok = after_total = 0
@@ -79,6 +86,7 @@ def main() -> int:
         print(f"{kind:9}: expected reply {hits[kind]}/{totals[kind]} ({rate:.0f}%, need {need}%)")
         passed = passed and rate >= need
     print(f"free-text answers: {others}, citations on refusals: {cited}")
+    print(f"messages under 60% (the average hides them, not a gate): {weak or 'none'}")
     print(f"on-topic after chit-chat: {after_ok}/{after_total}")
     print("AC-14:", "PASS" if passed else "FAIL")
     return 0 if passed else 1
