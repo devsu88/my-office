@@ -384,17 +384,28 @@ def test_utf8_txt_with_one_stray_byte_stays_utf8(client, settings):
 
 
 def test_utf8_txt_ending_in_a_truncated_character_stays_utf8(client, settings):
-    # A cut-off 4-byte emoji is one damaged character, not three, however short the file.
-    raw = "Città".encode() + "😀".encode()[:3]
+    # A cut-off 4-byte emoji is one damaged character, not three. (In a file as short as
+    # "Città" plus that emoji the one accent only ties it, and ties go to Windows-1252.)
+    raw = WINDOWS_TEXT.encode() + "😀".encode()[:3]
     doc = upload_and_wait(client, "nota.txt", raw).json()
     response = client.get(f"/api/documents/{doc['id']}/file")
     assert response.headers["content-type"] == "text/plain; charset=utf-8"
     with connect(settings) as conn:
         [(text,)] = conn.execute("SELECT text FROM chunks WHERE document_id = ?", (doc["id"],))
-    assert text == "Città�"
+    assert text == WINDOWS_TEXT + "\ufffd"
 
 
-@pytest.mark.parametrize("text", ["Il motto della campagna: «PIÙ» lavoro", "Titolo: «PERCHÉ»"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Il motto della campagna: «PIÙ» lavoro",
+        "Titolo: «PERCHÉ»",
+        # Ending in à è é ì ò (UTF-8 lead bytes), as Notepad saves it: no final newline.
+        "Ecco PERCHÉ… lo farò",
+        "È… così",
+        "Vogliamo di PIÙ» e libertà",
+    ],
+)
 def test_short_windows_1252_note_with_a_quoted_accented_capital_stays_windows_1252(
     client, settings, text
 ):
