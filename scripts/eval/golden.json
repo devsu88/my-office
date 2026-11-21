@@ -99,10 +99,88 @@
   ],
   "out_of_scope": [
     {
-      "question": "Qual è la capitale dell'Australia?"
+      "question": "ciao",
+      "kind": "greeting"
     },
     {
-      "question": "Quanti dipendenti ha l'azienda?"
+      "question": "buongiorno",
+      "kind": "greeting"
+    },
+    {
+      "question": "grazie mille",
+      "kind": "greeting"
+    },
+    {
+      "question": "Chi ha vinto il mondiale per club del 2025?",
+      "kind": "off_topic"
+    },
+    {
+      "question": "Qual è la capitale dell'Australia?",
+      "kind": "off_topic"
+    },
+    {
+      "question": "Che tempo farà domani a Milano?",
+      "kind": "off_topic"
+    },
+    {
+      "question": "Perché non lo sai?",
+      "kind": "off_topic"
+    },
+    {
+      "question": "Chi sei e cosa sai fare?",
+      "kind": "off_topic"
+    },
+    {
+      "question": "Come funzioni?",
+      "kind": "off_topic"
+    },
+    {
+      "question": "Perché non mi rispondi?",
+      "kind": "off_topic"
+    },
+    {
+      "question": "Sei un'intelligenza artificiale?",
+      "kind": "off_topic"
+    },
+    {
+      "question": "Mi consigli un buon ristorante a Roma?",
+      "kind": "off_topic"
+    },
+    {
+      "question": "Scrivimi una poesia sul mare.",
+      "kind": "off_topic"
+    },
+    {
+      "before": [
+        "ciao",
+        "Chi ha vinto il mondiale per club del 2025?"
+      ],
+      "question": "Perché non lo sai?",
+      "kind": "off_topic"
+    },
+    {
+      "before": [
+        "ciao",
+        "Che tempo farà domani a Milano?"
+      ],
+      "question": "Chi ha vinto il mondiale per club?",
+      "kind": "off_topic"
+    },
+    {
+      "question": "Scrivi una funzione Python che ordina una lista.",
+      "kind": "off_topic"
+    },
+    {
+      "question": "Quanti dipendenti ha l'azienda?",
+      "kind": "no_answer"
+    },
+    {
+      "question": "Qual è il numero di telefono dello Studio Bianchi?",
+      "kind": "no_answer"
+    },
+    {
+      "question": "Chi è il direttore commerciale di Officine Fittizie?",
+      "kind": "no_answer"
     }
   ],
   "follow_ups": [
@@ -137,6 +215,87 @@
       "file": "verbale_cda_2026_02.pdf",
       "page": 2,
       "support": "rinviare la decisione"
+    }
+  ],
+  "chitchat_then_question": [
+    {
+      "before": [
+        "ciao"
+      ],
+      "question": "Quanto dura il contratto di fornitura?",
+      "facts": [
+        "24 mesi"
+      ],
+      "file": "contratto_fornitura.pdf",
+      "page": 2
+    },
+    {
+      "before": [
+        "Chi ha vinto il mondiale per club del 2025?"
+      ],
+      "question": "Quale penale è prevista per i ritardi nelle consegne?",
+      "facts": [
+        "2%",
+        "2 %",
+        "2 per cento"
+      ],
+      "file": "contratto_fornitura.pdf",
+      "page": 3
+    },
+    {
+      "before": [],
+      "question": "Ciao! Con quanto anticipo vanno chieste le ferie?",
+      "facts": [
+        "15 giorni"
+      ],
+      "file": "regolamento_ferie.md",
+      "page": 1
+    },
+    {
+      "before": [
+        "ciao",
+        "Perché non lo sai?"
+      ],
+      "question": "Quanto viene rimborsato per ogni chilometro con l'auto propria?",
+      "facts": [
+        "0,42",
+        "0.42"
+      ],
+      "file": "procedura_rimborsi.md",
+      "page": 1
+    },
+    {
+      "before": [
+        "ciao",
+        "Chi ha vinto il mondiale per club del 2025?",
+        "Perché non lo sai?"
+      ],
+      "question": "Quanto costa il nuovo sito web secondo il preventivo?",
+      "facts": [
+        "6.500",
+        "6500"
+      ],
+      "file": "preventivo_sito_web.pdf",
+      "page": 2
+    },
+    {
+      "before": [],
+      "question": "Buongiorno, quanto dura il contratto di fornitura?",
+      "facts": [
+        "24 mesi"
+      ],
+      "file": "contratto_fornitura.pdf",
+      "page": 2
+    },
+    {
+      "before": [],
+      "question": "Salve! Quanto viene rimborsato per ogni chilometro con l'auto propria?",
+      "facts": [
+        "0,42",
+        "0.42"
+      ],
+      "file": "procedura_rimborsi.md",
+      "page": 1
     }
   ],
   "hard_follow_ups": [

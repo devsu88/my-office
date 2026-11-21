@@ -21,7 +21,7 @@ import sys
 import time
 
 import httpx
-from eval import GOLDEN, NO_ANSWER, ask, new_conversation, score_answer, upload_samples
+from eval import FIXED_REPLIES, GOLDEN, ask, new_conversation, score_answer, upload_samples
 
 
 def main() -> int:
@@ -50,7 +50,7 @@ def main() -> int:
                 start = time.monotonic()
                 message = ask(client, conv_id, case["question"])
                 times.append(time.monotonic() - start)
-                refused += message["content"] == NO_ANSWER
+                refused += message["content"] in FIXED_REPLIES.values()
                 cited += bool(message["citations"])
                 fact_ok, cited_ok = score_answer(message, case)
                 correct += fact_ok and cited_ok
