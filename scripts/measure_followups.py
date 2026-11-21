@@ -55,7 +55,8 @@ def main() -> int:
                 fact_ok, cited_ok = score_answer(message, case)
                 correct += fact_ok and cited_ok
             print(
-                f"{label}{i} ({len(history)} earlier) {case['question']!r}: cited {cited}/{args.runs}, "
+                f"{label}{i} ({len(history)} earlier) {case['question']!r}: "
+                f"cited {cited}/{args.runs}, "
                 f"no-answer {refused}/{args.runs}, correct {correct}/{args.runs}, "
                 f"median {statistics.median(times):.1f}s"
             )
