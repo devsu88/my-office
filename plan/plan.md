@@ -341,12 +341,16 @@ the verifier subagent, a review against `REVIEW.md`, and the user's approval bef
 - **Agreed direction (2026-11-21): "A2 · Grafite".** Chosen by the user from three layouts and then
   three type/palette variants of the first one (mock-ups were throwaway pages, not in the repo).
   - **Layout:** three panes in the chat view: conversations (240 px), thread, and a source panel
-    (310 px) on the right. Clicking a citation chip selects that source and shows its excerpt
-    with the cited sentence highlighted, plus a link that opens the file at the cited page. This
+    (310 px) on the right. A plain click on a citation chip selects that source and shows its
+    excerpt (the whole retrieved passage: the API does not say which sentence was used, so
+    nothing is highlighted inside it), plus a link that opens the file at the cited page. A
+    modified or middle click still follows the chip's link. With no pick, the panel shows the
+    first source of the latest answer. This
     is the one behaviour change in the task (today the chip opens the file in a new tab); the
     user approved it with the layout, and the chip keeps its `href` so it still works as a link.
-    Below 760 px wide the sidebar becomes a top row and the source panel is hidden, so the
-    layout at 390 px stays as it is today.
+    Below 760 px wide the layout is one column: conversations on top, the thread, then the
+    source panel under it (not hidden: a chip click selects a source there, so it must stay
+    visible).
   - **Type:** IBM Plex Sans for the interface and IBM Plex Mono for file names, page numbers and
     small labels. Self-hosted woff2 files (latin subset, SIL OFL licence) in the repo, never a
     CDN (NFR-1); system sans/mono as fallbacks. Confirm the file sizes with the user before

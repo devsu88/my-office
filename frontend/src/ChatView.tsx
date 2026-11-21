@@ -1,4 +1,14 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+  type Ref,
+} from 'react'
 import {
   api,
   ApiError,
@@ -14,6 +24,25 @@ interface Pending {
   streamed: string
 }
 
+/** A citation of one answer: `n` alone is not unique across the thread. */
+interface SourceKey {
+  messageId: number
+  n: number
+}
+
+/** The picked source if it is still in the thread, else the first source of the latest answer. */
+function findSource(messages: Message[], picked: SourceKey | null): (SourceKey & { citation: Citation }) | null {
+  if (picked) {
+    const citation = messages.find((m) => m.id === picked.messageId)?.citations.find((c) => c.n === picked.n)
+    if (citation) return { ...picked, citation }
+  }
+  for (const m of [...messages].reverse()) {
+    const first = m.citations[0]
+    if (first) return { messageId: m.id, n: first.n, citation: first }
+  }
+  return null
+}
+
 export default function ChatView() {
   const [conversations, setConversations] = useState<ConversationSummary[]>([])
   const [activeId, setActiveId] = useState<number | null>(null)
@@ -21,7 +50,9 @@ export default function ChatView() {
   const [pending, setPending] = useState<Pending | null>(null)
   const [question, setQuestion] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [picked, setPicked] = useState<SourceKey | null>(null)
   const threadEnd = useRef<HTMLDivElement>(null)
+  const sourcePanel = useRef<HTMLElement>(null)
   // Bumped by every selection, so a conversation that loads late can't override a newer choice.
   const selection = useRef(0)
 
@@ -53,6 +84,11 @@ export default function ChatView() {
     threadEnd.current?.scrollIntoView({ block: 'end' })
   }, [messages, pending])
 
+  // On a narrow screen the panel sits under the thread: bring a newly picked source into view.
+  useEffect(() => {
+    if (picked) sourcePanel.current?.scrollIntoView({ block: 'nearest' })
+  }, [picked])
+
   async function open(id: number) {
     if (pending) return
     const current = ++selection.current
@@ -62,6 +98,7 @@ export default function ChatView() {
       if (current !== selection.current) return
       setActiveId(id)
       setMessages(conversation.messages)
+      setPicked(null)
     } catch (e) {
       if (current === selection.current) showError(e)
     }
@@ -72,6 +109,7 @@ export default function ChatView() {
     selection.current++
     setActiveId(null)
     setMessages([])
+    setPicked(null)
     setError(null)
   }
 
@@ -117,6 +155,7 @@ export default function ChatView() {
         onFinal: (answer) => {
           // The final text replaces the streamed one (invalid markers removed, or no-answer reply).
           setMessages((m) => [...m, { id: -answer.id, role: 'user', content: text, citations: [] }, answer])
+          setPicked(null) // the panel follows the new answer
           setPending(null)
         },
         onError: (message) => {
@@ -147,6 +186,8 @@ export default function ChatView() {
       void ask()
     }
   }
+
+  const source = findSource(messages, picked)
 
   return (
     <div className="chat">
@@ -188,11 +229,15 @@ export default function ChatView() {
         <div className="messages">
           {messages.length === 0 && !pending && <p className="muted">{strings.emptyThread}</p>}
           {messages.map((m) => (
-            <MessageBubble key={m.id} message={m} />
+            <MessageBubble key={m.id} message={m} selected={source} onSelect={setPicked} />
           ))}
           {pending && (
             <>
-              <MessageBubble message={{ id: 0, role: 'user', content: pending.question, citations: [] }} />
+              <MessageBubble
+                message={{ id: 0, role: 'user', content: pending.question, citations: [] }}
+                selected={source}
+                onSelect={setPicked}
+              />
               <div className="message assistant" aria-live="polite" aria-busy="true">
                 <div className="author">{strings.assistant}</div>
                 <p className="content">{pending.streamed || strings.thinking}</p>
@@ -225,11 +270,48 @@ export default function ChatView() {
           </button>
         </form>
       </section>
+
+      <SourcePanel ref={sourcePanel} source={source?.citation ?? null} />
     </div>
   )
 }
 
-function MessageBubble({ message }: { message: Message }) {
+function SourcePanel({ source: c, ref }: { source: Citation | null; ref: Ref<HTMLElement> }) {
+  const headingId = useId()
+  return (
+    <aside className="source" aria-labelledby={headingId} ref={ref}>
+      <h2 className="source-heading" id={headingId}>
+        {strings.sourcePanel}
+      </h2>
+      <div aria-live="polite">
+        {c ? (
+          <div className="source-card">
+            <div className="source-file">{c.document_name}</div>
+            <div className="source-page">{strings.page(c.page)}</div>
+            <blockquote className="source-excerpt">{c.excerpt}</blockquote>
+            {c.document_exists ? (
+              <a href={api.documentFileUrl(c.document_id, c.page)} target="_blank" rel="noreferrer">
+                {strings.openFileAtPage(c.page)}
+              </a>
+            ) : (
+              <span className="muted">{strings.documentDeleted}</span>
+            )}
+          </div>
+        ) : (
+          <p className="muted">{strings.sourcePanelEmpty}</p>
+        )}
+      </div>
+    </aside>
+  )
+}
+
+interface BubbleProps {
+  message: Message
+  selected: SourceKey | null
+  onSelect: (key: SourceKey) => void
+}
+
+function MessageBubble({ message, selected, onSelect }: BubbleProps) {
   return (
     <div className={`message ${message.role}`}>
       <div className="author">{message.role === 'user' ? strings.you : strings.assistant}</div>
@@ -238,7 +320,12 @@ function MessageBubble({ message }: { message: Message }) {
         <div className="citations">
           <span className="visually-hidden">{strings.sources}:</span>
           {message.citations.map((c) => (
-            <CitationChip key={c.n} citation={c} />
+            <CitationChip
+              key={c.n}
+              citation={c}
+              current={selected?.messageId === message.id && selected.n === c.n}
+              onSelect={() => onSelect({ messageId: message.id, n: c.n })}
+            />
           ))}
         </div>
       )}
@@ -246,8 +333,15 @@ function MessageBubble({ message }: { message: Message }) {
   )
 }
 
-/** FR-14: opens the original file at the cited page; FR-8: deleted documents keep their label. */
-function CitationChip({ citation: c }: { citation: Citation }) {
+interface ChipProps {
+  citation: Citation
+  current: boolean
+  onSelect: () => void
+}
+
+/** FR-14: opens the original file at the cited page; FR-8: deleted documents keep their label.
+ * A plain click shows the source in the side panel; a modified or middle click keeps the link. */
+function CitationChip({ citation: c, current, onSelect }: ChipProps) {
   const label = `[${c.n}] ${c.document_name}, ${strings.page(c.page)}`
   if (!c.document_exists) {
     return (
@@ -256,9 +350,16 @@ function CitationChip({ citation: c }: { citation: Citation }) {
       </span>
     )
   }
+  const onClick = (event: MouseEvent) => {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    onSelect()
+  }
   return (
     <a
       className="chip"
+      aria-current={current ? 'true' : undefined}
+      onClick={onClick}
       href={api.documentFileUrl(c.document_id, c.page)}
       target="_blank"
       rel="noreferrer"
