@@ -117,7 +117,7 @@ plan/plan.md
     accents (FR-14). Documents indexed before this fix keep the old text until deleted and
     uploaded again (the user's data dir had no `.txt`/`.md` then). A UTF-8 file with a few stray
     invalid bytes stays UTF-8 (each shown as U+FFFD) as long as its valid non-ASCII characters
-    are at least as many as its runs of invalid bytes (a cut-off character counts once);
+    outnumber its runs of invalid bytes, not counting a character cut off at the end of the file;
     Windows-1252 text, where nearly every accent is an invalid byte, never does (later fix,
     `fix/small-leftovers`). Valid UTF-8 is still checked with one strict decode; only files that
     fail it pay for the count (about 1.4 s on a 40 MB Windows-1252 file);
