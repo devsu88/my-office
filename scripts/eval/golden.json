@@ -179,6 +179,30 @@
       "kind": "about_assistant"
     },
     {
+      "question": "Chi ti ha creato?",
+      "kind": "about_assistant"
+    },
+    {
+      "question": "Cosa sei in grado di fare?",
+      "kind": "about_assistant"
+    },
+    {
+      "question": "Spiegami come lavori.",
+      "kind": "about_assistant"
+    },
+    {
+      "question": "Come posso usarti?",
+      "kind": "about_assistant"
+    },
+    {
+      "question": "Che lavoro svolgi?",
+      "kind": "about_assistant"
+    },
+    {
+      "question": "Parlami di te.",
+      "kind": "about_assistant"
+    },
+    {
       "question": "Come funzioni?",
       "kind": "about_assistant"
     },
@@ -393,6 +417,63 @@
       ],
       "file": "regolamento_ferie.md",
       "page": 1
+    },
+    {
+      "before": [],
+      "question": "Mi spieghi cosa prevede il contratto per il recesso?",
+      "facts": [
+        "90 giorni"
+      ],
+      "file": "contratto_fornitura.pdf",
+      "page": 2
+    },
+    {
+      "before": [],
+      "question": "Puoi indicarmi la scadenza del progetto Archivio Digitale?",
+      "facts": [
+        "30 giugno"
+      ],
+      "file": "note_riunione_progetto.md",
+      "page": 1
+    },
+    {
+      "before": [],
+      "question": "Dimmi quanto è l'utile del bilancio 2025.",
+      "facts": [
+        "128.000",
+        "128000"
+      ],
+      "file": "verbale_cda_2026_02.pdf",
+      "page": 2
+    },
+    {
+      "before": [],
+      "question": "Mi sai riassumere le competenze di Elena Marchi?",
+      "facts": [
+        "Python"
+      ],
+      "file": "curriculum_elena_marchi.pdf",
+      "page": 1
+    },
+    {
+      "before": [],
+      "question": "Riesci a dirmi chi era assente al consiglio di amministrazione?",
+      "facts": [
+        "Neri"
+      ],
+      "file": "verbale_cda_2026_02.pdf",
+      "page": 1
+    },
+    {
+      "before": [],
+      "question": "Hai l'importo della penale per i ritardi?",
+      "facts": [
+        "2%",
+        "2 %",
+        "2 per cento"
+      ],
+      "file": "contratto_fornitura.pdf",
+      "page": 3
     },
     {
       "before": [],
