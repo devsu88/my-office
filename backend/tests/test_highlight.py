@@ -68,6 +68,16 @@ def test_splits_plain_sentences_and_keeps_offsets_exact():
             "- Responsabile: Giulia Verdi\n- Budget: 45.000 euro",
             ["- Responsabile: Giulia Verdi", "- Budget: 45.000 euro"],
         ),
+        # the ingestion flattens line breaks: a list item after a period still starts a sentence
+        (
+            "Obiettivo: digitalizzare l'archivio. - Budget approvato: 45.000 euro. "
+            "- Scadenza: 30 giugno 2026.",
+            [
+                "Obiettivo: digitalizzare l'archivio.",
+                "- Budget approvato: 45.000 euro.",
+                "- Scadenza: 30 giugno 2026.",
+            ],
+        ),
         (
             "Prima parte\ndella stessa frase. Seconda.",
             ["Prima parte\ndella stessa frase.", "Seconda."],
