@@ -157,15 +157,17 @@ def text_encoding(raw: bytes) -> str:
     """The encoding of a .txt/.md file, as a charset name browsers accept.
 
     UTF-16 when the file starts with its byte order mark (Notepad's "Unicode"); UTF-8 when the
-    bytes are valid UTF-8; otherwise Windows-1252, which Windows editors write for Italian
-    (€ ’ — live in 0x80–0x9F, where latin-1 has control characters)."""
+    bytes are valid UTF-8, or when its valid non-ASCII characters outnumber the invalid bytes (a
+    UTF-8 file with a stray byte pasted in); otherwise Windows-1252, which Windows editors write
+    for Italian (€ ’ — live in 0x80–0x9F, where latin-1 has control characters). In Windows-1252
+    text nearly every accented letter is an invalid UTF-8 byte, so it never passes that test."""
     if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
         return "utf-16"
-    try:
-        raw.decode("utf-8")
+    decoded = raw.decode("utf-8", errors="surrogateescape")  # invalid bytes → U+DC80…U+DCFF
+    invalid = sum(1 for ch in decoded if "\udc80" <= ch <= "\udcff")
+    if invalid == 0 or sum(1 for ch in decoded if ch > "\x7f") - invalid > invalid:
         return "utf-8"
-    except UnicodeDecodeError:
-        return "windows-1252"
+    return "windows-1252"
 
 
 def decode_text(raw: bytes) -> str:
@@ -174,7 +176,8 @@ def decode_text(raw: bytes) -> str:
     if encoding == "utf-16":
         return raw.decode("utf-16", errors="replace")
     if encoding == "utf-8":
-        return raw.decode("utf-8-sig")
+        # A stray byte becomes U+FFFD, as browsers show it.
+        return raw.decode("utf-8-sig", errors="replace")
     return raw.decode("latin-1").translate(_CP1252_C1)
 
 

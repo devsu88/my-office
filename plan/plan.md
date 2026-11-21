@@ -115,8 +115,10 @@ plan/plan.md
     failing the file). First built with a latin-1 fallback, which turned € ’ — into control
     characters. The file endpoint declares the same charset, so the original opens with its
     accents (FR-14). Documents indexed before this fix keep the old text until deleted and
-    uploaded again (the user's data dir had no `.txt`/`.md` then). A UTF-8 file with one stray
-    invalid byte still falls back to Windows-1252 as a whole;
+    uploaded again (the user's data dir had no `.txt`/`.md` then). A UTF-8 file with a few stray
+    invalid bytes stays UTF-8 (each shown as U+FFFD) as long as its valid non-ASCII characters
+    outnumber them; Windows-1252 text, where nearly every accent is an invalid byte, never does
+    (later fix, `fix/small-leftovers`);
   - per-page chunker of about 800 characters, 15% overlap, breaking on whitespace;
   - embed in batches;
   - write documents, chunks, FTS and vec rows in one transaction.
