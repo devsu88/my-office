@@ -91,6 +91,13 @@ export default function ChatView() {
     const text = question.trim()
     if (!text || pending) return
     setError(null)
+    // A conversation still loading from an earlier click must not take over this question's thread.
+    selection.current++
+    // Pending from the start, so the sidebar stays locked while a new conversation is created.
+    setQuestion('')
+    setPending({ question: text, streamed: '' })
+    // Put the question back for a retry, unless the user has typed a new one meanwhile.
+    const restoreQuestion = () => setQuestion((current) => (current.trim() ? current : text))
     let id = activeId
     if (id === null) {
       try {
@@ -98,11 +105,11 @@ export default function ChatView() {
         setActiveId(id)
       } catch (e) {
         showError(e)
+        restoreQuestion()
+        setPending(null)
         return
       }
     }
-    setQuestion('')
-    setPending({ question: text, streamed: '' })
     const asked = selection.current
     try {
       await streamAnswer(id, text, {
@@ -114,7 +121,7 @@ export default function ChatView() {
         },
         onError: (message) => {
           setError(message)
-          setQuestion(text) // the turn was not saved: let the user retry
+          restoreQuestion() // the turn was not saved: let the user retry
           setPending(null)
         },
       })

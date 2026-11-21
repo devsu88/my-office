@@ -368,3 +368,52 @@ def test_utf16_txt_with_bom_is_indexed_and_served_as_utf16(client, settings):
     response = client.get(f"/api/documents/{doc['id']}/file")
     assert response.headers["content-type"] == "text/plain; charset=utf-16"
     assert response.text == WINDOWS_TEXT
+
+
+def test_utf8_txt_with_one_stray_byte_stays_utf8(client, settings):
+    # A UTF-8 file with one byte pasted from a Windows-1252 one: reading the whole file as
+    # Windows-1252 would garble every accent ("è" → "Ã¨"). Only the stray byte is lost.
+    raw = WINDOWS_TEXT.encode("utf-8") + b" caff\xe8"
+    doc = upload_and_wait(client, "preventivo.txt", raw).json()
+    with connect(settings) as conn:
+        [(text,)] = conn.execute("SELECT text FROM chunks WHERE document_id = ?", (doc["id"],))
+    assert text == WINDOWS_TEXT + " caff�"
+    response = client.get(f"/api/documents/{doc['id']}/file")
+    assert response.headers["content-type"] == "text/plain; charset=utf-8"
+    assert response.text == WINDOWS_TEXT + " caff�"
+
+
+def test_utf8_txt_ending_in_a_truncated_character_stays_utf8(client, settings):
+    # A cut-off 4-byte emoji (3 bytes left) is one damaged character, not three: two accents
+    # outweigh one, but would not outweigh three. (With a single accent it would be a tie, and
+    # ties read as Windows-1252.)
+    text = "Il caffè costa di più"
+    doc = upload_and_wait(client, "nota.txt", text.encode() + "😀".encode()[:3]).json()
+    response = client.get(f"/api/documents/{doc['id']}/file")
+    assert response.headers["content-type"] == "text/plain; charset=utf-8"
+    with connect(settings) as conn:
+        [(indexed,)] = conn.execute("SELECT text FROM chunks WHERE document_id = ?", (doc["id"],))
+    assert indexed == text + "\ufffd"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Il motto della campagna: «PIÙ» lavoro",
+        "Titolo: «PERCHÉ»",
+        # Ending in à è é ì ò (UTF-8 lead bytes), as Notepad saves it: no final newline.
+        "Ecco PERCHÉ… lo farò",
+        "È… così",
+        "Vogliamo di PIÙ» e libertà",
+    ],
+)
+def test_short_windows_1252_note_with_a_chance_utf8_pair_stays_windows_1252(client, settings, text):
+    # Each note holds one byte pair that is valid UTF-8 by chance ("Ù»" D9 BB, "É…" C9 85,
+    # "È…" C8 85) and one invalid run ("«" before a letter, or a final à è é ì ò): a tie, which
+    # must read as Windows-1252, the editor default for Italian.
+    doc = upload_and_wait(client, "motto.txt", text.encode("cp1252")).json()
+    response = client.get(f"/api/documents/{doc['id']}/file")
+    assert response.headers["content-type"] == "text/plain; charset=windows-1252"
+    with connect(settings) as conn:
+        [(indexed,)] = conn.execute("SELECT text FROM chunks WHERE document_id = ?", (doc["id"],))
+    assert indexed == text

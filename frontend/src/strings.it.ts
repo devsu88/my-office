@@ -30,7 +30,7 @@ export const strings = {
   // chat
   newConversation: 'Nuova conversazione',
   conversationsLabel: 'Conversazioni',
-  untitled: 'Nuova conversazione',
+  untitled: 'Senza titolo',
   deleteConversation: (title: string) => `Elimina la conversazione ${title}`,
   confirmDeleteConversation: 'Eliminare questa conversazione?',
   emptyThread: 'Fai una domanda sui tuoi documenti.',
