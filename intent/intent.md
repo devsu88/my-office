@@ -25,6 +25,13 @@ Me, as the first user: a single person with a folder of documents on Linux.
 6. Everything runs locally: llama.cpp (`llama-server`) on the GPU, with no network calls except the
    initial model download.
 
+## Addendum (2026-11-21): which sentence supports the answer
+
+Outcome 3 asks for file and page. The source panel now shows the whole cited passage, and I also
+want the sentence that supports the answer marked inside it. It must be honest about being a hint,
+work with the small local model, never invent text, and fall back to the whole passage when it
+cannot decide. Specified in FR-22, planned as task C in `plan.md`.
+
 ## Interface
 
 A web page served on `localhost`; no desktop window. The UI is in Italian only.

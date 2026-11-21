@@ -70,6 +70,28 @@ React + Vite + TypeScript, llama.cpp `llama-server` built with CUDA.
   panel shows the first source of the latest answer; a new answer or another conversation drops
   the pick.
 
+- **FR-22** Supporting sentences. Once an answer is final, the server picks, inside each cited
+  chunk, the sentence or sentences that support the claims citing it, and the source panel marks
+  them inside the passage (FR-14). The pick is a *support hint*, not proof: the model chooses it
+  after the fact and the UI never presents it as the sentence the model "used".
+  - The chunk text is split into sentences with offsets (an Italian-aware splitter: abbreviations
+    such as "S.r.l.", "S.p.A.", "n.", "art."; amounts such as "1.830,00"; dates such as
+    "12/03/2026"; list markers).
+  - One extra model call per answer. The prompt has the answer and, for each cited chunk, its
+    sentences numbered `1.1`, `1.2`, `2.1`…; the reply is constrained by a JSON schema (llama-server
+    grammar) to indices, at most 2 per citation. The server drops any index that is out of range.
+    The model never copies text, so it cannot return a sentence that is not in the chunk.
+  - If the call fails, times out, or gives no valid index for a citation, that citation has no
+    marked sentence and the panel shows the whole passage as before. Nothing is guessed in its
+    place. A lexical-overlap pick (most similar sentence) exists only as a measurement reference
+    (AC-13), never as a fallback.
+  - Delivery: `final` is sent as soon as the answer is saved, so first-token time and the time to
+    the final text do not change. Then one `highlights` event follows, and the stored message is
+    updated. A failure here never becomes an `error` event: it is logged and the stream ends.
+  - API: each citation gains `spans`, a list of `[start, end]` offsets into `excerpt`, in UTF-16
+    code units to match the browser. Absent or empty means "whole passage". Messages saved before
+    this feature have none. No schema migration (citations are stored as JSON).
+
 ## 4. Conversations
 
 - **FR-15** Every question/answer pair is persisted (with citations) in a conversation. A
@@ -110,6 +132,8 @@ React + Vite + TypeScript, llama.cpp `llama-server` built with CUDA.
   (TypeScript, the Vite template default), and both pass in CI-equivalent local commands.
 - **NFR-5 Responsiveness (soft target, measured manually).** On the RTX 2070, the first answer
   token appears within 5 s for a 6-chunk context.
+- **NFR-6 Cost of highlights (soft target, measured manually).** The extra call of FR-22 adds
+  at most 2 s after the final text on the RTX 2070 for an answer with up to 3 citations.
 
 ## 7. Acceptance criteria
 
@@ -129,6 +153,7 @@ Each item is checked by an automated test (T) using fakes, or manually with real
 | AC-10 | `uv run pytest`, `ruff check`, and `npm run lint && npm run build` all pass with no models present | T |
 | AC-11 | On 5–10 sample Italian documents, at least 8 of 10 golden questions are answered correctly with the right page, and 2 out-of-scope questions get the no-answer reply | M (eval script) |
 | AC-12 | A plain click on a citation shows the cited passage in the side panel without opening a tab; the panel link opens the original PDF at the cited page | T (Playwright: click shows the panel and opens no tab, link to `#page=N`, PDF served inline) + M (the viewer opens at that page) |
+| AC-13 | On the golden set, with the expected supporting sentence labelled for each case, the model pick (FR-22) marks the expected sentence in at least 80% of cases and no less often than the lexical reference | M (measurement script, real models; the result goes in the commit) + T (splitter, parsing, event order and persistence with fake models) |
 
 ## 8. Decisions (resolved with the user)
 
