@@ -63,6 +63,16 @@ def test_splits_plain_sentences_and_keeps_offsets_exact():
             "Punto 1. Il consiglio approva il bilancio. Punto 2. Si rinvia la decisione.",
             ["Punto 1. Il consiglio approva il bilancio.", "Punto 2. Si rinvia la decisione."],
         ),
+        # an article that is a whole short sentence is not a heading when another article follows
+        (
+            "Art. 5 - I prezzi restano fissi. Art. 6 - Penali del 5% sul ritardo. "
+            "Art. 7 - Foro di Bologna.",
+            [
+                "Art. 5 - I prezzi restano fissi.",
+                "Art. 6 - Penali del 5% sul ritardo.",
+                "Art. 7 - Foro di Bologna.",
+            ],
+        ),
         # list items and blank lines are boundaries, a single line break is not
         (
             "- Responsabile: Giulia Verdi\n- Budget: 45.000 euro",
@@ -242,6 +252,22 @@ def test_a_failed_call_leaves_that_citation_whole_and_the_others_marked():
     spans = highlight.pick_spans(answer_with(citation(1), citation(2), text=text), chat)
 
     assert set(spans) == {2}
+
+
+@pytest.mark.parametrize("error", [KeyError("choices"), IndexError("list"), ValueError("not json")])
+def test_a_malformed_server_reply_leaves_only_that_citation_whole(error):
+    class BrokenOnce(ScriptedChat):
+        def complete_json(self, messages, schema):
+            if not self.json_calls:
+                self.json_calls.append(messages)
+                raise error
+            return super().complete_json(messages, schema)
+
+    chat = BrokenOnce(json_replies=('{"sentences": [2]}',))
+    text = "Il preavviso è di 90 giorni [1]. I prezzi restano fissi [2]."
+    spans = highlight.pick_spans(answer_with(citation(1), citation(2), text=text), chat)
+
+    assert set(spans) == {2}  # the earlier failure does not discard the later pick
 
 
 @pytest.mark.parametrize("reply", ["not json", '{"sentences": []}', '{"sentences": [9]}'])

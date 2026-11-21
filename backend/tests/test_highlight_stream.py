@@ -80,13 +80,16 @@ class DeletingChat(ScriptedChat):
         return super().complete_json(messages, schema)
 
 
-def test_a_conversation_deleted_during_the_picks_ends_quietly(settings, embedder):
+def test_a_conversation_deleted_during_the_picks_ends_quietly(settings, embedder, caplog):
     chat = DeletingChat(settings.db_path, *ANSWER, json_replies=('{"sentences": [2]}',))
     with TestClient(create_app(settings, embedder, chat)) as client:
         chat.conv_id = start(client)
         events = ask(client, chat.conv_id, "Quale preavviso?")
 
+        assert len(chat.json_calls) == 1  # the picks did run
         assert [kind for kind, _ in events][-1] == "final"  # nothing left to update
+        # set_spans reported "gone"; an exception swallowed by the best-effort guard would log
+        assert "Supporting sentences failed" not in caplog.text
         assert client.get(f"/api/conversations/{chat.conv_id}").status_code == 404
 
 

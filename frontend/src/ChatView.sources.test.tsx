@@ -289,3 +289,69 @@ it('ignores highlights for a message that is no longer in the thread', async () 
   expect(await within(panel).findByText(PASSAGE)).toBeTruthy() // the new answer's passage, unmarked
   expect(panel.querySelectorAll('mark')).toHaveLength(0)
 })
+
+// --- review fixes -----------------------------------------------------------------------------
+
+it('labels the passage as the cited source', async () => {
+  stubConversation(TWO_ANSWERS)
+  const panel = await openConversation()
+
+  expect(within(panel).getByText(strings.citedSource)).toBeTruthy()
+})
+
+it('keeps the passage out of the live region so highlights do not re-announce it', async () => {
+  stubConversation([
+    { id: 1, role: 'user', content: 'Quale preavviso?', citations: [] },
+    {
+      id: 2,
+      role: 'assistant',
+      content: 'Dura 24 mesi [1].',
+      citations: [{ ...cite(1, 'contratto.pdf', 2, PASSAGE), spans: [RECESSO] }],
+    },
+  ])
+  const panel = await openConversation()
+
+  const live = panel.querySelector('[aria-live="polite"]')!
+  expect(live.textContent).toContain('contratto.pdf') // a new source is still announced
+  expect(live.textContent).not.toContain('Preavviso di 90 giorni') // the passage is not
+})
+
+it('refreshes the conversation list when the answer arrives, not when the stream ends', async () => {
+  const finalAnswer = {
+    id: 9,
+    role: 'assistant',
+    content: 'Risposta nuova [1].',
+    citations: [cite(1, 'nuovo.pdf', 1, PASSAGE)],
+  }
+  let saved = false
+  let controller!: ReadableStreamDefaultController<Uint8Array>
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/conversations' && init?.method === 'POST') {
+        return Response.json({ id: 3, title: null, created_at: '', updated_at: '' })
+      }
+      if (url === '/api/conversations') {
+        const title = saved ? 'Titolo salvato' : null
+        return Response.json([{ id: 3, title, created_at: '', updated_at: '' }])
+      }
+      if (url === '/api/conversations/3/messages') {
+        saved = true
+        const body = new ReadableStream<Uint8Array>({
+          start(c) {
+            controller = c // `final` now, the stream stays open: the server is picking sentences
+            c.enqueue(new TextEncoder().encode(`event: final\ndata: ${JSON.stringify(finalAnswer)}\n\n`))
+          },
+        })
+        return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })
+      }
+      return Response.json({ detail: 'not found' })
+    }),
+  )
+  render(<ChatView />)
+  fireEvent.change(await screen.findByLabelText(strings.questionLabel), { target: { value: 'Quale?' } })
+  fireEvent.click(screen.getByRole('button', { name: strings.send }))
+
+  expect(await screen.findByRole('button', { name: 'Titolo salvato' })).toBeTruthy()
+  controller.close()
+})
