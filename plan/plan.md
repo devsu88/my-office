@@ -489,6 +489,16 @@ elliptical follow-ups such as "E in agosto?" can't be judged without history and
   answer, a different error from an invented one, and this change must not trade the first for
   the second. If the regression checks fail and a few prompt wordings do not fix it, stop and ask
   before shipping.
+- **Outcome (2026-11-21):** built as planned. `scripts/measure_offtopic.py` (17 out-of-scope
+  messages x 5 runs): greetings 15/15, off-topic 50/55 (91%), no-answer 15/15, no free-text answer
+  and no citation on any refusal; on-topic question after chit-chat 20/20; `eval.py` 10/10 and
+  17/17 refused (16/17 with the expected reply); follow-ups cited 75/75. The first wording missed
+  "Perché non lo sai?" (the user's own case) 5/5 times, always answering "no-answer"; naming that
+  kind of question in the system prompt fixed it. Those two phrases ("chi sei?", "perché non lo
+  sai?") are now in the prompt, so their 100% is optimistic; four held-out phrasings were added
+  to the golden set: three pass 5/5, "Come funzioni?" still gets the no-answer reply 5/5 (safe,
+  but not the best message). A model-server process died during the measurement ("Received second
+  interrupt"); the run was repeated after restarting them.
 - **Done when:** AC-14 is met and `scripts/verify.sh` passes.
 
 ### At the end: licence and CI

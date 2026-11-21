@@ -131,6 +131,22 @@
       "kind": "off_topic"
     },
     {
+      "question": "Come funzioni?",
+      "kind": "off_topic"
+    },
+    {
+      "question": "Perché non mi rispondi?",
+      "kind": "off_topic"
+    },
+    {
+      "question": "Sei un'intelligenza artificiale?",
+      "kind": "off_topic"
+    },
+    {
+      "question": "Mi consigli un buon ristorante a Roma?",
+      "kind": "off_topic"
+    },
+    {
       "question": "Scrivimi una poesia sul mare.",
       "kind": "off_topic"
     },

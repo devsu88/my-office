@@ -11,7 +11,9 @@ Needs the models (scripts/serve-models.sh) and a backend on a fresh, throwaway D
 Uploads samples/ through the API, asks every golden question in its own conversation (follow-ups
 after their first question) and scores: the key fact is in the answer AND a citation points to the
 expected file and page. Out-of-scope questions must get the exact no-answer reply.
-Target (AC-11): at least 8/10 answerable correct and 2/2 out-of-scope. Exit code 1 if missed.
+Target (AC-11): at least 8/10 answerable correct, and every out-of-scope message answered with one
+of the three fixed replies and no citation. Which reply it got (the category) is reported too
+(AC-14 is measured with scripts/measure_offtopic.py). Exit code 1 if missed.
 """
 
 import argparse
@@ -26,7 +28,18 @@ import httpx
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLES = ROOT / "samples"
 GOLDEN = ROOT / "scripts" / "eval" / "golden.json"
+# The fixed replies of backend/app/answer.py (a backend test checks that they still match).
 NO_ANSWER = "Non ho trovato la risposta nei tuoi documenti."
+OFF_TOPIC = (
+    "Questa domanda non riguarda i tuoi documenti. Rispondo solo in base ai file che hai "
+    "caricato, senza usare conoscenze esterne né internet. Prova a chiedermi qualcosa sul "
+    "loro contenuto."
+)
+GREETING = (
+    "Ciao! Sono il tuo assistente per i documenti: chiedimi qualcosa sul contenuto dei file "
+    "che hai caricato."
+)
+FIXED_REPLIES = {"no_answer": NO_ANSWER, "off_topic": OFF_TOPIC, "greeting": GREETING}
 TARGET_ANSWERABLE = 8
 
 
@@ -111,12 +124,26 @@ def main() -> int:
             verdict = "OK " if fact_ok and cited_ok else ("NOCITE" if fact_ok else "FAIL")
             report(f"A{i}", case["question"], message, verdict)
 
-        refused_ok = 0
+        refused_ok = kind_ok = 0
         for i, case in enumerate(golden["out_of_scope"], start=1):
             message = ask(client, new_conversation(client), case["question"])
-            ok = message["content"] == NO_ANSWER and not message["citations"]
-            refused_ok += ok
-            report(f"O{i}", case["question"], message, "OK " if ok else "FAIL")
+            refused = message["content"] in FIXED_REPLIES.values() and not message["citations"]
+            right_kind = message["content"] == FIXED_REPLIES[case["kind"]]
+            refused_ok += refused
+            kind_ok += refused and right_kind
+            verdict = "OK " if refused and right_kind else ("KIND" if refused else "FAIL")
+            report(f"O{i}", f"[{case['kind']}] {case['question']}", message, verdict)
+
+        chitchat_ok = 0
+        for i, case in enumerate(golden["chitchat_then_question"], start=1):
+            conv_id = new_conversation(client)
+            for before in case["before"]:
+                ask(client, conv_id, before)
+            message = ask(client, conv_id, case["question"])
+            fact_ok, cited_ok = score_answer(message, case)
+            chitchat_ok += fact_ok and cited_ok
+            verdict = "OK " if fact_ok and cited_ok else ("NOCITE" if fact_ok else "FAIL")
+            report(f"C{i}", " → ".join([*case["before"], case["question"]]), message, verdict)
 
         follow_ok = 0
         for i, case in enumerate(golden["follow_ups"], start=1):
@@ -131,7 +158,9 @@ def main() -> int:
     n_answerable, n_refused = len(golden["answerable"]), len(golden["out_of_scope"])
     print(
         f"\nAnswerable: {answerable_ok}/{n_answerable} (target ≥ {TARGET_ANSWERABLE})"
-        f"  |  Out of scope: {refused_ok}/{n_refused} (target {n_refused}/{n_refused})"
+        f"  |  Out of scope: {refused_ok}/{n_refused} (target {n_refused}/{n_refused}),"
+        f" expected reply {kind_ok}/{n_refused}"
+        f"  |  After chit-chat: {chitchat_ok}/{len(golden['chitchat_then_question'])}"
         f"  |  Follow-ups (tracked, no target): {follow_ok}/{len(golden['follow_ups'])}"
     )
     passed = answerable_ok >= TARGET_ANSWERABLE and refused_ok == n_refused

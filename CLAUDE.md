@@ -81,6 +81,7 @@ needed). End-to-end: `e2e/*.e2e.ts` (`npm run e2e`, which builds first): the sys
   `scripts/eval/golden.json` (edit the cases there, never the JSON); then start a backend with a
   throwaway `DATA_DIR=$(mktemp -d)` and run `uv run scripts/eval.py`. Target: ≥ 8/10 and 2/2.
   `uv run scripts/measure_followups.py --runs 20` measures how often follow-ups keep their citations.
+  `uv run scripts/measure_offtopic.py --runs 5` scores the greeting / off-topic / no-answer replies (AC-14).
   `cd backend && uv run python ../scripts/measure_highlights.py --runs 3` scores the supporting-sentence
   pick (FR-22) against the golden set's `support` labels (`SUPPORT` in `make_samples.py`).
 - Backend env: `DATA_DIR` (default `~/.local/share/my-office`: SQLite DB + uploaded files),

@@ -14,7 +14,19 @@ from app.search import Hit
 log = logging.getLogger(__name__)
 
 NO_ANSWER = "Non ho trovato la risposta nei tuoi documenti."
+OFF_TOPIC = (
+    "Questa domanda non riguarda i tuoi documenti. Rispondo solo in base ai file che hai "
+    "caricato, senza usare conoscenze esterne né internet. Prova a chiedermi qualcosa sul "
+    "loro contenuto."
+)
+GREETING = (
+    "Ciao! Sono il tuo assistente per i documenti: chiedimi qualcosa sul contenuto dei file "
+    "che hai caricato."
+)
+# The model never writes these replies: it answers with one of the sentinels (FR-13, FR-23).
 SENTINEL = "NESSUNA_RISPOSTA"
+OFF_TOPIC_SENTINEL = "FUORI_CONTESTO"
+GREETING_SENTINEL = "SALUTO"
 
 SYSTEM_PROMPT = f"""\
 Sei un assistente che risponde a domande sui documenti dell'utente.
@@ -23,13 +35,20 @@ Regole:
 - Usa solo le informazioni delle fonti numerate che ricevi, mai conoscenze esterne.
 - Dopo ogni affermazione cita la fonte con il suo numero tra parentesi quadre,
   ad esempio [1] o [2][3].
-- Se le fonti non contengono la risposta, rispondi soltanto: {SENTINEL}"""
+- Se la domanda riguarda i documenti ma le fonti non contengono la risposta, rispondi
+  soltanto: {SENTINEL}
+- Se la domanda non ha a che fare con i contenuti dei documenti (cultura generale, attualità,
+  richieste di altro tipo, domande su di te o sul perché non rispondi, come "chi sei?" o
+  "perché non lo sai?"), rispondi soltanto: {OFF_TOPIC_SENTINEL}
+- Se il messaggio è solo un saluto o un ringraziamento, rispondi soltanto: {GREETING_SENTINEL}"""
 
 # Repeated after the question: with chat history (whose answers have no markers) the 4B model
 # otherwise often drops the citations. Measured on a follow-up: ~1/8 → 18/20 cited.
 CITATION_REMINDER = (
     "Rispondi solo con le fonti qui sopra e cita ogni affermazione con [n]. "
-    f"Se le fonti non contengono la risposta, scrivi soltanto {SENTINEL}."
+    f"Se le fonti non contengono la risposta, scrivi soltanto {SENTINEL}; "
+    f"se la domanda non riguarda i documenti, {OFF_TOPIC_SENTINEL}; "
+    f"se è solo un saluto, {GREETING_SENTINEL}."
 )
 
 THINK_BLOCK = re.compile(r"<think>.*?(?:</think>|$)", re.DOTALL)
@@ -65,6 +84,14 @@ class Answer:
 
 
 NO_ANSWER_REPLY = Answer(NO_ANSWER, [])
+OFF_TOPIC_REPLY = Answer(OFF_TOPIC, [])
+GREETING_REPLY = Answer(GREETING, [])
+# Checked in this order when a reply holds more than one sentinel.
+SENTINEL_REPLIES = [
+    (SENTINEL, NO_ANSWER_REPLY),
+    (OFF_TOPIC_SENTINEL, OFF_TOPIC_REPLY),
+    (GREETING_SENTINEL, GREETING_REPLY),
+]
 
 Event = (
     tuple[Literal["token"], str] | tuple[Literal["final"], Answer] | tuple[Literal["error"], str]
@@ -99,8 +126,11 @@ def build_messages(question: str, hits: list[Hit], history: Sequence[dict] = ())
 def finalize(raw: str, hits: list[Hit]) -> Answer:
     """Clean the streamed text and resolve its [n] markers against the numbered sources."""
     text = THINK_BLOCK.sub("", raw).strip()
-    if not text or SENTINEL in text:
+    if not text:
         return NO_ANSWER_REPLY
+    for sentinel, reply in SENTINEL_REPLIES:
+        if sentinel in text:
+            return reply
     for pattern, replacement in MARKDOWN:
         text = pattern.sub(replacement, text)
 
