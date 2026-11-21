@@ -302,6 +302,12 @@ the verifier subagent, a review against `REVIEW.md`, and the user's approval bef
 
 ### A. `fix/lost-citations`: follow-ups that lose their citations
 
+> **Outcome (2026-11-21): closed as not reproducible.** Baseline with `scripts/measure_followups.py`
+> (20 runs per case): 3 base follow-ups cited 60/60; 12 harder cases (2-3 earlier turns, ellipsis,
+> document switches, added to `golden.json` as `hard_follow_ups`) cited 240/240. No change to the
+> prompt or a retry was made, since the measure shows nothing to fix. Reopen if a real lost
+> citation shows up, and add it to `hard_follow_ups` first.
+
 - **Problem:** with a conversation history, the 4B model sometimes answers correctly but without
   `[n]` markers. FR-13 then turns the answer into the no-answer reply, so the user loses a good
   answer (about 10% of follow-ups in the end-to-end runs; slice 5 records the prompt fix that took

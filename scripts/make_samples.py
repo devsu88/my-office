@@ -154,6 +154,132 @@ FOLLOW_UPS = [
      "verbale_cda_2026_02.pdf", 2),
 ]  # fmt: skip
 
+# Harder follow-ups: 1-3 earlier questions, ellipsis, document switches (plan, task A).
+HARD_FOLLOW_UPS = [
+    (
+        [
+            "Qual è il totale della fattura n. 47?",
+            "E entro quando va pagata?",
+        ],
+        "E la fattura 52 invece?",
+        ["60"],
+        "fattura_2026_052.pdf",
+        1,
+    ),
+    (
+        [
+            "Quanto dura il contratto di fornitura?",
+            "E con quale preavviso si può recedere?",
+        ],
+        "E se la consegna è in ritardo?",
+        ["2%", "2 %", "2 per cento"],
+        "contratto_fornitura.pdf",
+        3,
+    ),
+    (
+        [
+            "Quanto dura il contratto di fornitura?",
+            "E in quale foro si risolvono le controversie?",
+        ],
+        "E qual è il massimo della penale?",
+        ["10%", "10 %", "10 per cento"],
+        "contratto_fornitura.pdf",
+        3,
+    ),
+    (
+        [
+            "Chi era presente alla riunione del consiglio di amministrazione?",
+            "Cosa si è deciso sul nuovo ufficio?",
+        ],
+        "E l'utile del bilancio?",
+        ["128.000", "128000"],
+        "verbale_cda_2026_02.pdf",
+        2,
+    ),
+    (
+        [
+            "Chi era assente alla riunione del consiglio di amministrazione?",
+            "E chi era il presidente?",
+        ],
+        "Perché si è rinviata la decisione sull'ufficio?",
+        ["preventiv"],
+        "verbale_cda_2026_02.pdf",
+        2,
+    ),
+    (
+        [
+            "Quanto viene rimborsato per ogni chilometro con l'auto propria?",
+            "E i pasti?",
+        ],
+        "Entro quanto vanno presentate le spese?",
+        ["30 giorni"],
+        "procedura_rimborsi.md",
+        1,
+    ),
+    (
+        [
+            "Con quanto anticipo vanno chieste le ferie?",
+            "E le ferie non godute?",
+        ],
+        "E in agosto?",
+        ["due settimane"],
+        "regolamento_ferie.md",
+        1,
+    ),
+    (
+        [
+            "Quanto costa il nuovo sito web secondo il preventivo?",
+            "Quanto tempo serve per realizzarlo?",
+        ],
+        "E come si paga?",
+        ["40%", "40 %"],
+        "preventivo_sito_web.pdf",
+        2,
+    ),
+    (
+        [
+            "Quanto dura il contratto di fornitura?",
+            "Chi è la responsabile del progetto Archivio Digitale?",
+        ],
+        "E il budget?",
+        ["45.000", "45000"],
+        "note_riunione_progetto.md",
+        1,
+    ),
+    (
+        [
+            "Chi è la responsabile del progetto Archivio Digitale?",
+            "Qual è la scadenza per la consegna?",
+        ],
+        "E ogni quanto ci si incontra?",
+        ["lunedì"],
+        "note_riunione_progetto.md",
+        1,
+    ),
+    (
+        [
+            "Qual è il totale della fattura n. 47?",
+            "E entro quando va pagata?",
+            "E la manodopera quanto costa?",
+        ],
+        "E i ricambi?",
+        ["600"],
+        "fattura_2026_047.pdf",
+        2,
+    ),
+    (
+        [
+            "Quanto viene rimborsato per ogni chilometro con l'auto propria?",
+            "E i pasti?",
+            "Entro quanto vanno presentate le spese?",
+        ],
+        "E cosa bisogna allegare?",
+        ["scontrini"],
+        "procedura_rimborsi.md",
+        1,
+    ),
+]
+
 
 def write_pdf(path: Path, pages: list[str]) -> None:
     pdf = canvas.Canvas(str(path), pagesize=A4, invariant=1)  # invariant: reproducible bytes
@@ -189,8 +315,12 @@ def main() -> None:
             {"first": first, "question": q, "facts": facts, "file": file, "page": page}
             for first, q, facts, file, page in FOLLOW_UPS
         ],
+        "hard_follow_ups": [
+            {"history": history, "question": q, "facts": facts, "file": file, "page": page}
+            for history, q, facts, file, page in HARD_FOLLOW_UPS
+        ],
     }
-    for case in golden["answerable"] + golden["follow_ups"]:
+    for case in golden["answerable"] + golden["follow_ups"] + golden["hard_follow_ups"]:
         assert case["file"] in DOCUMENTS, case
     GOLDEN.parent.mkdir(parents=True, exist_ok=True)
     GOLDEN.write_text(json.dumps(golden, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
