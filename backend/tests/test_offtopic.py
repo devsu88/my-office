@@ -22,7 +22,7 @@ GREETING = (
 
 ASSISTANT_INFO = (
     "Sono il tuo assistente per i documenti. Rispondo a domande sul contenuto dei file che hai "
-    "caricato e indico da quale pagina prendo l'informazione. Non conosco altro e non uso "
+    "caricato e indico da quale pagina prendo l'informazione. Non uso conoscenze esterne né "
     "internet."
 )
 

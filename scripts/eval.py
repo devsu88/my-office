@@ -41,7 +41,7 @@ GREETING = (
 )
 ASSISTANT_INFO = (
     "Sono il tuo assistente per i documenti. Rispondo a domande sul contenuto dei file che hai "
-    "caricato e indico da quale pagina prendo l'informazione. Non conosco altro e non uso "
+    "caricato e indico da quale pagina prendo l'informazione. Non uso conoscenze esterne né "
     "internet."
 )
 FIXED_REPLIES = {
@@ -61,6 +61,8 @@ def normalize(text: str) -> str:
 def upload_samples(client: httpx.Client, only: str | None = None) -> None:
     """Upload samples/ (or just the file called `only`) and wait until they are indexed."""
     paths = [p for p in sorted(SAMPLES.iterdir()) if only is None or p.name == only]
+    if not paths:
+        sys.exit(f"--only: no sample is called {only!r} (see samples/)")
     for path in paths:
         response = client.post("/api/documents", files={"file": (path.name, path.read_bytes())})
         if response.status_code not in (202, 409):  # 409: already uploaded by a previous run

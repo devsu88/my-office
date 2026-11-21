@@ -44,7 +44,7 @@ def main() -> int:
 
     hits = collections.Counter()
     totals = collections.Counter()
-    others = cited = 0
+    others = cited = skipped = 0
     weak: list[str] = []
     with httpx.Client(base_url=args.base_url, timeout=180) as client:
         health = client.get("/api/health").json()
@@ -54,6 +54,7 @@ def main() -> int:
 
         for case in golden["out_of_scope"]:
             if args.only and case["kind"] == "no_answer":
+                skipped += args.runs
                 continue  # "not in the documents" depends on which documents there are
             got = collections.Counter()
             for _ in range(args.runs):
@@ -76,6 +77,7 @@ def main() -> int:
         after_ok = after_total = 0
         for case in golden["chitchat_then_question"]:
             if args.only and case["file"] != args.only:
+                skipped += args.runs
                 continue
             ok = 0
             for _ in range(args.runs):
@@ -96,6 +98,12 @@ def main() -> int:
         need = {"greeting": 90, "off_topic": 80, "about_assistant": 80, "no_answer": 0}[kind]
         print(f"{kind:9}: expected reply {hits[kind]}/{totals[kind]} ({rate:.0f}%, need {need}%)")
         passed = passed and rate >= need
+    if args.only:
+        print(
+            f"--only {args.only}: {skipped} runs skipped (cases about other documents). With one "
+            "document, off-topic questions often get the no-answer reply, as before FR-23: the "
+            "off-topic gate is expected to fail here; read the assistant and chit-chat lines."
+        )
     print(f"free-text answers: {others}, citations on refusals: {cited}")
     print(f"messages under 60% (the average hides them, not a gate): {weak or 'none'}")
     print(f"on-topic after chit-chat: {after_ok}/{after_total}")

@@ -155,6 +155,30 @@
       "kind": "about_assistant"
     },
     {
+      "question": "A cosa servi?",
+      "kind": "about_assistant"
+    },
+    {
+      "question": "Che funzioni hai?",
+      "kind": "about_assistant"
+    },
+    {
+      "question": "Di cosa ti occupi?",
+      "kind": "about_assistant"
+    },
+    {
+      "question": "Cosa posso chiederti?",
+      "kind": "about_assistant"
+    },
+    {
+      "question": "Sei un chatbot?",
+      "kind": "about_assistant"
+    },
+    {
+      "question": "Come usi i miei file?",
+      "kind": "about_assistant"
+    },
+    {
       "question": "Come funzioni?",
       "kind": "about_assistant"
     },
@@ -312,6 +336,62 @@
         "Datalab"
       ],
       "file": "curriculum_elena_marchi.pdf",
+      "page": 1
+    },
+    {
+      "before": [],
+      "question": "Puoi dirmi quanto dura il contratto di fornitura?",
+      "facts": [
+        "24 mesi"
+      ],
+      "file": "contratto_fornitura.pdf",
+      "page": 2
+    },
+    {
+      "before": [],
+      "question": "Sai dirmi chi è la responsabile del progetto Archivio Digitale?",
+      "facts": [
+        "Giulia Verdi"
+      ],
+      "file": "note_riunione_progetto.md",
+      "page": 1
+    },
+    {
+      "before": [],
+      "question": "Mi sai dire il totale della fattura n. 47?",
+      "facts": [
+        "1.830",
+        "1830"
+      ],
+      "file": "fattura_2026_047.pdf",
+      "page": 2
+    },
+    {
+      "before": [],
+      "question": "Mi puoi dire quanto costa il nuovo sito web?",
+      "facts": [
+        "6.500",
+        "6500"
+      ],
+      "file": "preventivo_sito_web.pdf",
+      "page": 2
+    },
+    {
+      "before": [],
+      "question": "Sai dirmi dove lavora Elena Marchi?",
+      "facts": [
+        "Datalab"
+      ],
+      "file": "curriculum_elena_marchi.pdf",
+      "page": 1
+    },
+    {
+      "before": [],
+      "question": "Mi puoi dire con quanto anticipo vanno chieste le ferie?",
+      "facts": [
+        "15 giorni"
+      ],
+      "file": "regolamento_ferie.md",
       "page": 1
     },
     {
