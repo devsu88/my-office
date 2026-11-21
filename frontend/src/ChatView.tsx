@@ -168,6 +168,7 @@ export default function ChatView() {
           setMessages((m) => [...m, { id: -answer.id, role: 'user', content: text, citations: [] }, answer])
           setPicked(null) // the panel follows the new answer
           setPending(null)
+          void refreshList() // the title is saved with the answer: no need to wait for the highlights
         },
         onHighlights: markSupportingSentences,
         onError: (message) => {
@@ -317,24 +318,27 @@ function SourcePanel({ source: c, ref }: { source: Citation | null; ref: Ref<HTM
       <h2 className="source-heading" id={headingId}>
         {strings.sourcePanel}
       </h2>
-      <div aria-live="polite">
-        {c ? (
-          <div className="source-card">
+      {c ? (
+        <div className="source-card">
+          {/* Only the file and page are announced when the source changes; the highlights that
+              follow change the passage and would otherwise be read out a second time. */}
+          <div aria-live="polite" className="source-where">
             <div className="source-file">{c.document_name}</div>
             <div className="source-page">{strings.page(c.page)}</div>
-            <Excerpt text={c.excerpt} spans={c.spans ?? []} />
-            {c.document_exists ? (
-              <a href={api.documentFileUrl(c.document_id, c.page)} target="_blank" rel="noreferrer">
-                {strings.openFileAtPage(c.page)}
-              </a>
-            ) : (
-              <span className="muted">{strings.documentDeleted}</span>
-            )}
           </div>
-        ) : (
-          <p className="muted">{strings.sourcePanelEmpty}</p>
-        )}
-      </div>
+          <div className="source-label">{strings.citedSource}</div>
+          <Excerpt text={c.excerpt} spans={c.spans ?? []} />
+          {c.document_exists ? (
+            <a href={api.documentFileUrl(c.document_id, c.page)} target="_blank" rel="noreferrer">
+              {strings.openFileAtPage(c.page)}
+            </a>
+          ) : (
+            <span className="muted">{strings.documentDeleted}</span>
+          )}
+        </div>
+      ) : (
+        <p className="muted">{strings.sourcePanelEmpty}</p>
+      )}
     </aside>
   )
 }

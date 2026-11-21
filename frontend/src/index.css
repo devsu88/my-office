@@ -526,6 +526,19 @@ label.button:has(input:focus-visible) {
   background: var(--card);
 }
 
+.source-where {
+  display: grid;
+  gap: 2px;
+}
+
+.source-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
 .source-file {
   font-family: var(--font-mono);
   font-weight: 500;

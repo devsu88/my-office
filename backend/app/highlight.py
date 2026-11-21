@@ -50,21 +50,25 @@ HEADING_WORDS = {"punto", "art", "articolo", "comma", "capitolo", "cap", "sezion
 HEADING = re.compile(
     r"^\s*(?:art\.|articolo|punto|comma|sezione)\s*\d+\w?\s*[-–—:]\s*[^.]{1,60}$", re.I
 )
+NEXT_HEADING = re.compile(r"\s*(?:art\.|articolo|punto|comma|sezione)\s*\d", re.I)
 # The next sentence starts with a capital, a digit, a quote or bracket, or a list marker + capital.
 CANDIDATE = re.compile(r"[.!?]+(?=\s+(?:[A-ZÀ-Ý0-9\"'«(]|[-*•]\s+[A-ZÀ-Ý]))")
 HARD_BREAK = re.compile(r"\n\s*\n|\n(?=\s*(?:[-*•]\s|\d+[.)]\s))")
 
 
-def _vetoed_period(sentence_so_far: str) -> bool:
-    """True when the period right after `sentence_so_far` does not end the sentence."""
-    words = sentence_so_far.split()
+def _vetoed_period(text: str, start: int, period: int) -> bool:
+    """True when the period at `period` does not end the sentence that began at `start`."""
+    before = text[start:period]
+    words = before.split()
     last = words[-1].strip("(«\"'").lower() if words else ""
     if last in ABBREVIATIONS:
         return True
     if last.isdigit() and len(words) > 1:
         heading_word = words[-2].strip("(«\"'").rstrip(".").lower()
-        return heading_word in HEADING_WORDS or bool(HEADING.match(sentence_so_far))
-    return bool(HEADING.match(sentence_so_far))
+        if heading_word in HEADING_WORDS:
+            return True
+    # A heading goes on into its body, unless another heading follows: then it was a sentence.
+    return bool(HEADING.match(before)) and not NEXT_HEADING.match(text, period + 1)
 
 
 def split_sentences(text: str) -> list[tuple[int, int]]:
@@ -77,7 +81,7 @@ def split_sentences(text: str) -> list[tuple[int, int]]:
     spans = []
     start = 0
     for end, period in sorted(boundaries):
-        if period is not None and _vetoed_period(text[start:period]):
+        if period is not None and _vetoed_period(text, start, period):
             continue
         spans.extend(_trimmed(text, start, end))
         start = end
@@ -189,7 +193,9 @@ def pick_spans(answer: Answer, chat: ChatModel) -> dict[int, list[tuple[int, int
         texts = [citation.excerpt[start:end] for start, end in spans]
         try:
             raw = chat.complete_json(build_messages(texts, claim), SCHEMA)
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError) as exc:
+            # A server that is down, slow, or answers with something that is not a completion:
+            # this citation stays whole and the others are still tried.
             log.warning("Supporting-sentence call failed for source %s: %r", citation.n, exc)
             continue
         picks = parse_picks(raw, len(spans))
