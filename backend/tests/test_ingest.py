@@ -368,3 +368,16 @@ def test_utf16_txt_with_bom_is_indexed_and_served_as_utf16(client, settings):
     response = client.get(f"/api/documents/{doc['id']}/file")
     assert response.headers["content-type"] == "text/plain; charset=utf-16"
     assert response.text == WINDOWS_TEXT
+
+
+def test_utf8_txt_with_one_stray_byte_stays_utf8(client, settings):
+    # A UTF-8 file with one byte pasted from a Windows-1252 one: reading the whole file as
+    # Windows-1252 would garble every accent ("è" → "Ã¨"). Only the stray byte is lost.
+    raw = WINDOWS_TEXT.encode("utf-8") + b" caff\xe8"
+    doc = upload_and_wait(client, "preventivo.txt", raw).json()
+    with connect(settings) as conn:
+        [(text,)] = conn.execute("SELECT text FROM chunks WHERE document_id = ?", (doc["id"],))
+    assert text == WINDOWS_TEXT + " caff�"
+    response = client.get(f"/api/documents/{doc['id']}/file")
+    assert response.headers["content-type"] == "text/plain; charset=utf-8"
+    assert response.text == WINDOWS_TEXT + " caff�"
