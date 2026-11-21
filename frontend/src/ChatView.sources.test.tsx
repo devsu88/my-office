@@ -185,3 +185,107 @@ it('announces a change of source to screen readers', async () => {
   expect(panel.getAttribute('aria-label')).toBeNull() // named by its heading, not twice
   expect(panel.getAttribute('aria-labelledby')).toBeTruthy()
 })
+
+// --- supporting sentences marked inside the passage (FR-22) ------------------------------------
+
+const PASSAGE = 'Art. 3 - Durata. 24 mesi. Art. 4 - Recesso. Preavviso di 90 giorni.'
+const RECESSO = [PASSAGE.indexOf('Art. 4'), PASSAGE.length]
+
+it('marks the supporting sentence inside the passage', async () => {
+  stubConversation([
+    { id: 1, role: 'user', content: 'Quale preavviso?', citations: [] },
+    {
+      id: 2,
+      role: 'assistant',
+      content: 'Dura 24 mesi [1].',
+      citations: [{ ...cite(1, 'contratto.pdf', 2, PASSAGE), spans: [RECESSO] }],
+    },
+  ])
+  const panel = await openConversation()
+
+  const marks = panel.querySelectorAll('mark')
+  expect([...marks].map((m) => m.textContent)).toEqual(['Art. 4 - Recesso. Preavviso di 90 giorni.'])
+  expect(panel.textContent).toContain(PASSAGE) // the whole passage stays readable around the mark
+})
+
+it('marks nothing when the passage has no supporting sentence', async () => {
+  stubConversation([
+    { id: 1, role: 'user', content: 'Quale preavviso?', citations: [] },
+    {
+      id: 2,
+      role: 'assistant',
+      content: 'Dura 24 mesi [1].',
+      citations: [cite(1, 'contratto.pdf', 2, PASSAGE)], // no spans: older message
+    },
+  ])
+  const panel = await openConversation()
+
+  expect(panel.querySelectorAll('mark')).toHaveLength(0)
+  expect(within(panel).getByText(PASSAGE)).toBeTruthy()
+})
+
+it('marks the sentence when the highlights arrive after the answer', async () => {
+  const finalAnswer = {
+    id: 9,
+    role: 'assistant',
+    content: 'Risposta nuova [1].',
+    citations: [cite(1, 'nuovo.pdf', 1, PASSAGE)],
+  }
+  const highlights = { message_id: 9, spans: { '1': [RECESSO] } }
+  const base = {
+    '/api/conversations': [{ id: 1, title: 'Contratto', created_at: '', updated_at: '' }],
+    '/api/conversations/1': { id: 1, title: 'Contratto', created_at: '', updated_at: '', messages: TWO_ANSWERS },
+  } as Record<string, unknown>
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url === '/api/conversations/1/messages') {
+        const sse =
+          `event: final\ndata: ${JSON.stringify(finalAnswer)}\n\n` +
+          `event: highlights\ndata: ${JSON.stringify(highlights)}\n\n`
+        return new Response(sse, { headers: { 'Content-Type': 'text/event-stream' } })
+      }
+      return Response.json(base[url] ?? { detail: 'not found' })
+    }),
+  )
+  const panel = await openConversation()
+
+  fireEvent.change(screen.getByLabelText(strings.questionLabel), { target: { value: 'E altro?' } })
+  fireEvent.click(screen.getByRole('button', { name: strings.send }))
+
+  await vi.waitFor(() => expect(panel.querySelectorAll('mark')).toHaveLength(1))
+  expect(panel.querySelector('mark')?.textContent).toBe('Art. 4 - Recesso. Preavviso di 90 giorni.')
+})
+
+it('ignores highlights for a message that is no longer in the thread', async () => {
+  const finalAnswer = {
+    id: 9,
+    role: 'assistant',
+    content: 'Risposta nuova [1].',
+    citations: [cite(1, 'nuovo.pdf', 1, PASSAGE)],
+  }
+  const stale = { message_id: 77, spans: { '1': [RECESSO] } }
+  const base = {
+    '/api/conversations': [{ id: 1, title: 'Contratto', created_at: '', updated_at: '' }],
+    '/api/conversations/1': { id: 1, title: 'Contratto', created_at: '', updated_at: '', messages: TWO_ANSWERS },
+  } as Record<string, unknown>
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url === '/api/conversations/1/messages') {
+        const sse =
+          `event: final\ndata: ${JSON.stringify(finalAnswer)}\n\n` +
+          `event: highlights\ndata: ${JSON.stringify(stale)}\n\n`
+        return new Response(sse, { headers: { 'Content-Type': 'text/event-stream' } })
+      }
+      return Response.json(base[url] ?? { detail: 'not found' })
+    }),
+  )
+  const panel = await openConversation()
+
+  fireEvent.change(screen.getByLabelText(strings.questionLabel), { target: { value: 'E altro?' } })
+  fireEvent.click(screen.getByRole('button', { name: strings.send }))
+
+  expect(await within(panel).findByText(PASSAGE)).toBeTruthy() // the new answer's passage, unmarked
+  expect(panel.querySelectorAll('mark')).toHaveLength(0)
+})

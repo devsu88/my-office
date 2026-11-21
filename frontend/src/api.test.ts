@@ -69,3 +69,70 @@ it('cancels the answer stream when a handler throws', async () => {
   await expect(streamAnswer(1, 'Domanda?', handlers)).rejects.toThrow('bug in onToken')
   await vi.waitFor(() => expect(cancel).toHaveBeenCalled())
 })
+
+const FINAL = { id: 2, role: 'assistant', content: 'Risposta [1].', citations: [] }
+const HIGHLIGHTS = { message_id: 2, spans: { '1': [[13, 26]] } }
+
+it('reports the answer at once and the supporting sentences when they follow', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => sseResponse(['token', 'Risposta'], ['final', FINAL], ['highlights', HIGHLIGHTS])),
+  )
+  const order: string[] = []
+  const handlers = {
+    onToken: vi.fn(),
+    onFinal: vi.fn(() => order.push('final')),
+    onHighlights: vi.fn(() => order.push('highlights')),
+    onError: vi.fn(),
+  }
+
+  await streamAnswer(1, 'Domanda?', handlers)
+
+  expect(order).toEqual(['final', 'highlights'])
+  expect(handlers.onFinal).toHaveBeenCalledWith(FINAL)
+  expect(handlers.onHighlights).toHaveBeenCalledWith(HIGHLIGHTS)
+  expect(handlers.onError).not.toHaveBeenCalled()
+})
+
+it('keeps the stream open after the final answer until the highlights arrive', async () => {
+  const cancel = vi.fn()
+  let controller!: ReadableStreamDefaultController<Uint8Array>
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      controller = c
+      c.enqueue(new TextEncoder().encode(`event: final\ndata: ${JSON.stringify(FINAL)}\n\n`))
+    },
+    cancel,
+  })
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(body)))
+  const handlers = { onToken: vi.fn(), onFinal: vi.fn(), onHighlights: vi.fn(), onError: vi.fn() }
+
+  const done = streamAnswer(1, 'Domanda?', handlers)
+  await vi.waitFor(() => expect(handlers.onFinal).toHaveBeenCalledTimes(1))
+  expect(cancel).not.toHaveBeenCalled() // the server is still computing the highlights
+  expect(handlers.onHighlights).not.toHaveBeenCalled()
+
+  controller.enqueue(new TextEncoder().encode(`event: highlights\ndata: ${JSON.stringify(HIGHLIGHTS)}\n\n`))
+  controller.close()
+  await done
+
+  expect(handlers.onHighlights).toHaveBeenCalledWith(HIGHLIGHTS)
+  expect(handlers.onError).not.toHaveBeenCalled()
+})
+
+it('a connection lost after the final answer is not an interrupted answer', async () => {
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(`event: final\ndata: ${JSON.stringify(FINAL)}\n\n`))
+      controller.error(new TypeError('network error'))
+    },
+  })
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(body)))
+  const handlers = { onToken: vi.fn(), onFinal: vi.fn(), onHighlights: vi.fn(), onError: vi.fn() }
+
+  await streamAnswer(1, 'Domanda?', handlers)
+
+  expect(handlers.onFinal).toHaveBeenCalledTimes(1)
+  expect(handlers.onHighlights).not.toHaveBeenCalled()
+  expect(handlers.onError).not.toHaveBeenCalled()
+})
