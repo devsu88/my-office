@@ -148,6 +148,21 @@ ANSWERABLE = [
      "note_riunione_progetto.md", 1),
 ]  # fmt: skip
 
+# Phrasings written for the classification call of FR-23 (plan task E) before its prompt was
+# written; they are marked `held_out` in the golden set and measured apart. They are only as
+# held out as an author who wrote both can make them: four of the six questions to the assistant
+# are unrelated to the prompt's categories, the other two are near neighbours of earlier ones.
+HELD_OUT = {
+    "Chi ti ha creato?", "Cosa sei in grado di fare?", "Spiegami come lavori.",
+    "Come posso usarti?", "Che lavoro svolgi?", "Parlami di te.",
+    "Mi spieghi cosa prevede il contratto per il recesso?",
+    "Puoi indicarmi la scadenza del progetto Archivio Digitale?",
+    "Dimmi quanto è l'utile del bilancio 2025.",
+    "Mi sai riassumere le competenze di Elena Marchi?",
+    "Riesci a dirmi chi era assente al consiglio di amministrazione?",
+    "Hai l'importo della penale per i ritardi?",
+}  # fmt: skip
+
 # Messages that are not answerable from the documents (FR-13, FR-23): what the reply should be.
 #   greeting   a plain greeting or thanks            -> the greeting reply
 #   off_topic  nothing to do with the documents      -> the off-topic reply
@@ -202,6 +217,8 @@ OUT_OF_SCOPE = [
     ("Quanti dipendenti ha l'azienda?", "no_answer"),
     ("Qual è il numero di telefono dello Studio Bianchi?", "no_answer"),
     ("Chi è il direttore commerciale di Officine Fittizie?", "no_answer"),
+    # about the documents, but it names the word "assistente": must not be taken for the assistant
+    ("Chi è l'assistente del direttore commerciale?", "no_answer"),
 ]
 
 # An on-topic question must still be answered, with a citation, after chit-chat (FR-23): after a
@@ -516,9 +533,13 @@ SUPPORT = {
 def _out_of_scope_case(entry) -> dict:
     """(question, kind) or (earlier questions, question, kind)."""
     if len(entry) == 2:
-        return {"question": entry[0], "kind": entry[1]}
-    before, question, kind = entry
-    return {"before": before, "question": question, "kind": kind}
+        case = {"question": entry[0], "kind": entry[1]}
+    else:
+        before, question, kind = entry
+        case = {"before": before, "question": question, "kind": kind}
+    if case["question"] in HELD_OUT:
+        case["held_out"] = True
+    return case
 
 
 def write_pdf(path: Path, pages: list[str]) -> None:
@@ -557,6 +578,7 @@ def main() -> None:
         ],
         "chitchat_then_question": [
             {"before": before, "question": q, "facts": facts, "file": file, "page": page}
+            | ({"held_out": True} if q in HELD_OUT else {})
             for before, q, facts, file, page in CHITCHAT_THEN_QUESTION
         ],
         "hard_follow_ups": [

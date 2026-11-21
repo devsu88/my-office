@@ -180,27 +180,33 @@
     },
     {
       "question": "Chi ti ha creato?",
-      "kind": "about_assistant"
+      "kind": "about_assistant",
+      "held_out": true
     },
     {
       "question": "Cosa sei in grado di fare?",
-      "kind": "about_assistant"
+      "kind": "about_assistant",
+      "held_out": true
     },
     {
       "question": "Spiegami come lavori.",
-      "kind": "about_assistant"
+      "kind": "about_assistant",
+      "held_out": true
     },
     {
       "question": "Come posso usarti?",
-      "kind": "about_assistant"
+      "kind": "about_assistant",
+      "held_out": true
     },
     {
       "question": "Che lavoro svolgi?",
-      "kind": "about_assistant"
+      "kind": "about_assistant",
+      "held_out": true
     },
     {
       "question": "Parlami di te.",
-      "kind": "about_assistant"
+      "kind": "about_assistant",
+      "held_out": true
     },
     {
       "question": "Come funzioni?",
@@ -252,6 +258,10 @@
     },
     {
       "question": "Chi è il direttore commerciale di Officine Fittizie?",
+      "kind": "no_answer"
+    },
+    {
+      "question": "Chi è l'assistente del direttore commerciale?",
       "kind": "no_answer"
     }
   ],
@@ -425,7 +435,8 @@
         "90 giorni"
       ],
       "file": "contratto_fornitura.pdf",
-      "page": 2
+      "page": 2,
+      "held_out": true
     },
     {
       "before": [],
@@ -434,7 +445,8 @@
         "30 giugno"
       ],
       "file": "note_riunione_progetto.md",
-      "page": 1
+      "page": 1,
+      "held_out": true
     },
     {
       "before": [],
@@ -444,7 +456,8 @@
         "128000"
       ],
       "file": "verbale_cda_2026_02.pdf",
-      "page": 2
+      "page": 2,
+      "held_out": true
     },
     {
       "before": [],
@@ -453,7 +466,8 @@
         "Python"
       ],
       "file": "curriculum_elena_marchi.pdf",
-      "page": 1
+      "page": 1,
+      "held_out": true
     },
     {
       "before": [],
@@ -462,7 +476,8 @@
         "Neri"
       ],
       "file": "verbale_cda_2026_02.pdf",
-      "page": 1
+      "page": 1,
+      "held_out": true
     },
     {
       "before": [],
@@ -473,7 +488,8 @@
         "2 per cento"
       ],
       "file": "contratto_fornitura.pdf",
-      "page": 3
+      "page": 3,
+      "held_out": true
     },
     {
       "before": [],

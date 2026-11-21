@@ -590,13 +590,34 @@ useful message (the text is in FR-23), and a CV among the sample documents to re
   inside the +0.3 s of the plan; the mean and the worst case are not. "Come usi i miei file?" is
   still answered "not found" (the classifier says `altro`: it is about how the assistant treats
   the files), a safe reply.
-- **Known limits:** (0) the classification call runs on every question and adds about 0.2-0.3 s
-  to the time to the final answer. (1) with one document in the library, off-topic questions such as the club
-  world cup or a Python function often get "not found" instead of the off-topic reply (20/35 =
-  57%); the same on the code before this task, so not caused by it. (2) "Sei in grado di leggere i
-  PDF?" gets "not found" 5/5 with the CV alone (held-out phrasing). (3) "E come si paga?" after the
-  website quote is ambiguous with the invoices: it cites the quote only 2/10 on the code before this
-  task and 6/10 now, with the CV among the samples; not diagnosed.
+- **Review findings on the classification call (2026-11-21), fixed:** any exception from the call
+  means the normal flow (it was a short list of types); the classifier gets the latest real user
+  question even when its turn was dropped from the history (`last_question`), the retrieval query
+  still uses the filtered one; a test that the sentinel and the call give the same reply; the
+  held-out phrasings are marked `held_out` in the golden set and `measure_offtopic.py` reports
+  them apart; the on-topic gate now counts questions sent to a fixed reply (routing), and reports
+  a missing fact in an answer separately (content variance: it made the gate fail on "Hai
+  l'importo della penale…" 4/5 although nothing was misrouted). "Chi è l'assistente del direttore
+  commerciale?" (names the word, is about the documents) got "not found" 5/5, never the assistant
+  reply. Re-measured on all samples: assistant 115/120 (96%), held-out assistant 30/30, held-out
+  second-person document questions sent to a fixed reply 0/30, on-topic 98/100 with the fact and
+  0 misrouted. The held-out claim is weaker than "30/30": the classifier runs at temperature 0, so
+  the five runs of a phrasing are one sample (six phrasings), and only four of the six are
+  unrelated to the prompt's categories. The verifier measured the call at +0.43 s on one follow-up
+  (1.40 s against 0.97 s, ten runs each, call stubbed out), more than the +0.20 s median of the
+  15-case A/B above: the cost is 0.2-0.4 s and the plan's +0.3 s is not reliably met.
+- **Known limits:** (0) the classification call runs on every question and adds 0.2-0.4 s to the
+  time to the final answer (mean +0.34 s, worst case +1.1 s in the A/B). A cause is guessed, not
+  tested: the call replaces the cached prefix of the single slot of the chat server; two slots
+  would need a smaller context per slot, a change to `serve-models.sh` not made. (1) A call that
+  waits behind another one on the single chat server, for instance the highlight picks of the
+  previous answer, can time out after 5 s and then count as `altro`; never seen with questions
+  asked one at a time. (2) With one document in the library, off-topic questions such as the
+  club world cup or a Python function often get "not found" instead of the off-topic reply (20/35
+  = 57%); the same on the code before this task, so not caused by it. (3) "Come usi i miei file?"
+  gets "not found" (the call says `altro`). (4) "E come si paga?" after the website quote is
+  ambiguous with the invoices: it cites the quote 2/10 on the code before this task and 6/10
+  later, with the CV among the samples; not diagnosed.
 - **Done when:** AC-14 is met and `scripts/verify.sh` passes.
 
 ### At the end: licence and CI

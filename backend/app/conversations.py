@@ -72,6 +72,18 @@ def _without_chit_chat(rows: list) -> list:
     return kept
 
 
+def last_question(conn: sqlite3.Connection, conv_id: int) -> str | None:
+    """The latest user message of the conversation, whatever its answer was. `context` leaves the
+    turns answered with a fixed reply out of the retrieval query; the classification of FR-23
+    wants the real previous question ("E tu?" after "chi sei?")."""
+    row = conn.execute(
+        "SELECT content FROM messages WHERE conversation_id = ? AND role = 'user' "
+        "ORDER BY id DESC LIMIT 1",
+        (conv_id,),
+    ).fetchone()
+    return row["content"] if row else None
+
+
 def context(conn: sqlite3.Connection, conv_id: int) -> tuple[list[dict], str | None]:
     """The last HISTORY_TURNS turns as chat messages, and the previous user question (FR-17).
 

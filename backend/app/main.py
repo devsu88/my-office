@@ -159,7 +159,12 @@ def create_app(
         retrieval_query = f"{previous} {question}" if previous else question
         # FR-23: whether the question is for the assistant is decided while the search runs.
         with ThreadPoolExecutor(max_workers=1) as pool:
-            asked = pool.submit(addressee.about_assistant, chat, question, previous)
+            asked = pool.submit(
+                addressee.about_assistant,
+                chat,
+                question,
+                conversations.last_question(conn, conv_id),
+            )
             hits, search_error = [], None
             try:
                 hits = search.search(conn, embedder, retrieval_query)

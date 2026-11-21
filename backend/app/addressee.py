@@ -8,8 +8,6 @@ assistant": the normal flow decides."""
 import json
 import logging
 
-import httpx
-
 from app.llm import ChatModel
 
 log = logging.getLogger(__name__)
@@ -55,7 +53,7 @@ def is_for_assistant(raw: str) -> bool:
 def about_assistant(chat: ChatModel, question: str, previous: str | None) -> bool:
     try:
         raw = chat.complete_json(build_messages(question, previous), SCHEMA, timeout=TIMEOUT)
-    except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError) as exc:
+    except Exception as exc:  # best effort: whatever goes wrong, the normal flow answers
         log.warning("Classification of the question failed: %r", exc)
         return False
     return is_for_assistant(raw)

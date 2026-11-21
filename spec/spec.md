@@ -79,7 +79,7 @@ React + Vite + TypeScript, llama.cpp `llama-server` built with CUDA.
   also decided before the answer is generated: a question addressed to the assistant. A model that
   sees a CV next to "Di cosa ti occupi?" answers as the CV's owner, so a short classification call
   sees only the question (and the previous user question, as context) and answers `assistente` or
-  `altro` under a JSON schema. It runs in parallel with retrieval, so it adds little time. When it
+  `altro` under a JSON schema. It runs in parallel with retrieval and adds about 0.2-0.4 s to the answer (plan task E). When it
   says `assistente` the reply below is sent and no answer is generated; on `altro`, a failure, a
   timeout (5 s) or an invalid reply, the normal flow goes on and the model may still end with
   `SU_DI_TE`. Retrieval errors do not hide this reply. It signals the category with a
