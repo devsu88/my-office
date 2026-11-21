@@ -381,3 +381,14 @@ def test_utf8_txt_with_one_stray_byte_stays_utf8(client, settings):
     response = client.get(f"/api/documents/{doc['id']}/file")
     assert response.headers["content-type"] == "text/plain; charset=utf-8"
     assert response.text == WINDOWS_TEXT + " caff�"
+
+
+def test_utf8_txt_ending_in_a_truncated_character_stays_utf8(client, settings):
+    # A cut-off 4-byte emoji is one damaged character, not three, however short the file.
+    raw = "Città".encode() + "😀".encode()[:3]
+    doc = upload_and_wait(client, "nota.txt", raw).json()
+    response = client.get(f"/api/documents/{doc['id']}/file")
+    assert response.headers["content-type"] == "text/plain; charset=utf-8"
+    with connect(settings) as conn:
+        [(text,)] = conn.execute("SELECT text FROM chunks WHERE document_id = ?", (doc["id"],))
+    assert text == "Città�"
