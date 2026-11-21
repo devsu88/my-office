@@ -21,6 +21,7 @@ log = logging.getLogger(__name__)
 SUPPORTED_TYPES = {".pdf": "application/pdf", ".txt": "text/plain", ".md": "text/markdown"}
 EXTENSIONS = {mime: ext for ext, mime in SUPPORTED_TYPES.items()}
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+MAX_NAME = 255
 CHUNK_SIZE = 800
 CHUNK_OVERLAP = 120  # 15%
 EMBED_BATCH = 16
@@ -48,7 +49,11 @@ def display_name(raw: str | None) -> str:
     """The upload's base name without path parts or control characters; used only for display."""
     name = (raw or "").replace("\\", "/").rsplit("/", 1)[-1]
     name = "".join(ch for ch in name if ch.isprintable()).strip()
-    return name[:255] or "documento"
+    if len(name) > MAX_NAME:  # shorten the stem: the extension decides the file type
+        stem, dot, ext = name.rpartition(".")
+        keep = dot + ext if stem and len(ext) <= 8 else ""
+        name = name[: MAX_NAME - len(keep)].rstrip() + keep
+    return name or "documento"
 
 
 def file_path(files_dir: Path, doc_id: int, mime: str) -> Path:

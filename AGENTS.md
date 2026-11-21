@@ -65,7 +65,7 @@ Single verification command — must exit 0 before any task is reported done: `s
 Playwright; no models needed, Google Chrome needed). Healthy output: `N passed`, `All checks
 passed!`, `N files already formatted`, oxlint with no errors, Vitest `Tests  N passed`,
 `✓ built in …`, Playwright `N passed`, `== verify: OK`.
-Frontend tests: `src/*.test.tsx` (Vitest, jsdom, Testing Library; `fetch` is stubbed, no backend
+Frontend tests: `src/*.test.ts(x)` (Vitest, jsdom, Testing Library; `fetch` is stubbed, no backend
 needed). End-to-end: `e2e/*.e2e.ts` (`npm run e2e`, which builds first): the system Chrome against
 `backend/tests/e2e_server.py`, the real backend with the test fakes on :8766 and a temp data dir.
 

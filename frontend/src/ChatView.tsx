@@ -27,11 +27,14 @@ export default function ChatView() {
 
   const showError = (e: unknown) => setError(e instanceof ApiError ? e.message : strings.genericError)
 
-  const refreshList = useCallback(async () => {
+  const refreshList = useCallback(async (): Promise<ConversationSummary[] | null> => {
     try {
-      setConversations(await api.listConversations())
+      const list = await api.listConversations()
+      setConversations(list)
+      return list
     } catch (e) {
       showError(e)
+      return null
     }
   }, [])
 
@@ -100,20 +103,35 @@ export default function ChatView() {
     }
     setQuestion('')
     setPending({ question: text, streamed: '' })
-    await streamAnswer(id, text, {
-      onToken: (token) => setPending((p) => p && { ...p, streamed: p.streamed + token }),
-      onFinal: (answer) => {
-        // The final text replaces the streamed one (invalid markers removed, or no-answer reply).
-        setMessages((m) => [...m, { id: -answer.id, role: 'user', content: text, citations: [] }, answer])
-        setPending(null)
-      },
-      onError: (message) => {
-        setError(message)
-        setQuestion(text) // the turn was not saved: let the user retry
-        setPending(null)
-      },
-    })
-    await refreshList()
+    const asked = selection.current
+    try {
+      await streamAnswer(id, text, {
+        onToken: (token) => setPending((p) => p && { ...p, streamed: p.streamed + token }),
+        onFinal: (answer) => {
+          // The final text replaces the streamed one (invalid markers removed, or no-answer reply).
+          setMessages((m) => [...m, { id: -answer.id, role: 'user', content: text, citations: [] }, answer])
+          setPending(null)
+        },
+        onError: (message) => {
+          setError(message)
+          setQuestion(text) // the turn was not saved: let the user retry
+          setPending(null)
+        },
+      })
+    } catch (e) {
+      // A bug in a handler: network and server failures arrive through onError instead.
+      console.error(e)
+      showError(e)
+      setPending(null)
+    }
+    const list = await refreshList()
+    if (list && selection.current === asked && !list.some((c) => c.id === id)) {
+      // Deleted meanwhile (e.g. from another tab), and the user has not opened another one since:
+      // the next question starts a new conversation.
+      selection.current++
+      setActiveId(null)
+      setMessages([])
+    }
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {

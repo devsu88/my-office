@@ -18,6 +18,9 @@ from app.llm import ChatModel, Embedder, LlamaChat, LlamaEmbedder, model_error_m
 log = logging.getLogger(__name__)
 
 UNEXPECTED_ERROR = "Si è verificato un errore imprevisto. Riprova."
+CONVERSATION_DELETED_ERROR = (
+    "Questa conversazione è stata eliminata: la risposta non è stata salvata."
+)
 
 
 class QuestionIn(BaseModel):
@@ -161,7 +164,15 @@ def create_app(
             return
         for kind, payload in answer.answer_events(question, hits, chat, history):
             if kind == "final":
-                payload = conversations.save_turn(conn, conv_id, question, payload)
+                try:
+                    payload = conversations.save_turn(conn, conv_id, question, payload)
+                except sqlite3.IntegrityError:
+                    # Deleted while the answer streamed (another tab, or the API): the foreign
+                    # key refuses the turn. Any other integrity failure stays unexpected.
+                    if conversations.exists(conn, conv_id):
+                        raise
+                    yield sse("error", CONVERSATION_DELETED_ERROR)
+                    return
             yield sse(kind, payload)
 
     # Last, so /api routes win. Skipped in development, where Vite serves the SPA.

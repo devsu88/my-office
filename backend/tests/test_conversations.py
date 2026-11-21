@@ -182,6 +182,35 @@ def test_chat_down_mid_stream_yields_error_and_saves_nothing(settings, embedder)
         assert conversation["messages"] == [] and conversation["title"] is None
 
 
+class DeletingChat(ScriptedChat):
+    """Deletes the conversation (as another tab would) while the answer is streaming."""
+
+    def __init__(self, db_path, *tokens: str) -> None:
+        super().__init__(*tokens)
+        self.db_path = db_path
+        self.conv_id: int | None = None
+
+    def stream(self, messages):
+        conn = db.connect(self.db_path)
+        with conn:
+            conn.execute("DELETE FROM conversations WHERE id = ?", (self.conv_id,))
+        conn.close()
+        yield from super().stream(messages)
+
+
+def test_conversation_deleted_mid_stream_yields_a_specific_error(settings, embedder):
+    chat = DeletingChat(settings.db_path, *ANSWER_TOKENS)
+    with TestClient(create_app(settings, embedder, chat)) as client:
+        _, chat.conv_id = setup_conversation(client)
+        events = ask(client, chat.conv_id, "Quanto è la penale?")
+        assert [payload for kind, payload in events if kind == "token"] == list(ANSWER_TOKENS)
+        assert events[-1] == (
+            "error",
+            "Questa conversazione è stata eliminata: la risposta non è stata salvata.",
+        )
+        assert client.get(f"/api/conversations/{chat.conv_id}").status_code == 404
+
+
 # --- AC-9: loopback-only model URLs; files only by id -----------------------------------------
 
 

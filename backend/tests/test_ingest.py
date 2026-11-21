@@ -145,6 +145,16 @@ def test_upload_name_is_sanitized_and_file_stored_by_id(client, settings):
     assert stored_files(settings) == [f"{doc['id']}.txt"]
 
 
+def test_long_upload_name_is_shortened_but_keeps_its_extension(client):
+    name = "Contratto di fornitura " + "x" * 300 + ".PDF"
+    response = upload_and_wait(client, name, make_pdf(["Testo del contratto"]))
+    assert response.status_code == 202
+    doc = response.json()
+    assert len(doc["name"]) == 255
+    assert doc["name"].startswith("Contratto di fornitura xxx") and doc["name"].endswith("x.PDF")
+    assert documents(client)[doc["name"]]["status"] == "ready"
+
+
 # --- AC-2: text-less PDF fails; oversize and unsupported files are rejected -------------------
 
 
