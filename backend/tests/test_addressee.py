@@ -66,7 +66,15 @@ def test_the_call_uses_the_short_timeout_and_the_schema():
 
 @pytest.mark.parametrize(
     "error",
-    [httpx.ReadTimeout("slow"), httpx.ConnectError("down"), ValueError("x"), KeyError("choices")],
+    [
+        httpx.ReadTimeout("slow"),
+        httpx.ConnectError("down"),
+        ValueError("x"),
+        KeyError("choices"),
+        IndexError("empty choices"),
+        RuntimeError("client has been closed"),  # outside any list of expected errors
+        httpx.InvalidURL("bad"),  # not an httpx.HTTPError
+    ],
 )
 def test_a_failed_call_means_the_normal_flow(error):
     chat = ScriptedChat(addressee_error=error)
@@ -178,3 +186,25 @@ def test_a_search_error_still_shows_for_a_question_about_the_documents(settings)
         assert ask(client, conv_id, "Quanto è la penale?") == [
             ("error", "Modello di embedding non raggiungibile.")
         ]
+
+
+def test_the_classification_and_the_sentinel_lead_to_the_same_reply(settings, embedder):
+    from app import answer
+
+    by_sentinel = answer.finalize("SU_DI_TE", [])
+    chat = ScriptedChat("x [1].", addressee_replies=(ASSISTANT,))
+    with TestClient(create_app(settings, embedder, chat)) as client:
+        _, conv_id = setup_conversation(client)
+        by_call = ask(client, conv_id, "chi sei?")[-1][1]
+    assert by_sentinel.text == by_call["content"] == ASSISTANT_INFO
+    assert by_sentinel.citations == [] and by_call["citations"] == []
+
+
+def test_the_classifier_sees_the_last_question_even_when_its_turn_was_dropped(settings, embedder):
+    chat = ScriptedChat("x [1].", addressee_replies=(ASSISTANT, OTHER))
+    with TestClient(create_app(settings, embedder, chat)) as client:
+        _, conv_id = setup_conversation(client)
+        ask(client, conv_id, "chi sei?")  # for the assistant: its turn leaves the history
+        ask(client, conv_id, "E tu?")
+        second = chat.addressee_calls[-1][0][1]["content"]
+        assert "Domanda precedente (solo contesto): chi sei?" in second

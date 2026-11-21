@@ -189,3 +189,18 @@ def test_chit_chat_does_not_use_up_the_history_window(client, settings):
 
     assert [m["content"] for m in history] == ["Quanto dura il contratto?", "Dura 24 mesi."]
     assert previous == "Quanto dura il contratto?"
+
+
+def test_last_question_is_the_latest_user_message_even_if_its_turn_is_dropped(client, settings):
+    from app import conversations, db
+    from app.answer import ASSISTANT_INFO_REPLY, Answer
+
+    conv_id = client.post("/api/conversations").json()["id"]
+    conn = db.connect(settings.db_path)
+    assert conversations.last_question(conn, conv_id) is None
+    conversations.save_turn(conn, conv_id, "Quanto dura il contratto?", Answer("Dura 24 mesi.", []))
+    conversations.save_turn(conn, conv_id, "chi sei?", ASSISTANT_INFO_REPLY)
+
+    assert conversations.last_question(conn, conv_id) == "chi sei?"
+    assert conversations.context(conn, conv_id)[1] == "Quanto dura il contratto?"  # retrieval
+    conn.close()
