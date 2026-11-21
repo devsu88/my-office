@@ -124,6 +124,10 @@ it('a connection lost after the final answer is not an interrupted answer', asyn
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
       controller.enqueue(new TextEncoder().encode(`event: final\ndata: ${JSON.stringify(FINAL)}\n\n`))
+    },
+    pull(controller) {
+      // Called once the final event has been read: the connection then drops. (Erroring in
+      // start() would discard the queued event.)
       controller.error(new TypeError('network error'))
     },
   })

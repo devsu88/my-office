@@ -189,7 +189,7 @@ it('announces a change of source to screen readers', async () => {
 // --- supporting sentences marked inside the passage (FR-22) ------------------------------------
 
 const PASSAGE = 'Art. 3 - Durata. 24 mesi. Art. 4 - Recesso. Preavviso di 90 giorni.'
-const RECESSO = [PASSAGE.indexOf('Art. 4'), PASSAGE.length]
+const RECESSO: [number, number] = [PASSAGE.indexOf('Art. 4'), PASSAGE.length]
 
 it('marks the supporting sentence inside the passage', async () => {
   stubConversation([

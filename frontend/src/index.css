@@ -547,6 +547,15 @@ label.button:has(input:focus-visible) {
   white-space: pre-wrap;
 }
 
+.source-excerpt.has-marks {
+  background: none; /* only the supporting sentences carry the highlight */
+}
+
+.source-excerpt mark {
+  background: var(--highlight);
+  color: inherit;
+}
+
 .source-card a {
   font-weight: 600;
   font-size: 13px;

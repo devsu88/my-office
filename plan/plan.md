@@ -441,6 +441,15 @@ finer citations are often *worse* than paragraph level, so the whole passage sta
 - **Measure** with `scripts/measure_highlights.py` (real models, throwaway `DATA_DIR`): per
   case, 20 runs of the model pick and the deterministic reference, hit rate against the labelled
   sentence, valid-JSON rate, and extra seconds after `final`. The numbers go in the commit.
+- **Outcome (2026-11-21):** built as planned, one short call per cited source. Measurement
+  (`scripts/measure_highlights.py`, 25 cases x 3 runs, 75 scored runs): model hit 72/75 (96%),
+  wrong sentence 0, marked nothing 3; reference (word overlap) hit 72/75 (96%), wrong sentence 3;
+  median 0.31 s and max 0.43 s after `final`. The model never marks a wrong sentence, the reference
+  does; the hit rates tie because the sample claims echo the source wording. Found by the
+  measurement: the ingestion flattens line breaks, so list items after a period needed a rule in
+  the splitter. The first measurement had run against a stale backend process (every pick was
+  "none", 0.00 s): check `ps` for old servers before trusting a run. Still open: documents with
+  longer chunks than the samples.
 - **Done when:** AC-13 is met (model pick at least 80% and no worse than the reference),
   `scripts/eval.py` still gives 10/10, 2/2 and 3/3, `scripts/measure_followups.py` is not worse,
   the first-token time has not changed, and `scripts/verify.sh` passes. If the model pick does not

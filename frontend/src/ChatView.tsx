@@ -7,6 +7,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
   type MouseEvent,
+  type ReactNode,
   type Ref,
 } from 'react'
 import {
@@ -15,7 +16,9 @@ import {
   streamAnswer,
   type Citation,
   type ConversationSummary,
+  type Highlights,
   type Message,
+  type Span,
 } from './api'
 import { strings } from './strings.it'
 
@@ -124,6 +127,14 @@ export default function ChatView() {
     await refreshList()
   }
 
+  /** FR-22: the server found the supporting sentences after the answer; add them to its message. */
+  function markSupportingSentences({ message_id, spans }: Highlights) {
+    const withSpans = (c: Citation): Citation => ({ ...c, spans: spans[String(c.n)] ?? c.spans })
+    setMessages((all) =>
+      all.map((m) => (m.id === message_id ? { ...m, citations: m.citations.map(withSpans) } : m)),
+    )
+  }
+
   async function ask(event?: FormEvent) {
     event?.preventDefault()
     const text = question.trim()
@@ -158,6 +169,7 @@ export default function ChatView() {
           setPicked(null) // the panel follows the new answer
           setPending(null)
         },
+        onHighlights: markSupportingSentences,
         onError: (message) => {
           setError(message)
           restoreQuestion() // the turn was not saved: let the user retry
@@ -276,6 +288,28 @@ export default function ChatView() {
   )
 }
 
+/** The cited passage, with the supporting sentences marked when the server picked any. */
+function Excerpt({ text, spans }: { text: string; spans: Span[] }) {
+  const marked: Span[] = []
+  let from = 0
+  for (const [start, end] of [...spans].sort((a, b) => a[0] - b[0])) {
+    const s = Math.max(start, from)
+    const e = Math.min(end, text.length)
+    if (s < e) marked.push([s, e])
+    from = Math.max(from, e)
+  }
+  if (marked.length === 0) return <blockquote className="source-excerpt">{text}</blockquote>
+  const parts: ReactNode[] = []
+  let at = 0
+  marked.forEach(([s, e]) => {
+    if (s > at) parts.push(text.slice(at, s))
+    parts.push(<mark key={s}>{text.slice(s, e)}</mark>)
+    at = e
+  })
+  if (at < text.length) parts.push(text.slice(at))
+  return <blockquote className="source-excerpt has-marks">{parts}</blockquote>
+}
+
 function SourcePanel({ source: c, ref }: { source: Citation | null; ref: Ref<HTMLElement> }) {
   const headingId = useId()
   return (
@@ -288,7 +322,7 @@ function SourcePanel({ source: c, ref }: { source: Citation | null; ref: Ref<HTM
           <div className="source-card">
             <div className="source-file">{c.document_name}</div>
             <div className="source-page">{strings.page(c.page)}</div>
-            <blockquote className="source-excerpt">{c.excerpt}</blockquote>
+            <Excerpt text={c.excerpt} spans={c.spans ?? []} />
             {c.document_exists ? (
               <a href={api.documentFileUrl(c.document_id, c.page)} target="_blank" rel="noreferrer">
                 {strings.openFileAtPage(c.page)}

@@ -19,6 +19,17 @@ export interface Citation {
   page: number
   excerpt: string
   document_exists: boolean
+  /** FR-22: [start, end) offsets into `excerpt` (UTF-16 units) of the supporting sentences.
+   * Absent or empty: no sentence was picked, the whole passage is the source. */
+  spans?: Span[]
+}
+
+export type Span = [number, number]
+
+/** The `highlights` event: spans per citation number, for a message already saved. */
+export interface Highlights {
+  message_id: number
+  spans: Record<string, Span[]>
 }
 
 export interface Message {
@@ -92,14 +103,17 @@ export const api = {
 export interface AnswerHandlers {
   onToken: (token: string) => void
   onFinal: (message: Message) => void
+  onHighlights?: (highlights: Highlights) => void
   onError: (message: string) => void
 }
 
 /**
- * Ask a question and read the SSE answer (`token`*, then one `final` or `error`).
- * `fetch` + a stream reader, because EventSource cannot POST. At most one of onFinal/onError is
- * called: exactly one, unless a handler throws. Then the promise rejects with that error (a bug
- * in the caller, never reported through onError) and the stream is cancelled.
+ * Ask a question and read the SSE answer (`token`*, then one `final` or `error`; after `final` the
+ * server may still send one `highlights`). `fetch` + a stream reader, because EventSource cannot
+ * POST. At most one of onFinal/onError is called: exactly one, unless a handler throws. Then the
+ * promise rejects with that error (a bug in the caller, never reported through onError) and the
+ * stream is cancelled. onFinal is called as soon as `final` arrives; the stream is then read on
+ * until `highlights` or its end, and a connection lost by then is not an error: the turn is saved.
  */
 export async function streamAnswer(
   conversationId: number,
@@ -124,7 +138,8 @@ export async function streamAnswer(
 
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
   let buffer = ''
-  let last: { name: string; data: unknown } | null = null
+  let answered = false
+  let failure: string | null = null
   try {
     read: for (;;) {
       // Only the read is guarded: an exception in a handler is the caller's bug, not a dropped
@@ -133,7 +148,7 @@ export async function streamAnswer(
       try {
         chunk = await reader.read()
       } catch {
-        break // connection dropped mid-answer
+        break // connection dropped
       }
       if (chunk.done) break
       buffer += chunk.value
@@ -141,20 +156,24 @@ export async function streamAnswer(
       while ((end = buffer.indexOf('\n\n')) !== -1) {
         const event = parseEvent(buffer.slice(0, end))
         buffer = buffer.slice(end + 2)
-        if (event?.name === 'token') handlers.onToken(event.data as string)
-        else if (event?.name === 'final' || event?.name === 'error') {
-          last = event
+        if (event?.name === 'token' && !answered) handlers.onToken(event.data as string)
+        else if (event?.name === 'final' && !answered) {
+          answered = true
+          handlers.onFinal(event.data as Message)
+        } else if (event?.name === 'highlights' && answered) {
+          handlers.onHighlights?.(event.data as Highlights)
+          break read
+        } else if (event?.name === 'error' && !answered) {
+          failure = event.data as string
           break read
         }
       }
     }
   } finally {
-    // Stops the server's work if a handler threw; harmless after the final or error event.
+    // Stops the server's work if a handler threw; harmless after the last event.
     reader.cancel().catch(() => {})
   }
-  if (last?.name === 'final') handlers.onFinal(last.data as Message)
-  else if (last?.name === 'error') handlers.onError(last.data as string)
-  else handlers.onError(strings.streamInterrupted)
+  if (!answered) handlers.onError(failure ?? strings.streamInterrupted)
 }
 
 function parseEvent(block: string): { name: string; data: unknown } | null {
