@@ -392,3 +392,17 @@ def test_utf8_txt_ending_in_a_truncated_character_stays_utf8(client, settings):
     with connect(settings) as conn:
         [(text,)] = conn.execute("SELECT text FROM chunks WHERE document_id = ?", (doc["id"],))
     assert text == "Città�"
+
+
+@pytest.mark.parametrize("text", ["Il motto della campagna: «PIÙ» lavoro", "Titolo: «PERCHÉ»"])
+def test_short_windows_1252_note_with_a_quoted_accented_capital_stays_windows_1252(
+    client, settings, text
+):
+    # By chance "Ù»" in Windows-1252 (D9 BB) is a valid UTF-8 pair, and "«" before a letter is
+    # not: one of each must not make the file UTF-8.
+    doc = upload_and_wait(client, "motto.txt", text.encode("cp1252")).json()
+    response = client.get(f"/api/documents/{doc['id']}/file")
+    assert response.headers["content-type"] == "text/plain; charset=windows-1252"
+    with connect(settings) as conn:
+        [(indexed,)] = conn.execute("SELECT text FROM chunks WHERE document_id = ?", (doc["id"],))
+    assert indexed == text
