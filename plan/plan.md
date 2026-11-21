@@ -338,6 +338,36 @@ the verifier subagent, a review against `REVIEW.md`, and the user's approval bef
   with the user (layout, palette, typography, density), working from screenshots of the current
   pages taken with `playwright-cli` and, if useful, annotated by the user (`show --annotate`).
   The agreed direction is written into this section and committed first.
+- **Agreed direction (2026-11-21): "A2 · Grafite".** Chosen by the user from three layouts and then
+  three type/palette variants of the first one (mock-ups were throwaway pages, not in the repo).
+  - **Layout:** three panes in the chat view: conversations (240 px), thread, and a source panel
+    (310 px) on the right. Clicking a citation chip selects that source and shows its excerpt
+    with the cited sentence highlighted, plus a link that opens the file at the cited page. This
+    is the one behaviour change in the task (today the chip opens the file in a new tab); the
+    user approved it with the layout, and the chip keeps its `href` so it still works as a link.
+    Below 760 px wide the sidebar becomes a top row and the source panel is hidden, so the
+    layout at 390 px stays as it is today.
+  - **Type:** IBM Plex Sans for the interface and IBM Plex Mono for file names, page numbers and
+    small labels. Self-hosted woff2 files (latin subset, SIL OFL licence) in the repo, never a
+    CDN (NFR-1); system sans/mono as fallbacks. Confirm the file sizes with the user before
+    adding them (disk is tight, expected about 100 KB in total).
+  - **Palette:** neutral graphite, black primary buttons, one accent colour (burnt orange) used
+    only for the `[n]` markers, the assistant's left rule, selected states and the highlight.
+    Radius 2 px.
+
+    | Token | Light | Dark |
+    |---|---|---|
+    | background / top bar / sidebar / card | `#f2f2f1` / `#ffffff` / `#ebebe9` / `#ffffff` | `#121212` / `#181818` / `#151515` / `#1d1d1d` |
+    | text / muted / border / active | `#1c1c1e` / `#5f5f63` / `#d6d6d3` / `#e0e0dd` | `#ececec` / `#a0a0a0` / `#2d2d2d` / `#262626` |
+    | accent / highlight | `#a63c08` / `#ffe0c2` | `#f59e6b` / `#4d2a12` |
+    | primary button / its text | `#1c1c1e` / `#ffffff` | `#f59e6b` / `#1f0d02` |
+    | ok / warning / error | `#1e7a3a` / `#8a5a00` / `#b3261e` | `#7fd096` / `#f0c36a` / `#f2b8b5` |
+
+    The mock-up accent `#b8460f` gave 4.49:1 on the sidebar and 4.05:1 on the active row, under
+    AA, so it is darkened to `#a63c08` (5.4:1 and 4.9:1). Measured contrast of every text pair
+    in the table is at least 4.8:1 in both themes. Status (ready, processing, failed) always
+    carries text as well as colour.
+  - **Density:** medium; body 14 px, answers 14 px, source excerpt 13 px.
 - **Scope:** the stylesheet (`frontend/src/index.css`) first, then the markup of the two views,
   the sidebar and the citation chips only where the design needs it. No change to behaviour, to
   the API or to the Italian copy in `src/strings.it.ts`, unless the user asks for it.
