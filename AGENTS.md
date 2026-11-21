@@ -80,6 +80,7 @@ needed). End-to-end: `e2e/*.e2e.ts` (`npm run e2e`, which builds first): the sys
 - Eval (AC-11, real models): `uv run scripts/make_samples.py` regenerates `samples/` and
   `scripts/eval/golden.json` (edit the cases there, never the JSON); then start a backend with a
   throwaway `DATA_DIR=$(mktemp -d)` and run `uv run scripts/eval.py`. Target: ≥ 8/10 and 2/2.
+  `uv run scripts/measure_followups.py --runs 20` measures how often follow-ups keep their citations.
 - Backend env: `DATA_DIR` (default `~/.local/share/my-office`: SQLite DB + uploaded files),
   `EMBED_URL` / `CHAT_URL` (defaults `http://127.0.0.1:8082` / `:8081`; non-loopback URLs
   refuse startup). Tests use `create_app(settings, FakeEmbedder(), ScriptedChat(...))` from
