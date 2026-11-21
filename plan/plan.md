@@ -541,6 +541,23 @@ useful message (the text is in FR-23), and a CV among the sample documents to re
 - **Risk:** the 4B model may call a question about a person in the CV ("e tu cosa sai fare?" said
   about someone) a question to the assistant, or the reverse. Questions that name the person stay
   on-topic; a second-person question with no other subject goes to the assistant.
+- **Outcome (2026-11-21):** built as planned; the fourth reply text is the one in FR-23. On the
+  current code, with the CV alone in the library, the new golden cases gave: "cosa sai fare?"
+  answered in the first person with the CV's skills and a citation 3/3, "chi sei?" the off-topic
+  reply 3/3, "ok come puoi aiutarmi?" the greeting 3/3, "Che cosa puoi fare per me?" an answer
+  about the CV owner 3/3. After the change (19 + 6 out-of-scope messages x 5 runs, all samples):
+  about_assistant 60/60, off-topic 33/35 (94%), greetings 15/15, no-answer 15/15, no free-text
+  answer and no citation on any refusal, on-topic after chit-chat 40/40; `eval.py` 10/10 and 25/25
+  refused with the expected reply; follow-ups cited 10/10 in every case (10 runs). With the CV
+  alone (`measure_offtopic.py --only curriculum_elena_marchi.pdf`): about_assistant 54/60 (90%), no
+  free-text answer. A first wording left "cosa sai fare?" with a free-text self-description and a
+  stray citation 3/5; telling the model not to describe itself and not to use the sources fixed it.
+- **Known limits:** (1) with one document in the library, off-topic questions such as the club
+  world cup or a Python function often get "not found" instead of the off-topic reply (20/35 =
+  57%); the same on the code before this task, so not caused by it. (2) "Sei in grado di leggere i
+  PDF?" gets "not found" 5/5 with the CV alone (held-out phrasing). (3) "E come si paga?" after the
+  website quote is ambiguous with the invoices: it cites the quote only 2/10 on the code before this
+  task and 6/10 now, with the CV among the samples; not diagnosed.
 - **Done when:** AC-14 is met and `scripts/verify.sh` passes.
 
 ### At the end: licence and CI

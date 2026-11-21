@@ -23,9 +23,15 @@ GREETING = (
     "Ciao! Sono il tuo assistente per i documenti: chiedimi qualcosa sul contenuto dei file "
     "che hai caricato."
 )
+ASSISTANT_INFO = (
+    "Sono il tuo assistente per i documenti. Rispondo a domande sul contenuto dei file che hai "
+    "caricato e indico da quale pagina prendo l'informazione. Non conosco altro e non uso "
+    "internet."
+)
 # The model never writes these replies: it answers with one of the sentinels (FR-13, FR-23).
 SENTINEL = "NESSUNA_RISPOSTA"
 OFF_TOPIC_SENTINEL = "FUORI_CONTESTO"
+ASSISTANT_SENTINEL = "SU_DI_TE"
 GREETING_SENTINEL = "SALUTO"
 
 SYSTEM_PROMPT = f"""\
@@ -37,17 +43,21 @@ Regole:
   ad esempio [1] o [2][3].
 - Se la domanda riguarda i documenti ma le fonti non contengono la risposta, rispondi
   soltanto: {SENTINEL}
+- Se la domanda è rivolta a te (chi sei, cosa sai fare, come puoi aiutare, come funzioni,
+  perché non rispondi), rispondi soltanto: {ASSISTANT_SENTINEL}. Le domande in seconda persona
+  ("tu", "puoi", "sai") riguardano sempre te, mai le persone citate nei documenti. In quel caso
+  non descrivere te stesso con parole tue e non usare le fonti: scrivi solo {ASSISTANT_SENTINEL}.
 - Se la domanda non ha a che fare con i contenuti dei documenti (cultura generale, attualità,
-  richieste di altro tipo, domande su di te o sul perché non rispondi, come "chi sei?" o
-  "perché non lo sai?"), rispondi soltanto: {OFF_TOPIC_SENTINEL}
+  richieste di altro tipo), rispondi soltanto: {OFF_TOPIC_SENTINEL}
 - Se il messaggio è solo un saluto o un ringraziamento, rispondi soltanto: {GREETING_SENTINEL}"""
 
 # Repeated after the question: with chat history (whose answers have no markers) the 4B model
 # otherwise often drops the citations (a follow-up: ~1/8 → 18/20 cited with it; follow-ups cited
-# 75/75 with the three sentinels in it, plan task D).
+# 75/75 with the four sentinels in it, plan tasks D and E).
 CITATION_REMINDER = (
     "Rispondi solo con le fonti qui sopra e cita ogni affermazione con [n]. "
     f"Se le fonti non contengono la risposta, scrivi soltanto {SENTINEL}; "
+    f"se la domanda è rivolta a te, {ASSISTANT_SENTINEL}; "
     f"se la domanda non riguarda i documenti, {OFF_TOPIC_SENTINEL}; "
     f"se è solo un saluto, {GREETING_SENTINEL}."
 )
@@ -87,9 +97,11 @@ class Answer:
 NO_ANSWER_REPLY = Answer(NO_ANSWER, [])
 OFF_TOPIC_REPLY = Answer(OFF_TOPIC, [])
 GREETING_REPLY = Answer(GREETING, [])
+ASSISTANT_INFO_REPLY = Answer(ASSISTANT_INFO, [])
 # Checked in this order when a reply holds more than one sentinel.
 SENTINEL_REPLIES = [
     (SENTINEL, NO_ANSWER_REPLY),
+    (ASSISTANT_SENTINEL, ASSISTANT_INFO_REPLY),
     (OFF_TOPIC_SENTINEL, OFF_TOPIC_REPLY),
     (GREETING_SENTINEL, GREETING_REPLY),
 ]

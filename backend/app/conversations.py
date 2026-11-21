@@ -4,10 +4,11 @@ import json
 import sqlite3
 from dataclasses import asdict
 
-from app.answer import GREETING, OFF_TOPIC, Answer, strip_markers
+from app.answer import ASSISTANT_INFO, GREETING, OFF_TOPIC, Answer, strip_markers
 
 TITLE_MAX = 60
 HISTORY_TURNS = 3
+CHIT_CHAT_REPLIES = (GREETING, OFF_TOPIC, ASSISTANT_INFO)
 CONTEXT_SCAN = 60  # messages read back before chit-chat turns are dropped from the context
 NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
 CONVERSATION_COLUMNS = "id, title, created_at, updated_at"
@@ -58,12 +59,12 @@ def delete(conn: sqlite3.Connection, conv_id: int) -> bool:
 
 
 def _without_chit_chat(rows: list) -> list:
-    """Drop the turns answered with the greeting or off-topic reply (FR-23): shown back to the
-    model as plain prose they teach it to copy them, and their question would pollute the
-    retrieval query of the next one. Turns answered with "not found" stay."""
+    """Drop the turns answered with the greeting, off-topic or assistant reply (FR-23): shown
+    back to the model as plain prose they teach it to copy them, and their question would
+    pollute the retrieval query of the next one. Turns answered with "not found" stay."""
     kept: list = []
     for row in rows:
-        if row["role"] == "assistant" and row["content"] in (GREETING, OFF_TOPIC):
+        if row["role"] == "assistant" and row["content"] in CHIT_CHAT_REPLIES:
             if kept and kept[-1]["role"] == "user":
                 kept.pop()
             continue
