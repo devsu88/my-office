@@ -1,31 +1,89 @@
+@font-face {
+  font-family: 'IBM Plex Sans';
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  src: url('./fonts/ibm-plex-sans-latin-400-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'IBM Plex Sans';
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+  src: url('./fonts/ibm-plex-sans-latin-500-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'IBM Plex Sans';
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  src: url('./fonts/ibm-plex-sans-latin-600-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  src: url('./fonts/ibm-plex-mono-latin-400-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+  src: url('./fonts/ibm-plex-mono-latin-500-normal.woff2') format('woff2');
+}
+
+/* Direction "A2 Grafite" (plan.md, task B): graphite neutrals, one orange accent, IBM Plex.
+   Fonts are files in src/fonts (SIL OFL, see OFL.txt): nothing is fetched from a CDN (NFR-1). */
 :root {
-  font-family: system-ui, sans-serif;
+  --font-sans: 'IBM Plex Sans', system-ui, 'Segoe UI', Roboto, Arial, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-sans);
+  font-size: 14px;
   line-height: 1.5;
   color-scheme: light dark;
-  --bg: #ffffff;
+  --radius: 2px;
+  --bg: #f2f2f1;
+  --top: #ffffff;
+  --side: #ebebe9;
+  --card: #ffffff;
   --fg: #1c1c1e;
-  --muted: #5f6368;
-  --border: #d0d4d9;
-  --surface: #f4f5f7;
-  --accent: #1f5fbf;
-  --accent-fg: #ffffff;
+  --muted: #5f5f63;
+  --border: #d6d6d3;
+  --active: #e0e0dd;
+  --accent: #a63c08;
+  --highlight: #ffe0c2;
+  --button: #1c1c1e;
+  --button-fg: #ffffff;
   --error: #b3261e;
-  --ok: #1e7b34;
+  --ok: #1e7a3a;
+  --warn: #8a5a00;
   --warn-bg: #fff4ce;
   --warn-fg: #5c4400;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #18191b;
-    --fg: #e8eaed;
-    --muted: #a8adb4;
-    --border: #3a3d42;
-    --surface: #232528;
-    --accent: #8ab4f8;
-    --accent-fg: #0b1a33;
+    --bg: #121212;
+    --top: #181818;
+    --side: #151515;
+    --card: #1d1d1d;
+    --fg: #ececec;
+    --muted: #a0a0a0;
+    --border: #2d2d2d;
+    --active: #262626;
+    --accent: #f59e6b;
+    --highlight: #4d2a12;
+    --button: #f59e6b;
+    --button-fg: #1f0d02;
     --error: #f2b8b5;
-    --ok: #81c995;
+    --ok: #7fd096;
+    --warn: #f0c36a;
     --warn-bg: #3d3200;
     --warn-fg: #ffe08a;
   }
@@ -74,61 +132,82 @@ a {
 
 /* layout */
 .app {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 0 16px;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
 }
 
+/* brand, tabs, then the tagline pushed to the right */
 .app-header {
   display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
   align-items: center;
-  justify-content: space-between;
-  padding: 12px 0;
+  gap: 18px;
+  height: 52px;
+  padding: 0 18px;
+  background: var(--top);
   border-bottom: 1px solid var(--border);
 }
 
+.app-header > div {
+  display: contents;
+}
+
 .app-header h1 {
+  order: 1;
   margin: 0;
-  font-size: 1.4rem;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.app-header h1::before {
+  content: '';
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius);
+  background: var(--accent);
+}
+
+.app-header nav {
+  order: 2;
+  display: flex;
+  height: 100%;
 }
 
 .tagline {
-  margin: 0;
+  order: 3;
+  margin: 0 0 0 auto;
   color: var(--muted);
-  font-size: 0.9rem;
+  font-size: 12px;
 }
 
 .tab {
   font: inherit;
   background: none;
   border: none;
-  border-bottom: 3px solid transparent;
-  color: var(--fg);
-  padding: 8px 14px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  padding: 0 12px;
   cursor: pointer;
 }
 
 .tab[aria-current='page'] {
   border-bottom-color: var(--accent);
+  color: var(--fg);
   font-weight: 600;
 }
 
 .app-main {
   flex: 1;
-  padding: 16px 0;
 }
 
 .banner {
   background: var(--warn-bg);
   color: var(--warn-fg);
-  border-radius: 6px;
-  padding: 8px 12px;
-  margin-top: 12px;
+  padding: 8px 18px;
 }
 
 .banner p {
@@ -139,18 +218,19 @@ a {
 .button {
   font: inherit;
   display: inline-block;
-  padding: 6px 14px;
-  border-radius: 6px;
+  padding: 7px 14px;
+  border-radius: var(--radius);
   border: 1px solid var(--border);
-  background: var(--surface);
+  background: var(--card);
   color: var(--fg);
   cursor: pointer;
 }
 
 .button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-fg);
+  background: var(--button);
+  border-color: var(--button);
+  color: var(--button-fg);
+  font-weight: 600;
 }
 
 .button:disabled,
@@ -177,25 +257,70 @@ label.button:has(input:focus-visible) {
 }
 
 /* documents */
+.documents {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 22px 26px;
+}
+
+.documents h2 {
+  margin: 0 0 14px;
+  font-size: 1.1rem;
+}
+
 .upload {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
   align-items: center;
+  padding: 16px;
+  border: 1.5px dashed var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
 }
 
 .documents-table {
   width: 100%;
   border-collapse: collapse;
-  margin-top: 12px;
+  margin-top: 16px;
+}
+
+.documents-table th {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
 }
 
 .documents-table th,
 .documents-table td {
   text-align: left;
-  padding: 8px;
+  padding: 8px 10px;
   border-bottom: 1px solid var(--border);
-  vertical-align: top;
+  vertical-align: middle;
+}
+
+.documents-table td:first-child {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.documents-table td:first-child a {
+  text-decoration: none; /* the underline would hide the underscores of the file names */
+}
+
+.documents-table td:first-child a:hover {
+  text-decoration: underline;
+}
+
+.documents-table .button {
+  padding: 3px 10px;
+}
+
+.documents-table td:nth-child(3) {
+  font-variant-numeric: tabular-nums;
 }
 
 .status {
@@ -211,15 +336,14 @@ label.button:has(input:focus-visible) {
 }
 
 .status-processing {
-  color: var(--muted);
+  color: var(--warn);
 }
 
-/* chat */
+/* chat: conversations | thread | selected source */
 .chat {
   display: grid;
-  grid-template-columns: 260px 1fr;
-  gap: 16px;
-  height: calc(100vh - 140px);
+  grid-template-columns: 240px minmax(0, 1fr) 310px;
+  height: calc(100vh - 53px);
   min-height: 420px;
 }
 
@@ -228,44 +352,56 @@ label.button:has(input:focus-visible) {
   flex-direction: column;
   gap: 8px;
   overflow-y: auto;
+  overflow-x: hidden;
+  padding: 14px;
+  background: var(--side);
   border-right: 1px solid var(--border);
-  padding-right: 12px;
 }
 
 .conversation-list {
   list-style: none;
-  margin: 0;
+  min-width: 0;
+  margin: 6px 0 0;
   padding: 0;
+  display: grid;
+  gap: 2px;
 }
 
 .conversation-list li {
+  min-width: 0;
   display: flex;
   align-items: center;
-  border-radius: 6px;
+  border-radius: var(--radius);
 }
 
 .conversation-list li.active {
-  background: var(--surface);
+  background: var(--active);
 }
 
 .conversation-title {
   font: inherit;
   flex: 1;
+  min-width: 0;
   text-align: left;
   background: none;
   border: none;
   color: var(--fg);
-  padding: 6px 8px;
+  padding: 7px 9px;
   cursor: pointer;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.conversation-list li.active .conversation-title {
+  font-weight: 600;
+}
+
 .thread {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
 }
 
 .messages {
@@ -273,31 +409,36 @@ label.button:has(input:focus-visible) {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding-bottom: 12px;
+  gap: 18px;
+  padding: 22px 26px;
 }
 
 .message {
   max-width: 85%;
-  padding: 8px 12px;
-  border-radius: 10px;
-  background: var(--surface);
+  padding: 12px 15px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.message.assistant {
+  border-left: 4px solid var(--accent);
 }
 
 .message.user {
   align-self: flex-end;
-  border: 1px solid var(--border);
-  background: var(--bg);
+  max-width: 80%;
+  padding: 9px 13px;
 }
 
 .message .author {
-  font-size: 0.8rem;
-  font-weight: 600;
+  font-family: var(--font-mono);
+  font-size: 11px;
   color: var(--muted);
 }
 
 .message .content {
-  margin: 4px 0 0;
+  margin: 3px 0 0;
   white-space: pre-wrap;
 }
 
@@ -305,16 +446,27 @@ label.button:has(input:focus-visible) {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 8px;
+  margin-top: 9px;
 }
 
 .chip {
-  font-size: 0.85rem;
-  padding: 2px 10px;
-  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  padding: 3px 10px;
+  border-radius: var(--radius);
   border: 1px solid var(--border);
-  background: var(--bg);
+  background: var(--card);
+  color: var(--fg);
   text-decoration: none;
+}
+
+.chip:hover {
+  border-color: var(--accent);
+}
+
+.chip[aria-current='true'] {
+  border-color: var(--accent);
+  background: var(--active);
 }
 
 .chip.deleted {
@@ -323,39 +475,133 @@ label.button:has(input:focus-visible) {
 
 .ask {
   display: flex;
-  gap: 8px;
+  gap: 10px;
   align-items: flex-end;
+  padding: 14px 26px 18px;
 }
 
 .ask textarea {
   flex: 1;
+  min-width: 0;
   font: inherit;
-  padding: 8px;
-  border-radius: 6px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
   border: 1px solid var(--border);
-  background: var(--bg);
+  background: var(--card);
   color: var(--fg);
-  resize: vertical;
+  resize: none;
 }
 
-@media (max-width: 720px) {
+.thread > .error {
+  margin: 0;
+  padding: 0 26px;
+}
+
+/* source panel */
+.source {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  overflow-y: auto;
+  background: var(--side);
+  border-left: 1px solid var(--border);
+}
+
+.source-heading {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.source-card {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.source-file {
+  font-family: var(--font-mono);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.source-page {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.source-excerpt {
+  margin: 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--accent);
+  background: var(--highlight);
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+
+.source-card a {
+  font-weight: 600;
+  font-size: 13px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chip {
+    transition: border-color 0.12s;
+  }
+}
+
+/* narrow screens: conversations become a row, the source panel goes under the thread */
+@media (max-width: 760px) {
   .chat {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     height: auto;
+  }
+
+  .app-header {
+    padding: 0 12px;
+    gap: 10px;
+  }
+
+  .tagline {
+    display: none;
   }
 
   .sidebar {
     border-right: none;
     border-bottom: 1px solid var(--border);
-    padding: 0 0 12px;
+    padding: 10px 14px;
     max-height: 30vh;
   }
 
   .messages {
     min-height: 40vh;
+    padding: 16px 14px;
   }
 
-  .message {
+  .message,
+  .message.user {
     max-width: 100%;
+  }
+
+  .ask {
+    padding: 10px 14px 14px;
+  }
+
+  .source {
+    border-left: none;
+    border-top: 1px solid var(--border);
+    max-height: 40vh;
+  }
+
+  .documents {
+    padding: 16px 14px;
   }
 }
