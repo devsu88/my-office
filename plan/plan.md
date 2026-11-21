@@ -455,6 +455,42 @@ finer citations are often *worse* than paragraph level, so the whole passage sta
   the first-token time has not changed, and `scripts/verify.sh` passes. If the model pick does not
   beat the reference, stop and ask before shipping either.
 
+### D. `feat/off-topic-replies`: an appropriate reply when the question is not about the documents (FR-13, FR-23, AC-14)
+
+Found in the user's own conversation (2026-11-21): "ciao", "chi ha vinto il mondiale per club del
+2025?" and "perché non lo sai?" all got "Non ho trovato la risposta nei tuoi documenti.", which
+reads as a failure for a greeting and does not explain why the assistant won't answer. Chosen
+with the user: three categories, each a fixed reply written by us (the model only picks the
+category), decided in the single generation that answers (no separate step before retrieval:
+elliptical follow-ups such as "E in agosto?" can't be judged without history and sources).
+
+- **Golden set** (`make_samples.py`): `out_of_scope` entries gain `kind` (`off_topic`, `greeting`,
+  `no_answer`) and grow to about 14: greetings ("ciao", "buongiorno", "grazie mille"), general
+  knowledge and news (the club world cup question, the capital of Australia, the weather),
+  meta questions ("perché non lo sai?", "chi sei?"), other requests (a poem, a Python function),
+  and questions about the documents with no answer ("Quanti dipendenti ha l'azienda?", a phone
+  number the samples don't have). New section `chitchat_then_question`: an on-topic question
+  after a greeting, after an off-topic question, and with a greeting in front ("Ciao! Quanto
+  dura il contratto di fornitura?").
+- **Tests first** (fake models): `finalize` maps each sentinel to its fixed reply and drops any
+  text and citations around it; the order when several appear; the prompt and the reminder after
+  the question name all three sentinels; the SSE final carries the fixed reply and it is saved.
+- **Implementation** (`app/answer.py`): the two new constants and replies, `finalize` routing,
+  system prompt and reminder text. The reminder after the question is what keeps citations in
+  follow-ups (task A), so it must stay short; try the new wording against the follow-up
+  measurement before keeping it.
+- **Evaluation** (`scripts/eval.py`): an out-of-scope message passes when the reply is one of the
+  three fixed replies with no citations (AC-11); it also reports how often the category was the
+  expected one (AC-14). `scripts/measure_followups.py` counts a no-answer by the same rule.
+- **Measure** with real models: category hit rate per kind over several runs, plus the
+  regression checks: `eval.py` as before, follow-ups cited at least 19 of 20, and the
+  chit-chat-then-question cases answered with a citation.
+- **Risk:** a 4B model may take an on-topic question for off-topic and refuse. That is a missed
+  answer, a different error from an invented one, and this change must not trade the first for
+  the second. If the regression checks fail and a few prompt wordings do not fix it, stop and ask
+  before shipping.
+- **Done when:** AC-14 is met and `scripts/verify.sh` passes.
+
 ### At the end: licence and CI
 
 Done last, once A and B are merged, because both need the user's decisions and neither blocks

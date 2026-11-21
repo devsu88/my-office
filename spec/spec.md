@@ -54,13 +54,15 @@ React + Vite + TypeScript, llama.cpp `llama-server` built with CUDA.
   - answer in Italian;
   - use only those sources;
   - cite them inline as `[n]`;
-  - output a fixed sentinel when the sources don't contain the answer.
+  - output a fixed sentinel instead of an answer when it cannot or should not answer: one for
+    "the question is about the documents but the sources don't contain the answer", one for
+    "the question has nothing to do with the documents", one for a plain greeting (FR-13, FR-23).
 - **FR-12** The answer streams token by token to the UI (SSE). At the end, the server sends the
   citation list. Each `[n]` the model actually used is resolved to (document id, file name, page,
   excerpt). Out-of-range `[n]` markers are removed.
-- **FR-13** No-answer handling: if retrieval returns no chunks, or the model emits the sentinel, or
-  the answer has no valid citation, the reply is exactly "Non ho trovato la risposta nei tuoi
-  documenti." and has no citations.
+- **FR-13** No-answer handling: if retrieval returns no chunks, or the model emits the no-answer
+  sentinel (`NESSUNA_RISPOSTA`), or the answer has no valid citation, the reply is exactly "Non
+  ho trovato la risposta nei tuoi documenti." and has no citations.
 - **FR-14** A plain click on a citation shows its source in a side panel: file name, page, and the
   cited passage, which is the whole chunk that was given to the model as source `[n]` (no single
   sentence is picked, because the model does not say which one it used). The panel also offers
@@ -70,6 +72,23 @@ React + Vite + TypeScript, llama.cpp `llama-server` built with CUDA.
   panel shows the first source of the latest answer; a new answer or another conversation drops
   the pick.
 
+- **FR-23** Off-topic messages and greetings. The model decides in the same single generation that
+  answers questions (there is no separate step before retrieval, because a follow-up such as "E in
+  agosto?" cannot be judged without the history and the sources). It signals the category with a
+  sentinel and never writes the reply itself; the server replaces the whole answer with a fixed
+  Italian message and no citations:
+  - `FUORI_CONTESTO` (general knowledge, news, requests for something else, questions about the
+    assistant): "Questa domanda non riguarda i tuoi documenti. Rispondo solo in base ai file che
+    hai caricato, senza usare conoscenze esterne né internet. Prova a chiedermi qualcosa sul loro
+    contenuto.";
+  - `SALUTO` (only a greeting or thanks): "Ciao! Sono il tuo assistente per i documenti: chiedimi
+    qualcosa sul contenuto dei file che hai caricato.".
+  - If a reply holds more than one sentinel, the order of FR-13 first, then `FUORI_CONTESTO`, then
+    `SALUTO` decides. A message that greets and also asks about the documents ("Ciao! Quanto dura
+    il contratto?") is answered normally.
+  - These replies are saved in the conversation like any other. They must not teach the model to
+    answer the next question the same way: an on-topic question after one is answered normally
+    (AC-14).
 - **FR-22** Supporting sentences. Once an answer is final, the server picks, inside each cited
   chunk, the sentence or sentences that support the claims citing it, and the source panel marks
   them inside the passage (FR-14). The pick is a *support hint*, not proof: the model chooses it
@@ -148,14 +167,15 @@ Each item is checked by an automated test (T) using fakes, or manually with real
 | AC-3 | A duplicate upload is rejected | T |
 | AC-4 | Hybrid search returns a chunk that only FTS finds and a chunk that only vector search finds | T |
 | AC-5 | The fake LLM's `[1]`, `[3]` and `[9]` (with 6 sources) yield exactly two citations, with the correct doc and page | T |
-| AC-6 | No retrieved chunks, the sentinel, or no valid citation each produce the exact no-answer reply | T |
+| AC-6 | No retrieved chunks, the no-answer sentinel, or no valid citation each produce the exact no-answer reply; `FUORI_CONTESTO` and `SALUTO` each produce their exact fixed reply, with no citations (FR-23) | T |
 | AC-7 | Deleting a document removes its file, chunks, FTS rows and vector rows | T |
 | AC-8 | Conversations persist across an app restart (new DB connection) and can be continued | T |
 | AC-9 | Startup is refused when a llama-server URL is not loopback. The file endpoint rejects unknown ids | T |
 | AC-10 | `uv run pytest`, `ruff check`, and `npm run lint && npm run build` all pass with no models present | T |
-| AC-11 | On 5–10 sample Italian documents, at least 8 of 10 golden questions are answered correctly with the right page, and 2 out-of-scope questions get the no-answer reply | M (eval script) |
+| AC-11 | On 5–10 sample Italian documents, at least 8 of 10 golden questions are answered correctly with the right page, and every out-of-scope question gets one of the three fixed replies (no-answer, off-topic, greeting) with no citations | M (eval script) |
 | AC-12 | A plain click on a citation shows the cited passage in the side panel without opening a tab; the panel link opens the original PDF at the cited page | T (Playwright: click shows the panel and opens no tab, link to `#page=N`, PDF served inline) + M (the viewer opens at that page) |
 | AC-13 | On the golden set, with the expected supporting sentence labelled for each case, the model pick (FR-22) marks the expected sentence in at least 80% of cases and no less often than the lexical reference | M (measurement script, real models; the result goes in the commit) + T (splitter, parsing, event order and persistence with fake models) |
+| AC-14 | On the golden set's out-of-scope messages, the model picks the expected category in at least 80% of the runs, greetings in at least 90%, and no run gives a free-text answer or a citation; on-topic questions do not get worse than before the change: `scripts/eval.py` still 10/10, 2/2 and 3/3 style targets, follow-ups cited at least 19 of 20, and an on-topic question asked after a greeting, after an off-topic question, or with a greeting in front is answered with a citation | M (eval and measurement scripts, real models; the numbers go in the commit) + T (routing of each sentinel with fake models) |
 
 ## 8. Decisions (resolved with the user)
 
