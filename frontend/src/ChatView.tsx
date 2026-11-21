@@ -1,11 +1,13 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   type FormEvent,
   type KeyboardEvent,
   type MouseEvent,
+  type Ref,
 } from 'react'
 import {
   api,
@@ -50,6 +52,7 @@ export default function ChatView() {
   const [error, setError] = useState<string | null>(null)
   const [picked, setPicked] = useState<SourceKey | null>(null)
   const threadEnd = useRef<HTMLDivElement>(null)
+  const sourcePanel = useRef<HTMLElement>(null)
   // Bumped by every selection, so a conversation that loads late can't override a newer choice.
   const selection = useRef(0)
 
@@ -80,6 +83,11 @@ export default function ChatView() {
   useEffect(() => {
     threadEnd.current?.scrollIntoView({ block: 'end' })
   }, [messages, pending])
+
+  // On a narrow screen the panel sits under the thread: bring a newly picked source into view.
+  useEffect(() => {
+    if (picked) sourcePanel.current?.scrollIntoView({ block: 'nearest' })
+  }, [picked])
 
   async function open(id: number) {
     if (pending) return
@@ -147,6 +155,7 @@ export default function ChatView() {
         onFinal: (answer) => {
           // The final text replaces the streamed one (invalid markers removed, or no-answer reply).
           setMessages((m) => [...m, { id: -answer.id, role: 'user', content: text, citations: [] }, answer])
+          setPicked(null) // the panel follows the new answer
           setPending(null)
         },
         onError: (message) => {
@@ -262,31 +271,36 @@ export default function ChatView() {
         </form>
       </section>
 
-      <SourcePanel source={source?.citation ?? null} />
+      <SourcePanel ref={sourcePanel} source={source?.citation ?? null} />
     </div>
   )
 }
 
-function SourcePanel({ source: c }: { source: Citation | null }) {
+function SourcePanel({ source: c, ref }: { source: Citation | null; ref: Ref<HTMLElement> }) {
+  const headingId = useId()
   return (
-    <aside className="source" aria-label={strings.sourcePanel}>
-      <h2 className="source-heading">{strings.sourcePanel}</h2>
-      {c ? (
-        <div className="source-card">
-          <div className="source-file">{c.document_name}</div>
-          <div className="source-page">{strings.page(c.page)}</div>
-          <blockquote className="source-excerpt">{c.excerpt}</blockquote>
-          {c.document_exists ? (
-            <a href={api.documentFileUrl(c.document_id, c.page)} target="_blank" rel="noreferrer">
-              {strings.openFileAtPage(c.page)}
-            </a>
-          ) : (
-            <span className="muted">{strings.documentDeleted}</span>
-          )}
-        </div>
-      ) : (
-        <p className="muted">{strings.sourcePanelEmpty}</p>
-      )}
+    <aside className="source" aria-labelledby={headingId} ref={ref}>
+      <h2 className="source-heading" id={headingId}>
+        {strings.sourcePanel}
+      </h2>
+      <div aria-live="polite">
+        {c ? (
+          <div className="source-card">
+            <div className="source-file">{c.document_name}</div>
+            <div className="source-page">{strings.page(c.page)}</div>
+            <blockquote className="source-excerpt">{c.excerpt}</blockquote>
+            {c.document_exists ? (
+              <a href={api.documentFileUrl(c.document_id, c.page)} target="_blank" rel="noreferrer">
+                {strings.openFileAtPage(c.page)}
+              </a>
+            ) : (
+              <span className="muted">{strings.documentDeleted}</span>
+            )}
+          </div>
+        ) : (
+          <p className="muted">{strings.sourcePanelEmpty}</p>
+        )}
+      </div>
     </aside>
   )
 }

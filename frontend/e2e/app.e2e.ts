@@ -54,6 +54,18 @@ test('answers with citations whose page-2 chip opens the PDF at page 2 (FR-12, F
   const href = await chip.getAttribute('href')
   expect(href).toMatch(/^\/api\/documents\/\d+\/file#page=2$/)
 
+  // A plain click shows the cited passage in the side panel and opens no tab (FR-14).
+  const pagesBefore = page.context().pages().length
+  await chip.click()
+  const panel = page.getByRole('complementary', { name: strings.sourcePanel })
+  await expect(panel).toContainText(invoice)
+  await expect(panel).toContainText(strings.page(2))
+  await expect(panel.getByRole('link', { name: strings.openFileAtPage(2) })).toHaveAttribute(
+    'href',
+    href!,
+  )
+  expect(page.context().pages()).toHaveLength(pagesBefore)
+
   // Headless Chrome downloads PDFs instead of showing them, so check what the link serves: the
   // PDF itself, inline, which the browser's viewer opens at #page=2 (checked by hand on
   // 2026-11-20, see plan.md).

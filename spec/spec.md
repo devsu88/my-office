@@ -61,8 +61,14 @@ React + Vite + TypeScript, llama.cpp `llama-server` built with CUDA.
 - **FR-13** No-answer handling: if retrieval returns no chunks, or the model emits the sentinel, or
   the answer has no valid citation, the reply is exactly "Non ho trovato la risposta nei tuoi
   documenti." and has no citations.
-- **FR-14** Clicking a citation opens the original file. PDFs open in a new tab at the cited page
-  (`#page=N`). `.txt`/`.md` files open as plain text.
+- **FR-14** A plain click on a citation shows its source in a side panel: file name, page, and the
+  cited passage, which is the whole chunk that was given to the model as source `[n]` (no single
+  sentence is picked, because the model does not say which one it used). The panel also offers
+  a link that opens the original file: PDFs open in a new tab at the cited page (`#page=N`),
+  `.txt`/`.md` files open as plain text. A modified click (Ctrl, Cmd, Shift, Alt) or a middle
+  click on the chip follows the chip's own link to the same file. With no source picked, the
+  panel shows the first source of the latest answer; a new answer or another conversation drops
+  the pick.
 
 ## 4. Conversations
 
@@ -122,7 +128,7 @@ Each item is checked by an automated test (T) using fakes, or manually with real
 | AC-9 | Startup is refused when a llama-server URL is not loopback. The file endpoint rejects unknown ids | T |
 | AC-10 | `uv run pytest`, `ruff check`, and `npm run lint && npm run build` all pass with no models present | T |
 | AC-11 | On 5–10 sample Italian documents, at least 8 of 10 golden questions are answered correctly with the right page, and 2 out-of-scope questions get the no-answer reply | M (eval script) |
-| AC-12 | Clicking a PDF citation opens the original at the cited page | T (Playwright: link to `#page=N`, PDF served inline) + M (the viewer opens at that page) |
+| AC-12 | A plain click on a citation shows the cited passage in the side panel without opening a tab; the panel link opens the original PDF at the cited page | T (Playwright: click shows the panel and opens no tab, link to `#page=N`, PDF served inline) + M (the viewer opens at that page) |
 
 ## 8. Decisions (resolved with the user)
 

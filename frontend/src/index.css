@@ -583,6 +583,7 @@ label.button:has(input:focus-visible) {
 
   .messages {
     min-height: 40vh;
+    max-height: 60vh; /* keeps the question field within reach in a long thread */
     padding: 16px 14px;
   }
 
