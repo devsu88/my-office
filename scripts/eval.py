@@ -12,7 +12,7 @@ Uploads samples/ through the API, asks every golden question in its own conversa
 after their first question) and scores: the key fact is in the answer AND a citation points to the
 expected file and page. Out-of-scope questions must get the exact no-answer reply.
 Target (AC-11): at least 8/10 answerable correct, and every out-of-scope message answered with one
-of the three fixed replies and no citation. Which reply it got (the category) is reported too
+of the four fixed replies and no citation. Which reply it got (the category) is reported too
 (AC-14 is measured with scripts/measure_offtopic.py). Exit code 1 if missed.
 """
 
@@ -39,7 +39,17 @@ GREETING = (
     "Ciao! Sono il tuo assistente per i documenti: chiedimi qualcosa sul contenuto dei file "
     "che hai caricato."
 )
-FIXED_REPLIES = {"no_answer": NO_ANSWER, "off_topic": OFF_TOPIC, "greeting": GREETING}
+ASSISTANT_INFO = (
+    "Sono il tuo assistente per i documenti. Rispondo a domande sul contenuto dei file che hai "
+    "caricato e indico da quale pagina prendo l'informazione. Non conosco altro e non uso "
+    "internet."
+)
+FIXED_REPLIES = {
+    "no_answer": NO_ANSWER,
+    "off_topic": OFF_TOPIC,
+    "about_assistant": ASSISTANT_INFO,
+    "greeting": GREETING,
+}
 TARGET_ANSWERABLE = 8
 
 
@@ -48,17 +58,17 @@ def normalize(text: str) -> str:
     return " ".join(text.split())
 
 
-def upload_samples(client: httpx.Client) -> None:
-    for path in sorted(SAMPLES.iterdir()):
+def upload_samples(client: httpx.Client, only: str | None = None) -> None:
+    """Upload samples/ (or just the file called `only`) and wait until they are indexed."""
+    paths = [p for p in sorted(SAMPLES.iterdir()) if only is None or p.name == only]
+    for path in paths:
         response = client.post("/api/documents", files={"file": (path.name, path.read_bytes())})
         if response.status_code not in (202, 409):  # 409: already uploaded by a previous run
             sys.exit(f"Upload of {path.name} failed: {response.status_code} {response.text}")
     deadline = time.monotonic() + 300
     while time.monotonic() < deadline:
         docs = {d["name"]: d for d in client.get("/api/documents").json()}
-        if all(
-            docs.get(p.name, {}).get("status") in ("ready", "failed") for p in SAMPLES.iterdir()
-        ):
+        if all(docs.get(p.name, {}).get("status") in ("ready", "failed") for p in paths):
             failed = [d for d in docs.values() if d["status"] == "failed"]
             if failed:
                 sys.exit(f"Ingestion failed: {[(d['name'], d['error']) for d in failed]}")

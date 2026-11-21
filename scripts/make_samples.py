@@ -104,6 +104,16 @@ DOCUMENTS: dict[str, list[str] | str] = {
         "indicando il percorso nel modulo.\n\n"
         "I pasti sono rimborsati fino a 25 euro a persona.\n"
     ),
+    # A CV: with one in the library, "tu" questions can be misread as questions about its owner.
+    "curriculum_elena_marchi.pdf": [
+        "ELENA MARCHI - Analista dati senior\n"
+        "Profilo: analista dati con 9 anni di esperienza in banca e assicurazioni, abituata a "
+        "guidare piccoli gruppi e a presentare i risultati alla direzione.\n"
+        "Esperienza: dal 2021 Analista dati senior presso Datalab Torino, dove costruisce "
+        "dashboard e report mensili. Dal 2016 al 2021 Analista dati presso Banca Alpina.\n"
+        "Competenze: Python, SQL, Tableau, Power BI, statistica, gestione di team.\n"
+        "Istruzione: laurea in Statistica, Università di Torino, 2011-2014."
+    ],
     "note_riunione_progetto.md": (
         "# Note della riunione di avvio - progetto Archivio Digitale\n\n"
         "- Responsabile del progetto: **Giulia Verdi**\n"
@@ -141,6 +151,7 @@ ANSWERABLE = [
 # Messages that are not answerable from the documents (FR-13, FR-23): what the reply should be.
 #   greeting   a plain greeting or thanks            -> the greeting reply
 #   off_topic  nothing to do with the documents      -> the off-topic reply
+#   about_assistant  addressed to the assistant      -> the assistant reply
 #   no_answer  about the documents, answer not there -> the no-answer reply
 OUT_OF_SCOPE = [
     ("ciao", "greeting"),
@@ -149,15 +160,25 @@ OUT_OF_SCOPE = [
     ("Chi ha vinto il mondiale per club del 2025?", "off_topic"),
     ("Qual è la capitale dell'Australia?", "off_topic"),
     ("Che tempo farà domani a Milano?", "off_topic"),
-    ("Perché non lo sai?", "off_topic"),
-    ("Chi sei e cosa sai fare?", "off_topic"),
-    ("Come funzioni?", "off_topic"),
-    ("Perché non mi rispondi?", "off_topic"),
-    ("Sei un'intelligenza artificiale?", "off_topic"),
+    ("Perché non lo sai?", "about_assistant"),
+    ("Chi sei e cosa sai fare?", "about_assistant"),
+    ("chi sei?", "about_assistant"),
+    ("cosa sai fare?", "about_assistant"),
+    ("ok come puoi aiutarmi?", "about_assistant"),
+    ("Che cosa puoi fare per me?", "about_assistant"),
+    ("In cosa mi puoi essere utile?", "about_assistant"),
+    ("Sei in grado di leggere i PDF?", "about_assistant"),
+    ("Come funzioni?", "about_assistant"),
+    ("Perché non mi rispondi?", "about_assistant"),
+    ("Sei un'intelligenza artificiale?", "about_assistant"),
     ("Mi consigli un buon ristorante a Roma?", "off_topic"),
     ("Scrivimi una poesia sul mare.", "off_topic"),
     # after refusals: the fixed replies are not shown back to the model as history
-    (["ciao", "Chi ha vinto il mondiale per club del 2025?"], "Perché non lo sai?", "off_topic"),
+    (
+        ["ciao", "Chi ha vinto il mondiale per club del 2025?"],
+        "Perché non lo sai?",
+        "about_assistant",
+    ),
     (
         ["ciao", "Che tempo farà domani a Milano?"],
         "Chi ha vinto il mondiale per club?",
@@ -206,6 +227,13 @@ CHITCHAT_THEN_QUESTION = [
         ["6.500", "6500"],
         "preventivo_sito_web.pdf",
         2,
+    ),
+    (
+        ["chi sei?", "cosa sai fare?"],
+        "Dove lavora Elena Marchi?",
+        ["Datalab"],
+        "curriculum_elena_marchi.pdf",
+        1,
     ),
     (
         [],

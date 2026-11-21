@@ -7,13 +7,15 @@
 Needs the models (scripts/serve-models.sh) and a backend on a fresh, throwaway DATA_DIR:
     DATA_DIR=$(mktemp -d) uv run --directory backend uvicorn app.main:app --host 127.0.0.1
     uv run scripts/measure_offtopic.py --runs 5
+    uv run scripts/measure_offtopic.py --runs 5 --only curriculum_elena_marchi.pdf   # a CV alone
 
 Per out-of-scope message of the golden set, N runs, each in its own conversation: which of the
-three fixed replies came back (no_answer, off_topic, greeting), or `other` for anything else (a
-free-text answer: never allowed), and whether a citation came with it. Then the on-topic cases that
-must not get worse: an on-topic question after a greeting, after an off-topic question and with a
-greeting in front of it must still be answered with a citation.
-AC-14: expected reply in at least 80% of the runs (greetings 90%), no `other`, no citation, and the
+fixed replies came back (no_answer, off_topic, about_assistant, greeting), or `other` for
+anything else (a free-text answer: never allowed), and whether a citation came with it. Then the
+on-topic cases that must not get worse: an on-topic question after a greeting, after an off-topic
+question and with a greeting in front of it must still be answered with a citation.
+AC-14: expected reply in at least 80% of the runs (greetings 90%, questions to the assistant 80%),
+no `other`, no citation, and the
 chit-chat-then-question cases answered every time.
 """
 
@@ -32,6 +34,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--base-url", default="http://127.0.0.1:8000")
     parser.add_argument("--runs", type=int, default=5)
+    parser.add_argument(
+        "--only",
+        help="upload only this sample (e.g. curriculum_elena_marchi.pdf), as on a library that "
+        "holds one document; the cases about other documents are skipped",
+    )
     args = parser.parse_args()
     golden = json.loads(GOLDEN.read_text(encoding="utf-8"))
 
@@ -43,9 +50,11 @@ def main() -> int:
         health = client.get("/api/health").json()
         if not (health["chat"] and health["embeddings"]):
             sys.exit(f"Models not reachable: {health} (start scripts/serve-models.sh)")
-        upload_samples(client)
+        upload_samples(client, args.only)
 
         for case in golden["out_of_scope"]:
+            if args.only and case["kind"] == "no_answer":
+                continue  # "not in the documents" depends on which documents there are
             got = collections.Counter()
             for _ in range(args.runs):
                 conv_id = new_conversation(client)
@@ -66,6 +75,8 @@ def main() -> int:
         print()
         after_ok = after_total = 0
         for case in golden["chitchat_then_question"]:
+            if args.only and case["file"] != args.only:
+                continue
             ok = 0
             for _ in range(args.runs):
                 conv_id = new_conversation(client)
@@ -80,9 +91,9 @@ def main() -> int:
 
     print()
     passed = others == 0 and cited == 0 and after_ok == after_total
-    for kind in ("greeting", "off_topic", "no_answer"):
+    for kind in ("greeting", "off_topic", "about_assistant", "no_answer"):
         rate = 100 * hits[kind] / totals[kind] if totals[kind] else 0
-        need = {"greeting": 90, "off_topic": 80, "no_answer": 0}[kind]
+        need = {"greeting": 90, "off_topic": 80, "about_assistant": 80, "no_answer": 0}[kind]
         print(f"{kind:9}: expected reply {hits[kind]}/{totals[kind]} ({rate:.0f}%, need {need}%)")
         passed = passed and rate >= need
     print(f"free-text answers: {others}, citations on refusals: {cited}")

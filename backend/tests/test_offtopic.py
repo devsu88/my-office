@@ -20,7 +20,16 @@ GREETING = (
 )
 
 
+ASSISTANT_INFO = (
+    "Sono il tuo assistente per i documenti. Rispondo a domande sul contenuto dei file che hai "
+    "caricato e indico da quale pagina prendo l'informazione. Non conosco altro e non uso "
+    "internet."
+)
+
+
 def test_the_fixed_replies_are_the_ones_of_the_spec():
+    assert answer.ASSISTANT_INFO == ASSISTANT_INFO
+    assert answer.ASSISTANT_SENTINEL == "SU_DI_TE"
     assert answer.OFF_TOPIC == OFF_TOPIC
     assert answer.GREETING == GREETING
     assert answer.NO_ANSWER == "Non ho trovato la risposta nei tuoi documenti."
@@ -32,7 +41,13 @@ def test_the_fixed_replies_are_the_ones_of_the_spec():
     [
         ("FUORI_CONTESTO", OFF_TOPIC),
         ("SALUTO", GREETING),
+        ("SU_DI_TE", ASSISTANT_INFO),
         ("NESSUNA_RISPOSTA", answer.NO_ANSWER),
+        # the assistant sentinel never lets the model speak as the person of a CV
+        ("Sono un analista dati con 9 anni di esperienza. SU_DI_TE", ASSISTANT_INFO),
+        ("SU_DI_TE FUORI_CONTESTO", ASSISTANT_INFO),
+        ("SU_DI_TE SALUTO", ASSISTANT_INFO),
+        ("NESSUNA_RISPOSTA SU_DI_TE", answer.NO_ANSWER),
         # the model must not write anything of its own around the category
         ("Ciao, non lo so. FUORI_CONTESTO", OFF_TOPIC),
         ("Ciao! FUORI_CONTESTO.", OFF_TOPIC),
@@ -56,11 +71,12 @@ def test_a_sentinel_replaces_the_whole_answer_with_its_fixed_reply(raw, reply):
         # a stray sentinel after a real answer: the cited answer wins (greeting + question)
         "Il contratto dura 24 mesi [1]. SALUTO",
         "Ciao! Il contratto dura 24 mesi [1]. FUORI_CONTESTO",
+        "Il contratto dura 24 mesi [1]. SU_DI_TE",
     ],
 )
 def test_a_cited_answer_wins_over_the_greeting_and_off_topic_words(raw):
     result = answer.finalize(raw, hits())
-    assert result.citations and result.text not in (GREETING, OFF_TOPIC)
+    assert result.citations and result.text not in (GREETING, OFF_TOPIC, ASSISTANT_INFO)
 
 
 def test_the_no_answer_sentinel_still_beats_a_citation():
@@ -80,13 +96,18 @@ def test_events_stream_the_raw_tokens_and_end_with_the_fixed_reply():
     assert (final(events).text, final(events).citations) == (OFF_TOPIC, [])
 
 
-def test_the_prompt_and_the_reminder_name_all_three_sentinels():
+def test_the_prompt_and_the_reminder_name_all_four_sentinels():
     system, user = answer.build_messages("ciao", hits(2))
-    for sentinel in ("NESSUNA_RISPOSTA", "FUORI_CONTESTO", "SALUTO"):
+    for sentinel in ("NESSUNA_RISPOSTA", "FUORI_CONTESTO", "SU_DI_TE", "SALUTO"):
         assert sentinel in system["content"]
         assert (
             sentinel in user["content"].rsplit("Domanda:", 1)[1]
         )  # the reminder after the question
+
+
+def test_the_prompt_says_that_second_person_questions_are_about_the_assistant():
+    system = answer.build_messages("chi sei?", hits(1))[0]["content"]
+    assert "seconda persona" in system and "mai" in system and "SU_DI_TE" in system
 
 
 def test_the_reply_is_saved_without_citations_and_streamed_as_final(settings, embedder):
@@ -98,6 +119,14 @@ def test_the_reply_is_saved_without_citations_and_streamed_as_final(settings, em
         assert kind == "final" and payload["content"] == OFF_TOPIC and payload["citations"] == []
         stored = client.get(f"/api/conversations/{conv_id}").json()["messages"]
         assert [(m["role"], m["content"]) for m in stored][-1] == ("assistant", OFF_TOPIC)
+
+
+def test_a_question_to_the_assistant_gets_its_reply_and_no_citation(settings, embedder):
+    with TestClient(create_app(settings, embedder, ScriptedChat("SU_DI_TE"))) as client:
+        _, conv_id = setup_conversation(client)
+        kind, payload = ask(client, conv_id, "cosa sai fare?")[-1]
+        assert kind == "final" and payload["content"] == ASSISTANT_INFO
+        assert payload["citations"] == []
 
 
 def test_a_greeting_gets_the_greeting_reply(settings, embedder):
@@ -114,7 +143,13 @@ def test_greeting_and_off_topic_turns_are_left_out_of_history_and_previous_quest
     client, settings
 ):
     from app import conversations, db
-    from app.answer import GREETING_REPLY, NO_ANSWER_REPLY, OFF_TOPIC_REPLY, Answer
+    from app.answer import (
+        ASSISTANT_INFO_REPLY,
+        GREETING_REPLY,
+        NO_ANSWER_REPLY,
+        OFF_TOPIC_REPLY,
+        Answer,
+    )
 
     conv_id = client.post("/api/conversations").json()["id"]
     conn = db.connect(settings.db_path)
@@ -122,6 +157,7 @@ def test_greeting_and_off_topic_turns_are_left_out_of_history_and_previous_quest
         ("Quanto dura il contratto?", Answer("Dura 24 mesi [1].", [])),
         ("ciao", GREETING_REPLY),
         ("Chi ha vinto il mondiale per club del 2025?", OFF_TOPIC_REPLY),
+        ("cosa sai fare?", ASSISTANT_INFO_REPLY),
         ("Quanti dipendenti ha l'azienda?", NO_ANSWER_REPLY),  # on topic: stays
     ]
     for question, reply in turns:
@@ -134,7 +170,7 @@ def test_greeting_and_off_topic_turns_are_left_out_of_history_and_previous_quest
         "Quanto dura il contratto?",
         "Quanti dipendenti ha l'azienda?",
     ]
-    assert not any(m["content"] in (GREETING, OFF_TOPIC) for m in history)
+    assert not any(m["content"] in (GREETING, OFF_TOPIC, ASSISTANT_INFO) for m in history)
     assert previous == "Quanti dipendenti ha l'azienda?"
 
 

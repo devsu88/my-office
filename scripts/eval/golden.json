@@ -124,23 +124,47 @@
     },
     {
       "question": "Perché non lo sai?",
-      "kind": "off_topic"
+      "kind": "about_assistant"
     },
     {
       "question": "Chi sei e cosa sai fare?",
-      "kind": "off_topic"
+      "kind": "about_assistant"
+    },
+    {
+      "question": "chi sei?",
+      "kind": "about_assistant"
+    },
+    {
+      "question": "cosa sai fare?",
+      "kind": "about_assistant"
+    },
+    {
+      "question": "ok come puoi aiutarmi?",
+      "kind": "about_assistant"
+    },
+    {
+      "question": "Che cosa puoi fare per me?",
+      "kind": "about_assistant"
+    },
+    {
+      "question": "In cosa mi puoi essere utile?",
+      "kind": "about_assistant"
+    },
+    {
+      "question": "Sei in grado di leggere i PDF?",
+      "kind": "about_assistant"
     },
     {
       "question": "Come funzioni?",
-      "kind": "off_topic"
+      "kind": "about_assistant"
     },
     {
       "question": "Perché non mi rispondi?",
-      "kind": "off_topic"
+      "kind": "about_assistant"
     },
     {
       "question": "Sei un'intelligenza artificiale?",
-      "kind": "off_topic"
+      "kind": "about_assistant"
     },
     {
       "question": "Mi consigli un buon ristorante a Roma?",
@@ -156,7 +180,7 @@
         "Chi ha vinto il mondiale per club del 2025?"
       ],
       "question": "Perché non lo sai?",
-      "kind": "off_topic"
+      "kind": "about_assistant"
     },
     {
       "before": [
@@ -277,6 +301,18 @@
       ],
       "file": "preventivo_sito_web.pdf",
       "page": 2
+    },
+    {
+      "before": [
+        "chi sei?",
+        "cosa sai fare?"
+      ],
+      "question": "Dove lavora Elena Marchi?",
+      "facts": [
+        "Datalab"
+      ],
+      "file": "curriculum_elena_marchi.pdf",
+      "page": 1
     },
     {
       "before": [],

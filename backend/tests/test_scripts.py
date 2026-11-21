@@ -15,5 +15,6 @@ def test_eval_script_maps_each_kind_to_the_reply_the_backend_sends():
     assert module.FIXED_REPLIES == {
         "no_answer": answer.NO_ANSWER,
         "off_topic": answer.OFF_TOPIC,
+        "about_assistant": answer.ASSISTANT_INFO,
         "greeting": answer.GREETING,
     }
