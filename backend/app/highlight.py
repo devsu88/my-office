@@ -50,7 +50,8 @@ HEADING_WORDS = {"punto", "art", "articolo", "comma", "capitolo", "cap", "sezion
 HEADING = re.compile(
     r"^\s*(?:art\.|articolo|punto|comma|sezione)\s*\d+\w?\s*[-–—:]\s*[^.]{1,60}$", re.I
 )
-CANDIDATE = re.compile(r"[.!?]+(?=\s+[A-ZÀ-Ý0-9\"'«(])")
+# The next sentence starts with a capital, a digit, a quote or bracket, or a list marker + capital.
+CANDIDATE = re.compile(r"[.!?]+(?=\s+(?:[A-ZÀ-Ý0-9\"'«(]|[-*•]\s+[A-ZÀ-Ý]))")
 HARD_BREAK = re.compile(r"\n\s*\n|\n(?=\s*(?:[-*•]\s|\d+[.)]\s))")
 
 

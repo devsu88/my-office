@@ -280,6 +280,36 @@ HARD_FOLLOW_UPS = [
     ),
 ]
 
+# The sentence that supports each measured question, as a distinctive substring of it (FR-22,
+# AC-13): the highlight measurement checks that the marked sentence contains it.
+SUPPORT = {
+    "Qual è il totale della fattura n. 47?": "1.830,00",
+    "Entro quanti giorni va pagata la fattura numero 52?": "60 giorni",
+    "Quanto dura il contratto di fornitura?": "durata di 24 mesi",
+    "Quale penale è prevista per i ritardi nelle consegne?": "penale del 2%",
+    "Chi era assente alla riunione del consiglio di amministrazione?": "Assente giustificato",
+    "A quanto ammonta l'utile del bilancio 2025?": "utile di 128.000",
+    "Con quanto anticipo vanno chieste le ferie?": "15 giorni prima",
+    "Quanto viene rimborsato per ogni chilometro con l'auto propria?": "0,42 euro al chilometro",
+    "Quanto costa il nuovo sito web secondo il preventivo?": "6.500,00 euro",
+    "Chi è la responsabile del progetto Archivio Digitale?": "Giulia Verdi",
+    "E entro quando va pagata?": "entro 30 giorni",
+    "E con quale preavviso si può recedere?": "preavviso di 90 giorni",
+    "Cosa si è deciso sul nuovo ufficio?": "rinviare la decisione",
+    "E la fattura 52 invece?": "60 giorni",
+    "E se la consegna è in ritardo?": "penale del 2%",
+    "E qual è il massimo della penale?": "massimo del 10%",
+    "E l'utile del bilancio?": "utile di 128.000",
+    "Perché si è rinviata la decisione sull'ufficio?": "in attesa dei preventivi",
+    "Entro quanto vanno presentate le spese?": "entro 30 giorni",
+    "E in agosto?": "due settimane consecutive",
+    "E come si paga?": "40% alla firma",
+    "E il budget?": "45.000 euro",
+    "E ogni quanto ci si incontra?": "ogni lunedì",
+    "E i ricambi?": "600,00 euro",
+    "E cosa bisogna allegare?": "scontrini e ricevute",
+}
+
 
 def write_pdf(path: Path, pages: list[str]) -> None:
     pdf = canvas.Canvas(str(path), pagesize=A4, invariant=1)  # invariant: reproducible bytes
@@ -322,6 +352,7 @@ def main() -> None:
     }
     for case in golden["answerable"] + golden["follow_ups"] + golden["hard_follow_ups"]:
         assert case["file"] in DOCUMENTS, case
+        case["support"] = SUPPORT[case["question"]]
     GOLDEN.parent.mkdir(parents=True, exist_ok=True)
     GOLDEN.write_text(json.dumps(golden, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"Wrote {len(DOCUMENTS)} documents to {SAMPLES} and the golden set to {GOLDEN}")

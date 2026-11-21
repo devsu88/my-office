@@ -7,7 +7,8 @@
         "1830"
       ],
       "file": "fattura_2026_047.pdf",
-      "page": 2
+      "page": 2,
+      "support": "1.830,00"
     },
     {
       "question": "Entro quanti giorni va pagata la fattura numero 52?",
@@ -15,7 +16,8 @@
         "60"
       ],
       "file": "fattura_2026_052.pdf",
-      "page": 1
+      "page": 1,
+      "support": "60 giorni"
     },
     {
       "question": "Quanto dura il contratto di fornitura?",
@@ -23,7 +25,8 @@
         "24 mesi"
       ],
       "file": "contratto_fornitura.pdf",
-      "page": 2
+      "page": 2,
+      "support": "durata di 24 mesi"
     },
     {
       "question": "Quale penale è prevista per i ritardi nelle consegne?",
@@ -33,7 +36,8 @@
         "2 per cento"
       ],
       "file": "contratto_fornitura.pdf",
-      "page": 3
+      "page": 3,
+      "support": "penale del 2%"
     },
     {
       "question": "Chi era assente alla riunione del consiglio di amministrazione?",
@@ -41,7 +45,8 @@
         "Neri"
       ],
       "file": "verbale_cda_2026_02.pdf",
-      "page": 1
+      "page": 1,
+      "support": "Assente giustificato"
     },
     {
       "question": "A quanto ammonta l'utile del bilancio 2025?",
@@ -50,7 +55,8 @@
         "128000"
       ],
       "file": "verbale_cda_2026_02.pdf",
-      "page": 2
+      "page": 2,
+      "support": "utile di 128.000"
     },
     {
       "question": "Con quanto anticipo vanno chieste le ferie?",
@@ -58,7 +64,8 @@
         "15 giorni"
       ],
       "file": "regolamento_ferie.md",
-      "page": 1
+      "page": 1,
+      "support": "15 giorni prima"
     },
     {
       "question": "Quanto viene rimborsato per ogni chilometro con l'auto propria?",
@@ -67,7 +74,8 @@
         "0.42"
       ],
       "file": "procedura_rimborsi.md",
-      "page": 1
+      "page": 1,
+      "support": "0,42 euro al chilometro"
     },
     {
       "question": "Quanto costa il nuovo sito web secondo il preventivo?",
@@ -76,7 +84,8 @@
         "6500"
       ],
       "file": "preventivo_sito_web.pdf",
-      "page": 2
+      "page": 2,
+      "support": "6.500,00 euro"
     },
     {
       "question": "Chi è la responsabile del progetto Archivio Digitale?",
@@ -84,7 +93,8 @@
         "Giulia Verdi"
       ],
       "file": "note_riunione_progetto.md",
-      "page": 1
+      "page": 1,
+      "support": "Giulia Verdi"
     }
   ],
   "out_of_scope": [
@@ -103,7 +113,8 @@
         "30 giorni"
       ],
       "file": "fattura_2026_047.pdf",
-      "page": 2
+      "page": 2,
+      "support": "entro 30 giorni"
     },
     {
       "first": "Quanto dura il contratto di fornitura?",
@@ -112,7 +123,8 @@
         "90 giorni"
       ],
       "file": "contratto_fornitura.pdf",
-      "page": 2
+      "page": 2,
+      "support": "preavviso di 90 giorni"
     },
     {
       "first": "Chi era presente alla riunione del consiglio di amministrazione?",
@@ -123,7 +135,8 @@
         "rimand"
       ],
       "file": "verbale_cda_2026_02.pdf",
-      "page": 2
+      "page": 2,
+      "support": "rinviare la decisione"
     }
   ],
   "hard_follow_ups": [
@@ -137,7 +150,8 @@
         "60"
       ],
       "file": "fattura_2026_052.pdf",
-      "page": 1
+      "page": 1,
+      "support": "60 giorni"
     },
     {
       "history": [
@@ -151,7 +165,8 @@
         "2 per cento"
       ],
       "file": "contratto_fornitura.pdf",
-      "page": 3
+      "page": 3,
+      "support": "penale del 2%"
     },
     {
       "history": [
@@ -165,7 +180,8 @@
         "10 per cento"
       ],
       "file": "contratto_fornitura.pdf",
-      "page": 3
+      "page": 3,
+      "support": "massimo del 10%"
     },
     {
       "history": [
@@ -178,7 +194,8 @@
         "128000"
       ],
       "file": "verbale_cda_2026_02.pdf",
-      "page": 2
+      "page": 2,
+      "support": "utile di 128.000"
     },
     {
       "history": [
@@ -190,7 +207,8 @@
         "preventiv"
       ],
       "file": "verbale_cda_2026_02.pdf",
-      "page": 2
+      "page": 2,
+      "support": "in attesa dei preventivi"
     },
     {
       "history": [
@@ -202,7 +220,8 @@
         "30 giorni"
       ],
       "file": "procedura_rimborsi.md",
-      "page": 1
+      "page": 1,
+      "support": "entro 30 giorni"
     },
     {
       "history": [
@@ -214,7 +233,8 @@
         "due settimane"
       ],
       "file": "regolamento_ferie.md",
-      "page": 1
+      "page": 1,
+      "support": "due settimane consecutive"
     },
     {
       "history": [
@@ -227,7 +247,8 @@
         "40 %"
       ],
       "file": "preventivo_sito_web.pdf",
-      "page": 2
+      "page": 2,
+      "support": "40% alla firma"
     },
     {
       "history": [
@@ -240,7 +261,8 @@
         "45000"
       ],
       "file": "note_riunione_progetto.md",
-      "page": 1
+      "page": 1,
+      "support": "45.000 euro"
     },
     {
       "history": [
@@ -252,7 +274,8 @@
         "lunedì"
       ],
       "file": "note_riunione_progetto.md",
-      "page": 1
+      "page": 1,
+      "support": "ogni lunedì"
     },
     {
       "history": [
@@ -265,7 +288,8 @@
         "600"
       ],
       "file": "fattura_2026_047.pdf",
-      "page": 2
+      "page": 2,
+      "support": "600,00 euro"
     },
     {
       "history": [
@@ -278,7 +302,8 @@
         "scontrini"
       ],
       "file": "procedura_rimborsi.md",
-      "page": 1
+      "page": 1,
+      "support": "scontrini e ricevute"
     }
   ]
 }
