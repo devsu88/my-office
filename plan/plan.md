@@ -387,6 +387,51 @@ the verifier subagent, a review against `REVIEW.md`, and the user's approval bef
 - **Done when:** the user approves the screenshots, `scripts/verify.sh` passes with no test
   edited, and the verifier's UI walk finds nothing stuck or unreadable.
 
+### C. `feat/cited-sentence`: mark the supporting sentence (FR-22, NFR-6, AC-13)
+
+Chosen with the user (2026-11-21) after a literature check: option 3 (the model picks sentence
+numbers under a JSON-schema grammar) with option 1 (most similar sentence by word overlap) as the
+measurement reference. Rejected: a fine-tuned attributor (VRAM and disk), a verbatim quote from
+the model (a 4B copies badly), and a separate span-NLI model (one more model). Literature says
+finer citations are often *worse* than paragraph level, so the whole passage stays the fallback.
+
+- **Order:** spike, tests first, measurement, implementation, UI, review.
+- **Spike (no commit of code):** with the local models, confirm that llama-server accepts a JSON
+  schema (`response_format` or `json_schema`) together with `enable_thinking=false` for Qwen3.5-4B
+  and returns valid JSON every time on 20 runs. If it does not, report before going on.
+- **Golden set:** `make_samples.py` gains the expected supporting sentence for every answerable
+  and follow-up case (the samples' pages hold one to three sentences, so the test is easy; add two
+  cases on pages with several sentences, e.g. the contract's articles). Say plainly in the commit
+  that real documents have longer chunks than the samples.
+- **Backend** (`app/highlight.py`, new): `split_sentences(text) -> list[(start, end)]`,
+  `build_prompt`, `parse_picks` (drops out-of-range indices, caps at 2 per citation),
+  `overlap_pick` (the reference), and the conversion of offsets to UTF-16. `ChatModel` gains
+  `complete_json(messages, schema) -> str` (`LlamaChat`: non-streaming, `temperature` 0, short
+  timeout; the test fake returns a scripted string). `answer_events` stays as it is; `main.py`
+  runs the highlight step after `save_turn`, emits `highlights`, and updates `citations_json`.
+- **Client:** `streamAnswer` today stops reading at `final` and cancels the stream, which would
+  also stop the server before it sends `highlights`. It must keep reading after `final` until
+  `highlights` or the end of the stream, calling `onFinal` at once and a new `onHighlights` when
+  the event arrives; an interrupted stream after `final` is not an error. `Citation` gains `spans`;
+  `ChatView` merges them into the matching message; the panel wraps spans in `<mark>` and shows a
+  legend (new Italian string, approved by the user before it is added). If the user leaves or
+  closes the page before the event, the spans are lost for that answer: acceptable, the panel
+  shows the whole passage.
+- **Tests first** (fake models, no GPU): splitter on Italian cases (abbreviations, amounts,
+  dates, list markers, no final period); `parse_picks` (out of range, duplicates, empty, bad
+  JSON); an answer with picks emits `final`, then `highlights`, and the stored message has the
+  spans; a model failure and a timeout give a stream that still ends well, no `error` event, no
+  spans; a deleted conversation updates nothing and raises nothing; an old message without
+  `spans` renders the whole passage; `streamAnswer` calls `onFinal` at once and `onHighlights`
+  when `highlights` follows, and a stream cut after `final` is not an error; the panel marks exactly the given offsets.
+- **Measure** with `scripts/measure_highlights.py` (real models, throwaway `DATA_DIR`): per
+  case, 20 runs of the model pick and the deterministic reference, hit rate against the labelled
+  sentence, valid-JSON rate, and extra seconds after `final`. The numbers go in the commit.
+- **Done when:** AC-13 is met (model pick at least 80% and no worse than the reference),
+  `scripts/eval.py` still gives 10/10, 2/2 and 3/3, `scripts/measure_followups.py` is not worse,
+  the first-token time has not changed, and `scripts/verify.sh` passes. If the model pick does not
+  beat the reference, stop and ask before shipping either.
+
 ### At the end: licence and CI
 
 Done last, once A and B are merged, because both need the user's decisions and neither blocks
