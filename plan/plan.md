@@ -577,11 +577,21 @@ useful message (the text is in FR-23), and a CV among the sample documents to re
   about-the-assistant phrasings at least 80% on all samples and with the CV alone, no
   on-topic question (eval, follow-ups, polite, chit-chat cases) sent to the assistant reply,
   time to the final answer not worse by more than 0.3 s in the median.
-- **Known limits:** (0) questions to the assistant, in phrasings the prompt does not name, can
-  still be answered by the model with the CV's content and a citation when the CV is the only
-  document; prompt wording does not fix it on a 4B model. Options not built: a small classification
-  call on the question alone, run in parallel with retrieval; a guard on first-person answers.
-  (1) with one document in the library, off-topic questions such as the club
+- **Outcome of the classification call (2026-11-21):** built as specified (`app/addressee.py`,
+  a thread next to retrieval, `complete_json(..., timeout)`), and the classifier prompt was not
+  tuned on any golden phrase. Measured (37 out-of-scope messages x 5 runs): questions to the
+  assistant 115/120 (96%) on all samples, six new held-out phrasings 30/30; with the CV alone
+  115/120 (96%) and **no free-text answer** (it was 9 before). The six new second-person questions
+  about the documents ("Mi spieghi…", "Dimmi…", "Hai l'importo…") were never sent to the assistant
+  reply: 29/30 answered with a citation, and the single miss was a content miss in the answer,
+  not routing. Follow-ups cited in every case in 10 runs, `eval.py` 10/10. Cost, measured A/B on
+  the same 15 follow-up cases at 5 runs each: mean of the case medians 1.13 s before, 1.47 s with
+  the call (+0.34 s), median 1.20 s to 1.40 s (+0.20 s), worst case 1.4 s to 2.5 s. The median is
+  inside the +0.3 s of the plan; the mean and the worst case are not. "Come usi i miei file?" is
+  still answered "not found" (the classifier says `altro`: it is about how the assistant treats
+  the files), a safe reply.
+- **Known limits:** (0) the classification call runs on every question and adds about 0.2-0.3 s
+  to the time to the final answer. (1) with one document in the library, off-topic questions such as the club
   world cup or a Python function often get "not found" instead of the off-topic reply (20/35 =
   57%); the same on the code before this task, so not caused by it. (2) "Sei in grado di leggere i
   PDF?" gets "not found" 5/5 with the CV alone (held-out phrasing). (3) "E come si paga?" after the
