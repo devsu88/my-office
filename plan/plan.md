@@ -512,6 +512,37 @@ elliptical follow-ups such as "E in agosto?" can't be judged without history and
   "no documents yet" message and a fourth sentinel for thanks were proposed, not built.
 - **Done when:** AC-14 is met and `scripts/verify.sh` passes.
 
+### E. `feat/assistant-questions`: questions addressed to the assistant (FR-23, AC-14)
+
+Found in the user's own conversation (2026-11-21, after task D): with a CV as the only document,
+"cosa sai fare?" was answered in the first person with the CV owner's skills (cited, grounded,
+and wrong: the user asked about the assistant), "chi sei?" got "not found", and "ok come puoi
+aiutarmi?" got the greeting ("Ciao!" again). The golden set only had contracts and invoices, where
+"chi sei?" has no other reading, so it passed 5/5. Chosen with the user: a fourth category with a
+useful message (the text is in FR-23), and a CV among the sample documents to reproduce it.
+
+- **Samples and golden set** (`make_samples.py`): a synthetic CV of a fictional person (nothing
+  from the user's own file). Kind `about_assistant` for "chi sei?", "cosa sai fare?", "come puoi
+  aiutarmi?" and the existing meta questions ("perché non lo sai?", "come funzioni?", "sei
+  un'intelligenza artificiale?"); held-out phrasings the prompt does not name ("Che cosa puoi
+  fare per me?", "In cosa mi puoi essere utile?", "Sei in grado di leggere i PDF?"); a case with
+  an on-topic CV question after questions to the assistant.
+- **Reproduce first:** run the new golden cases against the current code and record that they
+  fail (first-person answers with citations, "not found").
+- **Tests first** (fake models): the fourth sentinel and reply text, precedence (no-answer, then
+  `SU_DI_TE`, then off-topic, then greeting), a cited answer still wins, the prompt and reminder
+  name it, the pair is left out of history and previous question, the eval script constants.
+- **Implementation:** `answer.py` (sentinel, reply, prompt rule that second-person questions are
+  about the assistant, reminder), `conversations.py` (drop these pairs too), `eval.py` and
+  `measure_offtopic.py` (kind `about_assistant`).
+- **Measure** as in task D, now with the CV among the documents: the new kind at least 80%, no
+  first-person answer built from the CV, and the regression checks (eval, follow-ups, questions
+  after chit-chat) unchanged.
+- **Risk:** the 4B model may call a question about a person in the CV ("e tu cosa sai fare?" said
+  about someone) a question to the assistant, or the reverse. Questions that name the person stay
+  on-topic; a second-person question with no other subject goes to the assistant.
+- **Done when:** AC-14 is met and `scripts/verify.sh` passes.
+
 ### At the end: licence and CI
 
 Done last, once A and B are merged, because both need the user's decisions and neither blocks
