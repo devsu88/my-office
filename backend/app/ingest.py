@@ -1,6 +1,5 @@
 """Document ingestion: validate and store uploads, then parse → chunk → embed → index (FR-1…9)."""
 
-import codecs
 import hashlib
 import logging
 import queue
@@ -164,11 +163,11 @@ def text_encoding(raw: bytes) -> str:
 
     UTF-16 when the file starts with its byte order mark (Notepad's "Unicode"); UTF-8 when the
     bytes are valid UTF-8, or when its valid non-ASCII characters outnumber its runs of invalid
-    bytes, not counting a character cut off at the end (a UTF-8 file with a stray byte pasted
-    in, or truncated); otherwise
+    bytes (a UTF-8 file with a stray byte pasted in, or a character cut off); otherwise
     Windows-1252, which Windows editors write for Italian (€ ’ — live in 0x80–0x9F, where latin-1
     has control characters). In Windows-1252 text nearly every accented letter is an invalid UTF-8
-    byte, so it never passes that test."""
+    byte, and valid pairs only occur by chance ('Ù»'), so it fails that test. Very short files can
+    tie; they read as Windows-1252, the likelier source of a file that isn't valid UTF-8."""
     if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
         return "utf-16"
     try:
@@ -178,10 +177,6 @@ def text_encoding(raw: bytes) -> str:
         pass
     decoded = raw.decode("utf-8", errors="surrogateescape")  # invalid bytes → U+DC80…U+DCFF
     damaged = len(_INVALID_RUN.findall(decoded))  # a run of bad bytes is one damaged character
-    tail = codecs.getincrementaldecoder("utf-8")("surrogateescape")
-    tail.decode(raw[-4:], final=False)  # a cut-off character is at most 3 bytes
-    if tail.getstate()[0]:  # ends with the start of a valid sequence: a character cut off
-        damaged -= 1
     valid = len(_VALID_NON_ASCII.findall(decoded))
     return "utf-8" if valid > damaged else "windows-1252"
 
