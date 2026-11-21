@@ -552,7 +552,25 @@ useful message (the text is in FR-23), and a CV among the sample documents to re
   alone (`measure_offtopic.py --only curriculum_elena_marchi.pdf`): about_assistant 54/60 (90%), no
   free-text answer. A first wording left "cosa sai fare?" with a free-text self-description and a
   stray citation 3/5; telling the model not to describe itself and not to use the sources fixed it.
-- **Known limits:** (1) with one document in the library, off-topic questions such as the club
+- **Review findings (2026-11-21):** (a) the review feared that second-person questions about the
+  documents ("Puoi dirmi quanto dura il contratto?") would now be refused; six such questions,
+  including one on the CV, were added to the golden set and are answered with a citation 30/30
+  before the prompt change and 70/70 (with the chit-chat cases) after. (b) it also feared that a
+  question to the assistant could slip through as a first-person answer with a citation. With
+  six new phrasings the prompt does not name, it does, when the CV is the only document: "Di cosa
+  ti occupi?" 5/5, "A cosa servi?" 2/5, "Cosa posso chiederti?" 2/5 (9 answers in all, speaking as
+  the CV owner or as "un assistente" with a citation); about_assistant is 70/90 (78%, under the
+  gate) there and 79/90 (88%) on all samples. On the six new phrasings alone the share is 19/30
+  (63%) on all samples and 15/30 (50%) with the CV alone. A second wording of the prompt, giving the
+  principle and the polite counter-example, was much worse (9/90) and was reverted. The reply
+  text now says "Non uso conoscenze esterne né internet" (user's choice) instead of "Non conosco
+  altro". Measuring only with phrasings that are held out is what exposed (b): the first numbers
+  (90%) were the phrases named in the prompt.
+- **Known limits:** (0) questions to the assistant, in phrasings the prompt does not name, can
+  still be answered by the model with the CV's content and a citation when the CV is the only
+  document; prompt wording does not fix it on a 4B model. Options not built: a small classification
+  call on the question alone, run in parallel with retrieval; a guard on first-person answers.
+  (1) with one document in the library, off-topic questions such as the club
   world cup or a Python function often get "not found" instead of the off-topic reply (20/35 =
   57%); the same on the code before this task, so not caused by it. (2) "Sei in grado di leggere i
   PDF?" gets "not found" 5/5 with the CV alone (held-out phrasing). (3) "E come si paga?" after the

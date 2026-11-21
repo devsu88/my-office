@@ -83,8 +83,8 @@ React + Vite + TypeScript, llama.cpp `llama-server` built with CUDA.
     conoscenze esterne né internet. Prova a chiedermi qualcosa sul loro contenuto.";
   - `SU_DI_TE` (a question addressed to the assistant: who it is, what it can do, how it works, why
     it does not answer): "Sono il tuo assistente per i documenti. Rispondo a domande sul contenuto
-    dei file che hai caricato e indico da quale pagina prendo l'informazione. Non conosco altro e
-    non uso internet." A second-person question ("chi sei?", "cosa sai fare?", "come puoi
+    dei file che hai caricato e indico da quale pagina prendo l'informazione. Non uso conoscenze
+    esterne né internet." A second-person question ("chi sei?", "cosa sai fare?", "come puoi
     aiutarmi?") is always about the assistant, never about a person who appears in a document, even
     when the only document is a CV: the answer must not speak in the first person with that
     person's skills.
