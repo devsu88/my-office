@@ -3,6 +3,7 @@
 import hashlib
 import logging
 import queue
+import re
 import sqlite3
 import threading
 from pathlib import Path
@@ -153,21 +154,31 @@ _CP1252_C1 = {
 }
 
 
+_INVALID_RUN = re.compile("[\udc80-\udcff]+")
+_VALID_NON_ASCII = re.compile("[^\x00-\x7f\udc80-\udcff]")
+
+
 def text_encoding(raw: bytes) -> str:
     """The encoding of a .txt/.md file, as a charset name browsers accept.
 
     UTF-16 when the file starts with its byte order mark (Notepad's "Unicode"); UTF-8 when the
-    bytes are valid UTF-8, or when its valid non-ASCII characters outnumber the invalid bytes (a
-    UTF-8 file with a stray byte pasted in); otherwise Windows-1252, which Windows editors write
-    for Italian (€ ’ — live in 0x80–0x9F, where latin-1 has control characters). In Windows-1252
-    text nearly every accented letter is an invalid UTF-8 byte, so it never passes that test."""
+    bytes are valid UTF-8, or when its valid non-ASCII characters are at least as many as its runs
+    of invalid bytes (a UTF-8 file with a stray byte pasted in, or a character cut off); otherwise
+    Windows-1252, which Windows editors write for Italian (€ ’ — live in 0x80–0x9F, where latin-1
+    has control characters). In Windows-1252 text nearly every accented letter is an invalid UTF-8
+    byte, so it never passes that test."""
     if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
         return "utf-16"
-    decoded = raw.decode("utf-8", errors="surrogateescape")  # invalid bytes → U+DC80…U+DCFF
-    invalid = sum(1 for ch in decoded if "\udc80" <= ch <= "\udcff")
-    if invalid == 0 or sum(1 for ch in decoded if ch > "\x7f") - invalid > invalid:
+    try:
+        raw.decode("utf-8")  # the common case, and the fast one: the file endpoint calls this too
         return "utf-8"
-    return "windows-1252"
+    except UnicodeDecodeError:
+        pass
+    decoded = raw.decode("utf-8", errors="surrogateescape")  # invalid bytes → U+DC80…U+DCFF
+    damaged = len(_INVALID_RUN.findall(decoded))  # a run of bad bytes is one damaged character
+    valid = len(_VALID_NON_ASCII.findall(decoded))
+    # Valid multi-byte sequences almost never occur by chance in Windows-1252 text: a tie is UTF-8.
+    return "utf-8" if valid >= damaged else "windows-1252"
 
 
 def decode_text(raw: bytes) -> str:
