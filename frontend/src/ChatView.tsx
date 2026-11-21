@@ -91,6 +91,9 @@ export default function ChatView() {
     const text = question.trim()
     if (!text || pending) return
     setError(null)
+    // Pending from the start, so the sidebar stays locked while a new conversation is created.
+    setQuestion('')
+    setPending({ question: text, streamed: '' })
     let id = activeId
     if (id === null) {
       try {
@@ -98,11 +101,11 @@ export default function ChatView() {
         setActiveId(id)
       } catch (e) {
         showError(e)
+        setQuestion(text)
+        setPending(null)
         return
       }
     }
-    setQuestion('')
-    setPending({ question: text, streamed: '' })
     const asked = selection.current
     try {
       await streamAnswer(id, text, {
