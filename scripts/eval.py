@@ -58,9 +58,22 @@ def normalize(text: str) -> str:
     return " ".join(text.split())
 
 
-def upload_samples(client: httpx.Client, only: str | None = None) -> None:
-    """Upload samples/ (or just the file called `only`) and wait until they are indexed."""
-    paths = [p for p in sorted(SAMPLES.iterdir()) if only is None or p.name == only]
+# Only for the follow-up measurement (plan, task F): a library with a document about commands
+# makes the model answer "not found" to off-topic questions ("write a Python function"), which
+# AC-14 would count against the replies it is not measuring.
+FOLLOW_UP_ONLY = ("guida_strumenti_cli.pdf",)
+
+
+def upload_samples(
+    client: httpx.Client, only: str | None = None, skip: tuple[str, ...] = ()
+) -> None:
+    """Upload samples/ (or just the file called `only`, never one in `skip`) and wait until they
+    are indexed."""
+    paths = [
+        p
+        for p in sorted(SAMPLES.iterdir())
+        if (only is None or p.name == only) and p.name not in skip
+    ]
     if not paths:
         sys.exit(f"--only: no sample is called {only!r} (see samples/)")
     for path in paths:
@@ -103,7 +116,10 @@ def new_conversation(client: httpx.Client) -> int:
 
 def score_answer(message: dict, case: dict) -> tuple[bool, bool]:
     text = normalize(message["content"])
-    fact_ok = any(normalize(fact) in text for fact in case["facts"])
+    fact_ok = any(normalize(fact) in text for fact in case["facts"]) and not any(
+        normalize(word) in text
+        for word in case.get("absent", [])  # the other subject's words
+    )
     cited_ok = any(
         c["document_name"] == case["file"] and c["page"] == case["page"]
         for c in message["citations"]
@@ -126,7 +142,7 @@ def main() -> int:
         health = client.get("/api/health").json()
         if not (health["chat"] and health["embeddings"]):
             sys.exit(f"Models not reachable: {health} (start scripts/serve-models.sh)")
-        upload_samples(client)
+        upload_samples(client, skip=FOLLOW_UP_ONLY)
 
         answerable_ok = 0
         for i, case in enumerate(golden["answerable"], start=1):

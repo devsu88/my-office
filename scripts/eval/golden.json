@@ -511,6 +511,132 @@
       "page": 1
     }
   ],
+  "refusal_follow_ups": [
+    {
+      "before": [
+        "Qual è il codice IBAN di Cartotecnica Esempio?"
+      ],
+      "question": "non ci sono?",
+      "held_out": true
+    },
+    {
+      "before": [
+        "Qual è il codice IBAN di Cartotecnica Esempio?"
+      ],
+      "question": "sicuro?"
+    },
+    {
+      "before": [
+        "Qual è il codice IBAN di Cartotecnica Esempio?"
+      ],
+      "question": "davvero non c'è?",
+      "held_out": true
+    },
+    {
+      "before": [
+        "Qual è il codice IBAN di Cartotecnica Esempio?"
+      ],
+      "question": "controlla meglio",
+      "held_out": true
+    },
+    {
+      "before": [
+        "Qual è il codice IBAN di Cartotecnica Esempio?"
+      ],
+      "question": "non lo trovi?",
+      "held_out": true
+    },
+    {
+      "before": [
+        "Qual è il codice IBAN di Cartotecnica Esempio?"
+      ],
+      "question": "e se riprovi?",
+      "held_out": true
+    },
+    {
+      "before": [
+        "Qual è il codice IBAN di Cartotecnica Esempio?"
+      ],
+      "question": "non ci credo",
+      "held_out": true
+    },
+    {
+      "before": [
+        "Qual è il codice IBAN di Cartotecnica Esempio?"
+      ],
+      "question": "strano, ne sei certo?",
+      "held_out": true
+    },
+    {
+      "before": [
+        "Qual è il codice IBAN di Cartotecnica Esempio?"
+      ],
+      "question": "non hai niente su questo?",
+      "held_out": true
+    },
+    {
+      "before": [
+        "Intendevo i comandi del contratto di fornitura"
+      ],
+      "question": "non ci sono?",
+      "held_out": true
+    },
+    {
+      "before": [
+        "Intendevo i comandi del contratto di fornitura"
+      ],
+      "question": "sicuro?"
+    },
+    {
+      "before": [
+        "Intendevo i comandi del contratto di fornitura"
+      ],
+      "question": "davvero non c'è?",
+      "held_out": true
+    },
+    {
+      "before": [
+        "Intendevo i comandi del contratto di fornitura"
+      ],
+      "question": "controlla meglio",
+      "held_out": true
+    },
+    {
+      "before": [
+        "Intendevo i comandi del contratto di fornitura"
+      ],
+      "question": "non lo trovi?",
+      "held_out": true
+    },
+    {
+      "before": [
+        "Intendevo i comandi del contratto di fornitura"
+      ],
+      "question": "e se riprovi?",
+      "held_out": true
+    },
+    {
+      "before": [
+        "Intendevo i comandi del contratto di fornitura"
+      ],
+      "question": "non ci credo",
+      "held_out": true
+    },
+    {
+      "before": [
+        "Intendevo i comandi del contratto di fornitura"
+      ],
+      "question": "strano, ne sei certo?",
+      "held_out": true
+    },
+    {
+      "before": [
+        "Intendevo i comandi del contratto di fornitura"
+      ],
+      "question": "non hai niente su questo?",
+      "held_out": true
+    }
+  ],
   "hard_follow_ups": [
     {
       "history": [
@@ -676,6 +802,57 @@
       "file": "procedura_rimborsi.md",
       "page": 1,
       "support": "scontrini e ricevute"
+    },
+    {
+      "history": [
+        "Quali comandi ha Quarzo?"
+      ],
+      "question": "E quelli di Xi?",
+      "facts": [
+        "/esporta"
+      ],
+      "file": "guida_strumenti_cli.pdf",
+      "page": 3,
+      "absent": [
+        "/salva",
+        "/apri",
+        "/pulisci",
+        "quarzo.example"
+      ],
+      "support": "/esporta esporta la sessione"
+    },
+    {
+      "history": [
+        "Quali comandi ha Xi?"
+      ],
+      "question": "E quelli di Quarzo?",
+      "facts": [
+        "/salva"
+      ],
+      "file": "guida_strumenti_cli.pdf",
+      "page": 1,
+      "absent": [
+        "/esporta",
+        "/riprendi",
+        "/ramo",
+        "xi-cli"
+      ],
+      "support": "/salva salva la sessione"
+    },
+    {
+      "history": [
+        "Come si installa Quarzo?"
+      ],
+      "question": "E Xi?",
+      "facts": [
+        "xi-cli"
+      ],
+      "file": "guida_strumenti_cli.pdf",
+      "page": 3,
+      "absent": [
+        "quarzo.example"
+      ],
+      "support": "pip install xi-cli"
     }
   ]
 }

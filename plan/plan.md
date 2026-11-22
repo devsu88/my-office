@@ -624,6 +624,94 @@ useful message (the text is in FR-23), and a CV among the sample documents to re
   later, with the CV among the samples; not diagnosed.
 - **Done when:** AC-14 is met and `scripts/verify.sh` passes.
 
+### F. `fix/follow-ups`: follow-ups that name a new subject, and reactions to a refusal (FR-17, FR-23, AC-14)
+
+Found by reading a real conversation (2026-11-22), with the AI-SDLC handout (coding agents, one
+page each) in the library:
+
+1. "quali comandi ha opencode" then "e quelli di pi": the retrieval query was both questions as one
+   text, five chunks of six were OpenCode's, and the answer listed OpenCode commands as Pi's, with
+   valid citations (and highlighted OpenCode sentences). "opencode" outweighed the two-letter "pi".
+2. "non ci sono?" after a refusal about "i comandi del coding agent pi" got the assistant's
+   self-description: the classifier saw only the old question, and "comandi"/"agent" made the
+   reaction sound like a question about the assistant.
+3. Not in this task, found on the way (see the limits below): an answer without any `[n]` marker
+   becomes "Non ho trovato la risposta nei tuoi documenti." even when its text is right.
+
+- **Tests first** (`681c88d`, `769b952`): `test_follow_up_search.py` (the new subject's chunk comes
+  first; a follow-up without a subject still follows the previous question), `test_addressee.py`
+  (the prompt carries the previous reply, cut to 200 characters; the API passes it).
+- **Search** (`app/search.py`): the vector and keyword search on "previous + question" as before,
+  plus the keyword search on the question alone at weight 0.25 (`reciprocal_rank_fusion(...,
+  weights=)`). Alternatives measured on a copy of the real library (chunks on the right page out of
+  six, for "e quelli di pi" / "intendevo i comandi del coding agent pi" / "e quelli di opencode"
+  after pi): old 1/5/5; keyword and vector on the question alone at full weight 4/2/6; only the
+  vector 3/2/5; only the keyword at weight 1: 5/4/6 but "E come si paga?" lost its page (17/18 of
+  the sample follow-ups); weight 0.25: 4/4/6 and 18/18. A weight of 0 lost the rare word (1/6).
+- **Classifier** (`app/addressee.py`, `conversations.last_reply`): it also sees the reply to the
+  previous question, and the prompt says that a doubt or a request to check again after a reply is
+  about the documents and that "why you do not answer or do not know something" is about the
+  assistant. Measured with the classifier alone (temperature 0, so one run per phrase), whole final
+  golden set, main's prompt without the reply against the final one: questions to the assistant
+  21/24 -> 24/24 (the three "Perché non…" / "Come usi i miei file?" misses), reactions to a refusal
+  17/18 -> 17/18: **no measurable gain on the final reaction set** (the miss moves from "non lo
+  trovi?" to "non hai niente su questo?"). The gain on the real conversation's shape was measured
+  earlier with a hand-made reply: previous question "Intendevo i comandi del coding agent Zeta"
+  and reply "Non ho trovato…", ten reactions: 16/20 sent right with main's prompt, 17/20 with the
+  reply, 18/20 with reply and reaction sentence; but with the real backend and that question the
+  library answered with the off-topic reply, not a refusal, so that set is not a reaction to a
+  refusal and was replaced (commit `d7a9d71`) by "Intendevo i comandi del contratto di fornitura"
+  (no-answer 5/5); the reaction "ma ci sono dei comandi?" was dropped as incoherent after the IBAN
+  question. So: the reply is kept because the failing conversation had that shape and the
+  classifier alone improves on it, not because the final set proves it. Caution: "perché non
+  risponde o non sa qualcosa" is close to two golden phrases ("Perché non lo sai?", "Perché non mi
+  rispondi?"): their 24/24 is optimistic. The reactions are `held_out` in the golden set except
+  "sicuro?", which the prompt names. "sei sicuro?" after "chi sei?" still goes to the assistant
+  reply (checked, before and after); "perché non lo sai?" after a refusal now goes to it too.
+- **Samples** (`make_samples.py`): `guida_strumenti_cli.pdf` (two tools with twin pages, one with a
+  two-letter name), three follow-ups with `absent` words (the other tool's words must not appear in
+  the answer), and `refusal_follow_ups` (two refused questions x nine reactions: ten written, one dropped). The tool document
+  is for the follow-up measurement only: with it in the library, "Scrivi una funzione Python..." and
+  "Chi ha vinto il mondiale per club?" get "not found" instead of the off-topic reply (5/5 on main
+  too, measured), so `measure_offtopic.py` and `eval.py` do not upload it.
+- **Measured on the final code** (real models, scratch backend):
+  - `measure_offtopic.py --runs 5` (all samples but the tool document): AC-14 PASS; greeting 15/15,
+    off-topic 33/35 (94%), assistant 120/120, no-answer 20/20, free text 0, citations on refusals 0;
+    on-topic 99/100 with the fact, 0 sent to a fixed reply; held-out assistant 30/30, held-out
+    second-person document questions sent to a fixed reply 0/30; reactions to a refusal sent to the
+    assistant reply 6/90, all of them "non hai niente su questo?" (6 of its 10 runs: the aggregate
+    gate hides that one phrasing; the script now lists every reaction sent to the assistant in
+    more than half of the runs). The verifier's own run: 5/90, the same phrase, 5 of 10.
+  - `eval.py` (AC-11, without the tool document): answerable 10/10, out of scope 38/38 refused with
+    a fixed reply (37/38 with the expected one), after chit-chat 20/20, follow-ups 3/3: PASS.
+  - Verifier on `f2ab96e` (fresh context, real models): `verify.sh` OK (197 tests), AC-14 PASS
+    (off-topic 33/35, assistant 120/120, reactions 5/90, one phrase), follow-ups cited >= 4/5 in
+    all 18 cases at five runs; its `eval.py` ran with the tool document in the library (35/38
+    expected replies, 38/38 refused), which is why the scripts now skip it.
+  - `measure_followups.py --runs 10`, 18 cases: cited 10/10 and correct 10/10 on the 15 older ones
+    (before the change: all 10/10 but one 9/10 on 'E la fattura 52 invece?'); the new ones, no word
+    of the other tool in any answer: 'E quelli di Xi?' correct 9/10 (before: 7/10 and 6/10 in two
+    runs, the failures being uncited answers), 'E quelli di Quarzo?' 10/10, 'E Xi?' 8/10 (before
+    10/10 and 7/10: the same noise, 1-2 runs of 10 without a marker). On the sample library the
+    wrong-subject answer of the real conversation does not appear, with or without the change
+    (the model resolves the ellipsis from the history); the gain is in the retrieval: on the copy
+    of the real library 'e quelli di pi' goes from 1 to 4 Pi chunks of 6.
+- **Known limits:** (1) "non hai niente su questo?" after a refusal still gets the assistant reply
+  (6 of 10 runs): a second-person reaction; a prompt line about "documents that contain or not
+  something" fixed it and broke "strano, ne sei certo?" instead, so it was not added. (2) An answer
+  with correct text but no `[n]` marker is replaced by the no-answer reply (`finalize`): 3 of 30
+  raw generations on the Xi follow-up, and 4 of 10 through the API ("E quelli di Xi?" correct 7/10
+  and 6/10 before this task, 6/10 with a first version of the search, 9/10 and then 5/5 with the
+  final one: noise-sized, so the follow-up gain is shown by the retrieval counts only): not fixed
+  here; candidates are a second generation asking for the
+  markers, or showing the uncited text with a note. (3) "Quanti documenti ci sono?" and the other
+  questions about the library are answered "not found": the library is in the database but not in
+  the prompt (proposal: a fifth category). (4) Questions about the conversation ("cosa ti ho
+  chiesto?") get the assistant's self-description. (5) "tu hai lavorato mai in bar?" goes to the
+  retrieval and gets "not found": the classifier says `altro`.
+- **Done when:** the tests pass, AC-14 holds, follow-ups keep their citations and `scripts/verify.sh`
+  passes.
+
 ### At the end: licence and CI
 
 Done last, once A and B are merged, because both need the user's decisions and neither blocks

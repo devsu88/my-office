@@ -40,6 +40,30 @@ def test_without_a_previous_question_the_prompt_has_none():
     assert "chi sei?" in user and "precedente" not in user.lower()
 
 
+def test_the_prompt_carries_the_previous_reply_between_the_old_question_and_the_new_one():
+    # "non ci sono?" means nothing for the classifier alone, and after a question about commands it
+    # sounded like a question about the assistant's own: the reply it reacts to says what it is.
+    user = addressee.build_messages(
+        "non ci sono?", "Quali comandi ha Zeta?", "Non ho trovato la risposta nei tuoi documenti."
+    )[1]["content"]
+    assert "Risposta precedente (solo contesto): Non ho trovato la risposta" in user
+    assert (
+        user.index("Quali comandi") < user.index("Risposta precedente") < user.index("non ci sono?")
+    )
+
+
+def test_the_previous_reply_is_cut_to_a_short_text():
+    reply = "".join(str(i % 10) for i in range(400))
+    user = addressee.build_messages("sicuro?", "Domanda?", reply)[1]["content"]
+    assert reply[: addressee.REPLY_MAX] in user
+    assert reply[: addressee.REPLY_MAX + 1] not in user
+
+
+def test_without_a_previous_reply_the_prompt_has_none():
+    user = addressee.build_messages("chi sei?", "Domanda?", None)[1]["content"]
+    assert "Risposta precedente" not in user
+
+
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
@@ -208,3 +232,14 @@ def test_the_classifier_sees_the_last_question_even_when_its_turn_was_dropped(se
         ask(client, conv_id, "E tu?")
         second = chat.addressee_calls[-1][0][1]["content"]
         assert "Domanda precedente (solo contesto): chi sei?" in second
+
+
+def test_the_classifier_sees_the_reply_to_the_last_question(settings, embedder):
+    chat = ScriptedChat("La penale è del 2% [1].", addressee_replies=(OTHER, OTHER))
+    with TestClient(create_app(settings, embedder, chat)) as client:
+        _, conv_id = setup_conversation(client)
+        ask(client, conv_id, "Quanto è la penale?")
+        ask(client, conv_id, "sicuro?")
+        second = chat.addressee_calls[-1][0][1]["content"]
+        # The reply as the model sees it in the history: without its [n] markers.
+        assert "Risposta precedente (solo contesto): La penale è del 2%." in second

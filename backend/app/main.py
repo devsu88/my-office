@@ -156,7 +156,6 @@ def create_app(
 
     def _answer_events(conn: sqlite3.Connection, conv_id: int, question: str) -> Iterator[str]:
         history, previous = conversations.context(conn, conv_id)
-        retrieval_query = f"{previous} {question}" if previous else question
         # FR-23: whether the question is for the assistant is decided while the search runs.
         with ThreadPoolExecutor(max_workers=1) as pool:
             asked = pool.submit(
@@ -164,10 +163,11 @@ def create_app(
                 chat,
                 question,
                 conversations.last_question(conn, conv_id),
+                conversations.last_reply(conn, conv_id),
             )
             hits, search_error = [], None
             try:
-                hits = search.search(conn, embedder, retrieval_query)
+                hits = search.search(conn, embedder, question, previous=previous)
             except httpx.HTTPError as exc:
                 search_error = exc
             for_assistant = asked.result()

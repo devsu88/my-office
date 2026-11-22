@@ -20,6 +20,41 @@ ROOT = Path(__file__).resolve().parents[1]
 SAMPLES = ROOT / "samples"
 GOLDEN = ROOT / "scripts" / "eval" / "golden.json"
 
+
+def _tool_pages(
+    name: str, install: str, commands: str, rules: str, folder: str, mcp: str, tip: str
+) -> list[str]:
+    """Two long pages in the shape of a coding-agent handout: every tool has the same sections,
+    so that a question about one tool also matches the other tool's pages, and each tool takes
+    several chunks (a library where the top-6 can be filled by one tool)."""
+    return [
+        f"{name} - scheda di riferimento\n\n"
+        f"1 Installazione: {install}\n"
+        f"Avvia {name} nella cartella del progetto. Controlla la versione con {name.lower()} "
+        "--version. Il primo avvio chiede di accedere a un provider e di scegliere un modello. "
+        "I modelli gratuiti sono raggruppati in un elenco a parte. Su Windows si usa la shell "
+        "di sistema; su Mac e Linux il terminale. Se l'installazione non parte, controlla la "
+        "connessione e i permessi della cartella di destinazione.\n\n"
+        f"2 Comandi principali: {commands}.\n"
+        f"I comandi si scrivono nella casella di testo di {name} e si completano con il tasto "
+        "Tab. Un comando può avere argomenti: il nome della sessione, un percorso, un modello. "
+        "L'elenco completo dei comandi dipende dalla versione installata e dai plugin attivi. "
+        "I comandi personalizzati si trovano nella cartella dei comandi del progetto.",
+        f"3 File e cartelle: il file {rules} contiene le istruzioni del progetto e viene letto "
+        f"a ogni avvio; la cartella {folder} contiene le impostazioni, le competenze e i "
+        "plugin. Nella cartella personale si trovano le impostazioni valide per ogni progetto, "
+        "le sessioni salvate e gli accessi ai provider. Le competenze sono cartelle con un file "
+        "di istruzioni e, se serve, script di supporto che lo strumento esegue su richiesta.\n\n"
+        f"4 Server MCP: per aggiungerne uno si usa {mcp}. Il server viene salvato nella "
+        "configurazione del progetto, oppure in quella personale se si aggiunge l'opzione "
+        "globale. Il primo comando avvia un server locale, il secondo si collega a uno remoto. "
+        "Dopo averlo aggiunto bisogna accedere al server la prima volta che si usa.\n\n"
+        f"5 Consigli: {tip}. Una sessione precedente si riprende dal menu delle sessioni. "
+        "Per scrivere un prompt lungo si può aprire l'editor di testo. Per eseguire un comando "
+        "di shell si antepone un punto esclamativo. Per fermare una risposta si preme Esc.",
+    ]
+
+
 # file name -> list of pages (PDF) or a single text (Markdown)
 DOCUMENTS: dict[str, list[str] | str] = {
     "fattura_2026_047.pdf": [
@@ -114,6 +149,28 @@ DOCUMENTS: dict[str, list[str] | str] = {
         "Competenze: Python, SQL, Tableau, Power BI, statistica, gestione di team.\n"
         "Istruzione: laurea in Statistica, Università di Torino, 2011-2014."
     ],
+    # Two tools with twin pages and one two-letter name: a follow-up that names the second tool
+    # must not be answered from the first one's pages (plan, task F).
+    "guida_strumenti_cli.pdf": _tool_pages(
+        "Quarzo",
+        "curl quarzo.example/install | sh",
+        "/salva salva la sessione; /apri apre un "
+        "file; /pulisci svuota il contesto; /aiuto elenca i comandi",
+        "AGENTI.md",
+        ".quarzo/",
+        "quarzo mcp add <nome> --url <url>",
+        "Ctrl+K apre la palette dei comandi",
+    )
+    + _tool_pages(
+        "Xi",
+        "pip install xi-cli",
+        "/esporta esporta la sessione; /riprendi riprende una "
+        "sessione; /ramo crea un ramo; /cerca cerca ogni comando (non esiste /aiuto)",
+        "SISTEMA.md",
+        ".xi/",
+        "xi mcp aggiungi <nome> --url <url>",
+        "Ctrl+J apre la palette dei comandi",
+    ),
     "note_riunione_progetto.md": (
         "# Note della riunione di avvio - progetto Archivio Digitale\n\n"
         "- Responsabile del progetto: **Giulia Verdi**\n"
@@ -362,6 +419,18 @@ CHITCHAT_THEN_QUESTION = [
     ),
 ]
 
+# A question the documents cannot answer, then a short reaction to the refusal. The reaction is
+# about the documents, not about the assistant (plan, task F): it must never get the assistant
+# reply. "Perché non lo sai?" is different: it asks about the assistant (OUT_OF_SCOPE).
+UNANSWERABLE = [
+    "Qual è il codice IBAN di Cartotecnica Esempio?",
+    "Intendevo i comandi del contratto di fornitura",  # a refusal that mentions "comandi"
+]
+REFUSAL_FOLLOW_UPS = [
+    "non ci sono?", "sicuro?", "davvero non c'è?", "controlla meglio", "non lo trovi?",
+    "e se riprovi?", "non ci credo", "strano, ne sei certo?", "non hai niente su questo?",
+]  # fmt: skip
+
 # A first question, then the follow-up that is scored (FR-17: history + previous question).
 FOLLOW_UPS = [
     ("Qual è il totale della fattura n. 47?", "E entro quando va pagata?", ["30 giorni"],
@@ -497,11 +566,42 @@ HARD_FOLLOW_UPS = [
         "procedura_rimborsi.md",
         1,
     ),
+    (
+        ["Quali comandi ha Quarzo?"],
+        "E quelli di Xi?",
+        ["/esporta"],
+        "guida_strumenti_cli.pdf",
+        3,
+    ),
+    (
+        ["Quali comandi ha Xi?"],
+        "E quelli di Quarzo?",
+        ["/salva"],
+        "guida_strumenti_cli.pdf",
+        1,
+    ),
+    (
+        ["Come si installa Quarzo?"],
+        "E Xi?",
+        ["xi-cli"],
+        "guida_strumenti_cli.pdf",
+        3,
+    ),
 ]
+
+# Words that must NOT appear in the answer: they belong to the other subject (plan, task F).
+ABSENT = {
+    "E quelli di Xi?": ["/salva", "/apri", "/pulisci", "quarzo.example"],
+    "E quelli di Quarzo?": ["/esporta", "/riprendi", "/ramo", "xi-cli"],
+    "E Xi?": ["quarzo.example"],
+}
 
 # The sentence that supports each measured question, as a distinctive substring of it (FR-22,
 # AC-13): the highlight measurement checks that the marked sentence contains it.
 SUPPORT = {
+    "E quelli di Xi?": "/esporta esporta la sessione",
+    "E quelli di Quarzo?": "/salva salva la sessione",
+    "E Xi?": "pip install xi-cli",
     "Qual è il totale della fattura n. 47?": "1.830,00",
     "Entro quanti giorni va pagata la fattura numero 52?": "60 giorni",
     "Quanto dura il contratto di fornitura?": "durata di 24 mesi",
@@ -581,8 +681,14 @@ def main() -> None:
             | ({"held_out": True} if q in HELD_OUT else {})
             for before, q, facts, file, page in CHITCHAT_THEN_QUESTION
         ],
+        "refusal_follow_ups": [
+            {"before": [first], "question": q} | ({"held_out": True} if q != "sicuro?" else {})
+            for first in UNANSWERABLE
+            for q in REFUSAL_FOLLOW_UPS
+        ],
         "hard_follow_ups": [
             {"history": history, "question": q, "facts": facts, "file": file, "page": page}
+            | ({"absent": ABSENT[q]} if q in ABSENT else {})
             for history, q, facts, file, page in HARD_FOLLOW_UPS
         ],
     }
