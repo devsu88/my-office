@@ -38,6 +38,10 @@ Claims about model behavior (code comments, spec rationale, commit bodies, plan)
 measurement shows, with its numbers; when the measurement shows a trade-off, the same text states
 it. This was overclaimed twice (tasks F and G).
 
+When a hand-written rule (a word list, a regex) decides measured cases, say how many it decides
+by construction, and also measure cases on its other side, ones it could wrongly block. Missed
+in task I.
+
 `AGENTS.md` mirrors this file for other coding agents: apply every change to both files in the same
 commit. Only the first three lines differ (the verification command checks this).
 
