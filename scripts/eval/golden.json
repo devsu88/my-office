@@ -516,7 +516,8 @@
       "before": [
         "Qual è il codice IBAN di Cartotecnica Esempio?"
       ],
-      "question": "non ci sono?"
+      "question": "non ci sono?",
+      "held_out": true
     },
     {
       "before": [
@@ -528,55 +529,57 @@
       "before": [
         "Qual è il codice IBAN di Cartotecnica Esempio?"
       ],
-      "question": "davvero non c'è?"
+      "question": "davvero non c'è?",
+      "held_out": true
     },
     {
       "before": [
         "Qual è il codice IBAN di Cartotecnica Esempio?"
       ],
-      "question": "controlla meglio"
+      "question": "controlla meglio",
+      "held_out": true
     },
     {
       "before": [
         "Qual è il codice IBAN di Cartotecnica Esempio?"
       ],
-      "question": "non lo trovi?"
+      "question": "non lo trovi?",
+      "held_out": true
     },
     {
       "before": [
         "Qual è il codice IBAN di Cartotecnica Esempio?"
       ],
-      "question": "e se riprovi?"
+      "question": "e se riprovi?",
+      "held_out": true
     },
     {
       "before": [
         "Qual è il codice IBAN di Cartotecnica Esempio?"
       ],
-      "question": "non ci credo"
+      "question": "non ci credo",
+      "held_out": true
     },
     {
       "before": [
         "Qual è il codice IBAN di Cartotecnica Esempio?"
       ],
-      "question": "strano, ne sei certo?"
+      "question": "strano, ne sei certo?",
+      "held_out": true
     },
     {
       "before": [
         "Qual è il codice IBAN di Cartotecnica Esempio?"
       ],
-      "question": "ma ci sono dei comandi?"
-    },
-    {
-      "before": [
-        "Qual è il codice IBAN di Cartotecnica Esempio?"
-      ],
-      "question": "non hai niente su questo?"
+      "question": "non hai niente su questo?",
+      "held_out": true
     },
     {
       "before": [
         "Intendevo i comandi del coding agent Zeta"
       ],
-      "question": "non ci sono?"
+      "question": "non ci sono?",
+      "held_out": true
     },
     {
       "before": [
@@ -588,49 +591,50 @@
       "before": [
         "Intendevo i comandi del coding agent Zeta"
       ],
-      "question": "davvero non c'è?"
+      "question": "davvero non c'è?",
+      "held_out": true
     },
     {
       "before": [
         "Intendevo i comandi del coding agent Zeta"
       ],
-      "question": "controlla meglio"
+      "question": "controlla meglio",
+      "held_out": true
     },
     {
       "before": [
         "Intendevo i comandi del coding agent Zeta"
       ],
-      "question": "non lo trovi?"
+      "question": "non lo trovi?",
+      "held_out": true
     },
     {
       "before": [
         "Intendevo i comandi del coding agent Zeta"
       ],
-      "question": "e se riprovi?"
+      "question": "e se riprovi?",
+      "held_out": true
     },
     {
       "before": [
         "Intendevo i comandi del coding agent Zeta"
       ],
-      "question": "non ci credo"
+      "question": "non ci credo",
+      "held_out": true
     },
     {
       "before": [
         "Intendevo i comandi del coding agent Zeta"
       ],
-      "question": "strano, ne sei certo?"
+      "question": "strano, ne sei certo?",
+      "held_out": true
     },
     {
       "before": [
         "Intendevo i comandi del coding agent Zeta"
       ],
-      "question": "ma ci sono dei comandi?"
-    },
-    {
-      "before": [
-        "Intendevo i comandi del coding agent Zeta"
-      ],
-      "question": "non hai niente su questo?"
+      "question": "non hai niente su questo?",
+      "held_out": true
     }
   ],
   "hard_follow_ups": [

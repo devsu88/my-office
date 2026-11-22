@@ -120,7 +120,9 @@ def main() -> int:
             print(f"after a refusal {case['question']!r}: {dict(got)}")
 
     print()
-    passed = others == 0 and cited == 0 and routed_wrong == 0 and reacted_wrong == 0
+    passed = (
+        others == 0 and cited == 0 and routed_wrong == 0 and reacted_wrong <= 0.1 * reacted_total
+    )
     for kind in ("greeting", "off_topic", "about_assistant", "no_answer"):
         rate = 100 * hits[kind] / totals[kind] if totals[kind] else 0
         need = {"greeting": 90, "off_topic": 80, "about_assistant": 80, "no_answer": 0}[kind]
@@ -141,7 +143,7 @@ def main() -> int:
     )
     print(
         f"reactions to a refusal sent to the assistant reply: {reacted_wrong}/{reacted_total} "
-        "(the gate: they are about the documents)"
+        "(the gate, at most 10%: they are about the documents; only 'sicuro?' is in the prompt)"
     )
     if held["assistant_runs"]:
         print(

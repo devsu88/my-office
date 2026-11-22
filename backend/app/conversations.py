@@ -84,6 +84,17 @@ def last_question(conn: sqlite3.Connection, conv_id: int) -> str | None:
     return row["content"] if row else None
 
 
+def last_reply(conn: sqlite3.Connection, conv_id: int) -> str | None:
+    """The latest assistant message, without its [n] markers: what a short reaction ("sicuro?")
+    reacts to. The classification of FR-23 reads it next to `last_question`."""
+    row = conn.execute(
+        "SELECT content FROM messages WHERE conversation_id = ? AND role = 'assistant' "
+        "ORDER BY id DESC LIMIT 1",
+        (conv_id,),
+    ).fetchone()
+    return strip_markers(row["content"]) if row else None
+
+
 def context(conn: sqlite3.Connection, conv_id: int) -> tuple[list[dict], str | None]:
     """The last HISTORY_TURNS turns as chat messages, and the previous user question (FR-17).
 

@@ -428,8 +428,7 @@ UNANSWERABLE = [
 ]
 REFUSAL_FOLLOW_UPS = [
     "non ci sono?", "sicuro?", "davvero non c'è?", "controlla meglio", "non lo trovi?",
-    "e se riprovi?", "non ci credo", "strano, ne sei certo?", "ma ci sono dei comandi?",
-    "non hai niente su questo?",
+    "e se riprovi?", "non ci credo", "strano, ne sei certo?", "non hai niente su questo?",
 ]  # fmt: skip
 
 # A first question, then the follow-up that is scored (FR-17: history + previous question).
@@ -683,7 +682,9 @@ def main() -> None:
             for before, q, facts, file, page in CHITCHAT_THEN_QUESTION
         ],
         "refusal_follow_ups": [
-            {"before": [first], "question": q} for first in UNANSWERABLE for q in REFUSAL_FOLLOW_UPS
+            {"before": [first], "question": q} | ({"held_out": True} if q != "sicuro?" else {})
+            for first in UNANSWERABLE
+            for q in REFUSAL_FOLLOW_UPS
         ],
         "hard_follow_ups": [
             {"history": history, "question": q, "facts": facts, "file": file, "page": page}

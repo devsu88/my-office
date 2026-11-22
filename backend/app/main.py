@@ -163,6 +163,7 @@ def create_app(
                 chat,
                 question,
                 conversations.last_question(conn, conv_id),
+                conversations.last_reply(conn, conv_id),
             )
             hits, search_error = [], None
             try:
