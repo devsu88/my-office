@@ -781,9 +781,19 @@ retrieval happened to bring the cover pages.
   hide it; the turn leaves the history and the previous question; the next question is answered
   normally.
 - **Code:** `addressee.py` (enum `assistente` / `archivio` / `altro`, one prompt line with one
-  example; `about_assistant` becomes a function returning the category); a small `library.py`
-  (`reply(conn) -> Answer`); `main.py` routing next to the assistant reply; `conversations.py`
-  recognises the library reply by its opening. No new model call and no new dependency.
+  example; `about_assistant` becomes `classify`, returning the category); a small `library.py`
+  (`reply(conn) -> Answer`, names sorted without case and accents); `main.py` routing next to the
+  assistant reply; `conversations.py` recognises the library reply by its opening. No new model
+  call and no new dependency.
+  - **Diverged from the plan** (measurements below): two hand-written checks on `archivio`. It
+    counts only when the question names the library (whole words: documento, file, pdf,
+    libreria, archivio, pagine, caricati…), and it is overruled when the question asks which
+    document holds something ("quale/quali/che/c'è un documento|file|pdf" with a content verb:
+    parla, tratta, contiene, menziona, scritto, spiega, riguarda, descrive, trovo). The first
+    version overruled any question with a content stem; the review of the branch showed it also
+    blocked library questions ("quante pagine contiene il contratto?", "sono contento: quanti
+    file…"), so it was narrowed. "trovo" was added after seeing "in quale file trovo il budget
+    del progetto?" fail: the check is fitted to the failures seen.
 - **Measurement scripts:** `measure_offtopic.py` scores the library cases (the expected reply is
   built from the uploaded samples) and gates AC-15; `eval.py` accepts the library reply as a fixed
   reply. Both with `--only curriculum_elena_marchi.pdf` too (a CV alone).

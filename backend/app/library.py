@@ -5,6 +5,7 @@ Retrieval hands the model six chunks and no list of files, so "quanti documenti 
 
 import re
 import sqlite3
+import unicodedata
 
 from app.answer import Answer
 
@@ -14,9 +15,10 @@ _OPENING = re.compile(r"Hai caricato \d+ document[oi]:\n")
 
 def reply(conn: sqlite3.Connection) -> Answer:
     """The `ready` documents (the only ones that can be searched), by name, with their pages."""
-    rows = conn.execute(
-        "SELECT name, pages FROM documents WHERE status = 'ready' ORDER BY lower(name), id"
-    ).fetchall()
+    rows = sorted(
+        conn.execute("SELECT name, pages FROM documents WHERE status = 'ready' ORDER BY id"),
+        key=lambda row: _sort_key(row[0]),  # SQLite's lower() folds ASCII only
+    )
     if not rows:
         return Answer(NO_DOCUMENTS, [])
     count = f"{len(rows)} documento" if len(rows) == 1 else f"{len(rows)} documenti"
@@ -25,6 +27,11 @@ def reply(conn: sqlite3.Connection) -> Answer:
         for name, pages in rows
     ]
     return Answer(f"Hai caricato {count}:\n" + "\n".join(lines), [])
+
+
+def _sort_key(name: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", name.casefold())
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
 
 
 def is_library_reply(text: str) -> bool:

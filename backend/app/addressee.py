@@ -17,14 +17,22 @@ REPLY_MAX = 200  # characters of the previous reply shown to the classifier
 TIMEOUT = 5  # seconds: this call runs in front of every answer, a slow one must not hold it back
 
 TARGETS = ("assistente", "archivio", "altro")
-# "archivio" counts only for a question that names the library: with the classifier alone, 12 of
-# 18 reactions to a refusal ("sicuro?", "non ci sono?") came back "archivio" without this check,
-# none with it. And not for one that asks what the documents say: "in quale file trovo il budget
-# del progetto?" got the list in 5 of 5 runs, and naming that case in the prompt made it worse
-# (plan task I). Both are hand-written word lists.
-LIBRARY_WORDS = re.compile(r"\b(document[oi]|file|pdf|librer|archivi|caricat|pagin)", re.IGNORECASE)
-CONTENT_WORDS = re.compile(
-    r"\b(parl|tratt|contien|conten|menzion|scritt|spieg|riassum|descriv|riguard|trovo|si trova)",
+# Two hand-written checks on "archivio" (plan task I):
+# - it counts only for a question that names the library: with the classifier alone, 12 of 18
+#   reactions to a refusal ("sicuro?", "non ci sono?") came back "archivio" without this check;
+# - it is overruled for a question asking which document holds something: "in quale file trovo il
+#   budget del progetto?" got the list in 5 of 5 runs, and naming that case in the prompt made it
+#   worse. A broader content-verb check also blocked library questions ("quante pagine contiene
+#   il contratto?"), so only "quale/che documento + verb" is overruled.
+LIBRARY_WORDS = re.compile(
+    r"\b(documento|documenti|file|pdf|libreria|archivio|caricat\w*|pagin[ae])\b", re.IGNORECASE
+)
+WHICH_DOCUMENT = re.compile(
+    r"\b(quale|quali|che|c'è un|ci sono)\s+(documento|documenti|file|pdf)\b", re.IGNORECASE
+)
+CONTENT_VERBS = re.compile(
+    r"\b(parla|parlano|tratta|trattano|contiene|contengono|menziona|menzionano|scritto|scritta|"
+    r"spiega|spiegano|riguarda|riguardano|descrive|descrivono|trovo)\b",
     re.IGNORECASE,
 )
 
@@ -85,7 +93,8 @@ def classify(chat: ChatModel, question: str, previous: str | None, reply: str | 
         return "altro"
     found = target(raw)
     if found == "archivio" and (
-        not LIBRARY_WORDS.search(question) or CONTENT_WORDS.search(question)
+        not LIBRARY_WORDS.search(question)
+        or (WHICH_DOCUMENT.search(question) and CONTENT_VERBS.search(question))
     ):
         return "altro"
     return found

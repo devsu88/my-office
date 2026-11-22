@@ -138,7 +138,11 @@ React + Vite + TypeScript, llama.cpp `llama-server` built with CUDA.
   six chunks and no list of files, so the answer was "not found" or a guess from cover pages.
   - The classification call of FR-23 answers `archivio` for a question about which or how many
     documents are loaded, their names or their pages. A question about their content ("di cosa
-    parla il contratto?", "cosa trattano i documenti?") stays `altro`.
+    parla il contratto?", "cosa trattano i documenti?") stays `altro`. Two hand-written checks
+    bound the call: `archivio` counts only when the question names the library (documento, file,
+    pdf, libreria, archivio, pagine, caricati), and not when it asks which document holds
+    something ("quale/che documento" with a content verb such as parla, contiene, menziona); in
+    both cases the normal flow answers.
   - On `archivio` the reply is built from the documents table, with no model call and no
     citations: the `ready` documents, by name (case-insensitive order), each with its page count
     (`.txt` and `.md` count as one page, FR-3):
@@ -211,7 +215,7 @@ Each item is checked by an automated test (T) using fakes, or manually with real
 | AC-8 | Conversations persist across an app restart (new DB connection) and can be continued | T |
 | AC-9 | Startup is refused when a llama-server URL is not loopback. The file endpoint rejects unknown ids | T |
 | AC-10 | `uv run pytest`, `ruff check`, and `npm run lint && npm run build` all pass with no models present | T |
-| AC-11 | On 5–10 sample Italian documents, at least 8 of 10 golden questions are answered correctly with the right page, and every out-of-scope question gets one of the fixed replies (no-answer, off-topic, assistant, greeting) with no citations | M (eval script) |
+| AC-11 | On 5–10 sample Italian documents, at least 8 of 10 golden questions are answered correctly with the right page, and every out-of-scope question gets one of the fixed replies (no-answer, off-topic, assistant, greeting) with no citations (questions about the library are measured by AC-15) | M (eval script) |
 | AC-12 | A plain click on a citation shows the cited passage in the side panel without opening a tab; the panel link opens the original PDF at the cited page | T (Playwright: click shows the panel and opens no tab, link to `#page=N`, PDF served inline) + M (the viewer opens at that page) |
 | AC-13 | On the golden set, with the expected supporting sentence labelled for each case, the model pick (FR-22) marks the expected sentence in at least 80% of cases and no less often than the lexical reference | M (measurement script, real models; the result goes in the commit) + T (splitter, parsing, event order and persistence with fake models) |
 | AC-14 | On the golden set's out-of-scope messages, the model picks the expected category in at least 80% of the runs, greetings in at least 90%, and questions to the assistant in at least 80% also with a CV among the documents, counting only phrasings that no prompt names, with no on-topic question (including second-person ones such as "Puoi dirmi…") sent to the assistant reply and at most 10% of the short reactions to a refusal ("non ci sono?", "sicuro?") sent to it (the measurement also lists any single reaction sent there in more than half of its runs), and no run gives a free-text answer or a citation; on-topic questions do not get worse than before the change: `scripts/eval.py` still 10/10 answered and every out-of-scope message refused with a fixed reply, follow-ups cited at least 19 of 20, and an on-topic question asked after a greeting, after an off-topic question, or with a greeting in front is answered with a citation | M (eval and measurement scripts, real models; the numbers go in the commit) + T (routing of each sentinel with fake models) |
