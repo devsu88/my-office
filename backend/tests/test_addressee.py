@@ -268,3 +268,28 @@ def test_archivio_on_a_question_with_no_such_word_is_altro(question):
 
 def test_the_prompt_names_the_library_category():
     assert '"archivio"' in addressee.SYSTEM_PROMPT and "Quanti documenti" in addressee.SYSTEM_PROMPT
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "in quale documento si parla della penale?",
+        "quale documento parla delle ferie?",
+        "in quale file trovo il budget del progetto?",
+        "cosa trattano i documenti?",
+        "c'è un file che menziona Elena Marchi?",
+    ],
+)
+def test_archivio_on_a_question_about_what_documents_say_is_altro(question):
+    # measured: "in quale file trovo il budget del progetto?" got the list in 5 of 5 runs
+    chat = ScriptedChat(addressee_replies=(LIBRARY,))
+    assert addressee.classify(chat, question, None) == "altro"
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["mi dici quanti documenti ci sono?", "quante pagine ha il contratto?", "che file hai?"],
+)
+def test_a_library_question_with_no_content_verb_stays_archivio(question):
+    chat = ScriptedChat(addressee_replies=(LIBRARY,))
+    assert addressee.classify(chat, question, None) == "archivio"
