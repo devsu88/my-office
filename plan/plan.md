@@ -605,9 +605,13 @@ useful message (the text is in FR-23), and a CV among the sample documents to re
   the five runs of a phrasing are one sample (six phrasings), and only four of the six are
   unrelated to the prompt's categories. The verifier measured the call at +0.43 s on one follow-up
   (1.40 s against 0.97 s, ten runs each, call stubbed out), more than the +0.20 s median of the
-  15-case A/B above: the cost is 0.2-0.4 s and the plan's +0.3 s is not reliably met.
-- **Known limits:** (0) the classification call runs on every question and adds 0.2-0.4 s to the
-  time to the final answer (mean +0.34 s, worst case +1.1 s in the A/B). A cause is guessed, not
+  15-case A/B above. A second verifier run on the final commit (15 follow-ups, five runs per case,
+  call stubbed out against real, arms alternated) measured +0.42 to +0.47 s on the mean and +0.40 s
+  on the median (1.20 s to 1.60 s), worst case 1.6-1.9 s to 2.6-2.8 s: the cost is 0.2-0.5 s and the
+  plan's +0.3 s is not met. The same run measured assistant 113/120 (94%), held-out 30/30, 0/30
+  misrouted, free-text 0, eval 10/10: AC-14 PASS.
+- **Known limits:** (0) the classification call runs on every question and adds 0.2-0.5 s to the
+  time to the final answer (mean +0.34 to +0.47 s, worst case about +1 s in the A/B). A cause is guessed, not
   tested: the call replaces the cached prefix of the single slot of the chat server; two slots
   would need a smaller context per slot, a change to `serve-models.sh` not made. (1) A call that
   waits behind another one on the single chat server, for instance the highlight picks of the
