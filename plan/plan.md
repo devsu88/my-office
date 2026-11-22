@@ -712,6 +712,53 @@ page each) in the library:
 - **Done when:** the tests pass, AC-14 holds, follow-ups keep their citations and `scripts/verify.sh`
   passes.
 
+### G–H. Findings of 2026-11-22: measured, not merged
+
+Measured with real models through the app's own code (scratch harnesses, not in the repo). Samples
+are small: read the numbers as orders of magnitude.
+
+- **G. `fix/uncited-answers` (citation repair, FR-13): not merged, branch kept.** An answer with
+  text but no valid `[n]` got one more call asking for the markers. Uncited first answers: 0 of 100
+  on the benchmarks below, 1 of 240 on the golden set, 2 of 25 on the user's library (both long
+  lists of Pi commands, in follow-ups). Where it fires on that library it mostly turns "not found"
+  into a wrong answer with citations: of 29 repairs on "e quelli di pi", 25 were cited with
+  OpenCode commands mixed in. For a rare case, the no-answer reply was judged more honest. The
+  branch's plan section and review notes stay on the branch.
+- **Benchmarks** (the app's ingestion, hybrid search and answer, no classifier):
+  - SQuAD-it (Italian), 150 paragraphs, 242 chunks: right paragraph in the top 6 for 292/300
+    questions (keyword alone 286, vector alone 273); 60 generated answers: 51 right, 3 refused with
+    the answer in the context, 52 of 57 citations on the chunk that holds the answer, 48 of 50
+    checked claims supported by the cited chunk. SQuAD questions share words with their paragraph,
+    which flatters keyword search.
+  - HotpotQA distractor (English, two-hop, 8 similar distractors per question), 400 paragraphs:
+    both gold paragraphs in the top 6 for 29/40 (vector 26, keyword 22), at least one for 40/40;
+    19/40 right by string match, about 26-28 by hand (Italian answers to English gold); 8 refused
+    with the answer in the context; 43 of 47 citations on a gold paragraph.
+  - So on clean prose the retrieval and the citations hold; the hybrid fusion beats either search.
+- **The Pi case, one factor at a time** (copy of the user's library, 20 generations each, a cited
+  line "supported" when its commands appear in the chunk it cites):
+  - as the app runs it (history, and 2 OpenCode chunks of 6 from the FR-17 join): 16/20 answers
+    mix OpenCode commands in; 64% of checked lines supported;
+  - history kept, OpenCode chunks removed: 8/20 mixed (the model copies the previous answer);
+  - previous questions only, no answers: 19/20 mixed;
+  - "quali comandi ha pi?", no history, the same 6 chunks: 10/20; only Pi's page: 0/20, 94%
+    supported (the real search for that question returns six Pi chunks).
+  - Cause: the follow-up handling (the join and the history), not the document; part of the
+    wrong numbers comes from a page's command table split across 800-character chunks. Left as is
+    by the user's choice: a particular case, with good results elsewhere.
+- **H. Follow-ups rewritten as standalone questions: tried and abandoned.** One JSON call
+  rewrote the follow-up before the search. The 4B rewriter was unreliable: on cached real
+  histories it got 15 of 20 golden follow-ups and 12 of 16 library ones, with wrong rewrites
+  ("e quelli di pi" -> "Quali comandi ha plugin?", "E la fattura 52 invece?" -> its total instead
+  of its due date, "E in agosto?" -> text copied from the previous answer); answering the rewritten
+  question dropped those two golden follow-ups from 8-10 of 10 to 0/5. Prompt examples were being fitted
+  to the failures just seen, so the work stopped there. The hybrid search with RRF (FR-10, FR-17)
+  stays as it is.
+- **Seen on the way, for the next tasks:** the classifier sends "e copilot?" (after a question on
+  Pi's price) and "spiegami meglio il secondo" to the assistant reply in most runs; the
+  questions about the library ("quanti documenti ci sono?") are next, answered with each document's
+  name and page count (the user's choice).
+
 ### At the end: licence and CI
 
 Done last, once A and B are merged, because both need the user's decisions and neither blocks
