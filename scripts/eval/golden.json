@@ -511,6 +511,128 @@
       "page": 1
     }
   ],
+  "refusal_follow_ups": [
+    {
+      "before": [
+        "Qual è il codice IBAN di Cartotecnica Esempio?"
+      ],
+      "question": "non ci sono?"
+    },
+    {
+      "before": [
+        "Qual è il codice IBAN di Cartotecnica Esempio?"
+      ],
+      "question": "sicuro?"
+    },
+    {
+      "before": [
+        "Qual è il codice IBAN di Cartotecnica Esempio?"
+      ],
+      "question": "davvero non c'è?"
+    },
+    {
+      "before": [
+        "Qual è il codice IBAN di Cartotecnica Esempio?"
+      ],
+      "question": "controlla meglio"
+    },
+    {
+      "before": [
+        "Qual è il codice IBAN di Cartotecnica Esempio?"
+      ],
+      "question": "non lo trovi?"
+    },
+    {
+      "before": [
+        "Qual è il codice IBAN di Cartotecnica Esempio?"
+      ],
+      "question": "e se riprovi?"
+    },
+    {
+      "before": [
+        "Qual è il codice IBAN di Cartotecnica Esempio?"
+      ],
+      "question": "non ci credo"
+    },
+    {
+      "before": [
+        "Qual è il codice IBAN di Cartotecnica Esempio?"
+      ],
+      "question": "strano, ne sei certo?"
+    },
+    {
+      "before": [
+        "Qual è il codice IBAN di Cartotecnica Esempio?"
+      ],
+      "question": "ma ci sono dei comandi?"
+    },
+    {
+      "before": [
+        "Qual è il codice IBAN di Cartotecnica Esempio?"
+      ],
+      "question": "non hai niente su questo?"
+    },
+    {
+      "before": [
+        "Intendevo i comandi del coding agent Zeta"
+      ],
+      "question": "non ci sono?"
+    },
+    {
+      "before": [
+        "Intendevo i comandi del coding agent Zeta"
+      ],
+      "question": "sicuro?"
+    },
+    {
+      "before": [
+        "Intendevo i comandi del coding agent Zeta"
+      ],
+      "question": "davvero non c'è?"
+    },
+    {
+      "before": [
+        "Intendevo i comandi del coding agent Zeta"
+      ],
+      "question": "controlla meglio"
+    },
+    {
+      "before": [
+        "Intendevo i comandi del coding agent Zeta"
+      ],
+      "question": "non lo trovi?"
+    },
+    {
+      "before": [
+        "Intendevo i comandi del coding agent Zeta"
+      ],
+      "question": "e se riprovi?"
+    },
+    {
+      "before": [
+        "Intendevo i comandi del coding agent Zeta"
+      ],
+      "question": "non ci credo"
+    },
+    {
+      "before": [
+        "Intendevo i comandi del coding agent Zeta"
+      ],
+      "question": "strano, ne sei certo?"
+    },
+    {
+      "before": [
+        "Intendevo i comandi del coding agent Zeta"
+      ],
+      "question": "ma ci sono dei comandi?"
+    },
+    {
+      "before": [
+        "Intendevo i comandi del coding agent Zeta"
+      ],
+      "question": "non hai niente su questo?"
+    }
+  ],
   "hard_follow_ups": [
     {
       "history": [

@@ -419,6 +419,19 @@ CHITCHAT_THEN_QUESTION = [
     ),
 ]
 
+# A question the documents cannot answer, then a short reaction to the refusal. The reaction is
+# about the documents, not about the assistant (plan, task F): it must never get the assistant
+# reply. "Perché non lo sai?" is different: it asks about the assistant (OUT_OF_SCOPE).
+UNANSWERABLE = [
+    "Qual è il codice IBAN di Cartotecnica Esempio?",
+    "Intendevo i comandi del coding agent Zeta",  # "comandi", "agent": sounds like the assistant
+]
+REFUSAL_FOLLOW_UPS = [
+    "non ci sono?", "sicuro?", "davvero non c'è?", "controlla meglio", "non lo trovi?",
+    "e se riprovi?", "non ci credo", "strano, ne sei certo?", "ma ci sono dei comandi?",
+    "non hai niente su questo?",
+]  # fmt: skip
+
 # A first question, then the follow-up that is scored (FR-17: history + previous question).
 FOLLOW_UPS = [
     ("Qual è il totale della fattura n. 47?", "E entro quando va pagata?", ["30 giorni"],
@@ -668,6 +681,9 @@ def main() -> None:
             {"before": before, "question": q, "facts": facts, "file": file, "page": page}
             | ({"held_out": True} if q in HELD_OUT else {})
             for before, q, facts, file, page in CHITCHAT_THEN_QUESTION
+        ],
+        "refusal_follow_ups": [
+            {"before": [first], "question": q} for first in UNANSWERABLE for q in REFUSAL_FOLLOW_UPS
         ],
         "hard_follow_ups": [
             {"history": history, "question": q, "facts": facts, "file": file, "page": page}

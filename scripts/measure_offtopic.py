@@ -105,8 +105,22 @@ def main() -> int:
                 + (f" ({wrong} sent to a fixed reply)" if wrong else "")
             )
 
+        print()
+        reacted_wrong = reacted_total = 0
+        for case in golden["refusal_follow_ups"]:
+            got = collections.Counter()
+            for _ in range(args.runs):
+                conv_id = new_conversation(client)
+                for before in case["before"]:
+                    ask(client, conv_id, before)
+                message = ask(client, conv_id, case["question"])
+                got[KIND_OF_REPLY.get(message["content"], "answer")] += 1
+            reacted_total += args.runs
+            reacted_wrong += got["about_assistant"]
+            print(f"after a refusal {case['question']!r}: {dict(got)}")
+
     print()
-    passed = others == 0 and cited == 0 and routed_wrong == 0
+    passed = others == 0 and cited == 0 and routed_wrong == 0 and reacted_wrong == 0
     for kind in ("greeting", "off_topic", "about_assistant", "no_answer"):
         rate = 100 * hits[kind] / totals[kind] if totals[kind] else 0
         need = {"greeting": 90, "off_topic": 80, "about_assistant": 80, "no_answer": 0}[kind]
@@ -124,6 +138,10 @@ def main() -> int:
         f"on-topic questions: {after_ok}/{after_total} answered with the fact and a citation; "
         f"{routed_wrong} sent to a fixed reply (the gate), {content_missed} answered without the "
         "fact (content variance, not routing)"
+    )
+    print(
+        f"reactions to a refusal sent to the assistant reply: {reacted_wrong}/{reacted_total} "
+        "(the gate: they are about the documents)"
     )
     if held["assistant_runs"]:
         print(
