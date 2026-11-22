@@ -813,20 +813,33 @@ retrieval happened to bring the cover pages.
     hand-written list of content verbs (parla, tratta, contiene, menziona, scritto, spiega, …)
     now keeps such questions out of `archivio`. Four content questions were added with it, so not
     independent of it; "quale file cita Officine Fittizie?" uses a verb that is not in the list.
-  - Final code, `measure_offtopic.py --runs 5`: AC-15 PASS: library reply 55/60 (92%), unseen
-    phrasings 50/55 (91%), every list names every uploaded document, no other message given the
-    list (13 content questions × 5, reactions, on-topic and out-of-scope cases); AC-14 PASS:
-    greeting 15/15, off-topic 34/35, assistant 115/120, no-answer 20/20, no free text and no
-    citation on refusals, on-topic 100/100, reactions to the assistant reply 6/90 (all "non hai
-    niente su questo?", as before). With the CV alone (`--only`): AC-15 PASS, the same numbers;
-    AC-14 fails on off-topic (20/35) as it did before this task with one document.
-  - `eval.py`: 10/10 answered, out of scope 38/38 refused (37/38 expected reply), after chit-chat
-    20/20: PASS; library 11/12 (tracked there, gated by AC-15). `measure_followups.py --runs 5`:
-    87 of 90 cited, the misses on the Xi/Quarzo cases that already varied.
-  - Misses, all five runs: "quante pagine ha il contratto di fornitura?" is answered from the
-    chunks ("il documento non indica il numero di pagine"), not with the list; "Come usi i miei
-    file?" now gets "not found" instead of the assistant reply (it got the assistant reply before
-    this task); the cause was not investigated.
+  - First complete code (`ab26245`; numbers kept because the verifier checked them):
+    `measure_offtopic.py --runs 5` AC-15 PASS (library 55/60, unseen 50/55, no other message given
+    the list: 11 content questions × 5) and AC-14 PASS (assistant 115/120, reactions to the
+    assistant reply 6/90); `eval.py` PASS; follow-ups 87/90 cited. The verifier's own run: the
+    same gates, off-topic 35/35, reactions 5/90, eval 36/38 expected replies, follow-ups 90/90.
+    Wrongly claimed in the feature commit `aba6f74`: "13 x 5" content questions (there were 11),
+    and nothing said that the check decided 10 of those 11 by construction.
+  - Review fixes (`d32480f`, the narrower check above), `measure_offtopic.py --runs 5`:
+    AC-15 PASS: library reply 85/90 (94%), unseen phrasings 80/85 (94%; the six review questions
+    with a content verb 30/30), every list names every uploaded document, no other message given
+    the list (11 content questions × 5, reactions, on-topic and out-of-scope cases). Of the 11
+    content questions, 8 are decided by the checks whatever the classifier says (2 name no library
+    word, 6 ask which document holds something); "cosa trattano i documenti?", "Riassumi i
+    documenti." and "quale file cita Officine Fittizie?" test the classifier (0/15 given the
+    list). AC-14 PASS: greeting 15/15, off-topic 34/35, assistant 115/120, no-answer 20/20, no free
+    text and no citation on refusals, on-topic 99/100 with the fact (0 sent to a fixed reply),
+    reactions to the assistant reply 5/90 (all "non hai niente su questo?", as before). With the
+    CV alone (`--only`): AC-15 PASS, the same library numbers; AC-14 fails on off-topic (20/35) as
+    it did before this task with one document. `eval.py`: 10/10, out of scope 38/38 (37/38
+    expected reply), after chit-chat 20/20: PASS; library 17/18. Follow-ups not re-run: no golden
+    follow-up contains a library word, so the narrower check cannot change them.
+  - Misses, all five runs: "quante pagine ha il contratto di fornitura?" is not taken for a
+    library question and is answered from the chunks, often with a wrong count and citations ("Il
+    contratto di fornitura ha 2 pagine [1][2]"; it has 3): a wrong answer, not a refusal. "Come usi
+    i miei file?" now gets "not found" instead of the assistant reply (it got the assistant reply
+    before this task); the cause was not investigated. A follow-up on the list ("e di cosa parla il
+    secondo?") cannot refer to it: the library turn leaves the history, as specified.
 - **Done when:** the tests pass, AC-15 and AC-14 hold on the measurement, `eval.py` passes and
   `scripts/verify.sh` passes; then verifier and review.
 
