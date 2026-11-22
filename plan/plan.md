@@ -759,6 +759,40 @@ are small: read the numbers as orders of magnitude.
   questions about the library ("quanti documenti ci sono?") are next, answered with each document's
   name and page count (the user's choice).
 
+### I. `feat/library-questions`: questions about the library (FR-24, FR-23, AC-15)
+
+From the user's conversation: "quanti documenti ci sono?" got "not found" (the files are in the
+`documents` table, the model only sees six chunks); "elencami i documenti caricati" worked because
+retrieval happened to bring the cover pages.
+
+- **Measure first** (before any code, real models): the classifier alone (temperature 0, one run
+  per phrase) with a third value `archivio`, on the whole golden set plus the new library questions
+  and content questions; main's prompt as the baseline for the existing categories. The prompt
+  change must not cost the existing gates: questions to the assistant, reactions to a refusal,
+  second-person questions about the documents.
+- **Samples** (`make_samples.py`; never edit `golden.json`): `out_of_scope` cases of kind `library`,
+  some named in the classifier prompt and the others `held_out` ("elencami i documenti caricati",
+  "che file hai?", "quanti pdf ti ho dato?", "mi fai la lista dei documenti?", …); `library_not`
+  cases, questions about the content that must not get the library reply ("cosa trattano i
+  documenti?", "di cosa parla il contratto di fornitura?", "mi dici per ciascuno cosa trattano?").
+- **Tests first** (fakes): the reply text from the documents table (plural and singular, pages,
+  order, only `ready`, empty library); `archivio` routes to it with no generation call and no
+  citations; an invalid or failed classification keeps the normal flow; a retrieval error does not
+  hide it; the turn leaves the history and the previous question; the next question is answered
+  normally.
+- **Code:** `addressee.py` (enum `assistente` / `archivio` / `altro`, one prompt line with one
+  example; `about_assistant` becomes a function returning the category); a small `library.py`
+  (`reply(conn) -> Answer`); `main.py` routing next to the assistant reply; `conversations.py`
+  recognises the library reply by its opening. No new model call and no new dependency.
+- **Measurement scripts:** `measure_offtopic.py` scores the library cases (the expected reply is
+  built from the uploaded samples) and gates AC-15; `eval.py` accepts the library reply as a fixed
+  reply. Both with `--only curriculum_elena_marchi.pdf` too (a CV alone).
+- **Risks:** the third value may pull second-person content questions or reactions ("non ci
+  sono?" after a refusal: is it about the library?) into `archivio`; the gates above catch it.
+  A question that names a file ("c'è il contratto tra i documenti?") gets the list: acceptable.
+- **Done when:** the tests pass, AC-15 and AC-14 hold on the measurement, `eval.py` passes and
+  `scripts/verify.sh` passes; then verifier and review.
+
 ### At the end: licence and CI
 
 Done last, once A and B are merged, because both need the user's decisions and neither blocks
