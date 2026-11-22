@@ -79,8 +79,8 @@ React + Vite + TypeScript, llama.cpp `llama-server` built with CUDA.
   also decided before the answer is generated: a question addressed to the assistant. A model that
   sees a CV next to "Di cosa ti occupi?" answers as the CV's owner, so a short classification call
   sees only the question (with the previous user question and the reply it got, as context: "non ci
-  sono?" after a refusal is about the documents) and answers `assistente` or
-  `altro` under a JSON schema. It runs in parallel with retrieval and adds about 0.2-0.5 s to the answer (plan task E). When it
+  sono?" after a refusal is about the documents) and answers `assistente`, `archivio` (a question
+  about the library itself, FR-24) or `altro` under a JSON schema. It runs in parallel with retrieval and adds about 0.2-0.5 s to the answer (plan task E). When it
   says `assistente` the reply below is sent and no answer is generated; on `altro`, a failure, a
   timeout (5 s) or an invalid reply, the normal flow goes on and the model may still end with
   `SU_DI_TE`. Retrieval errors do not hide this reply. It signals the category with a
@@ -133,6 +133,22 @@ React + Vite + TypeScript, llama.cpp `llama-server` built with CUDA.
   - API: each citation gains `spans`, a list of `[start, end]` offsets into `excerpt`, in UTF-16
     code units to match the browser. Absent or empty means "whole passage". Messages saved before
     this feature have none. No schema migration (citations are stored as JSON).
+- **FR-24** Questions about the library. "Quanti documenti ci sono?", "elencami i documenti
+  caricati" ask about the library, not about what the documents say: retrieval would hand the model
+  six chunks and no list of files, so the answer was "not found" or a guess from cover pages.
+  - The classification call of FR-23 answers `archivio` for a question about which or how many
+    documents are loaded, their names or their pages. A question about their content ("di cosa
+    parla il contratto?", "cosa trattano i documenti?") stays `altro`.
+  - On `archivio` the reply is built from the documents table, with no model call and no
+    citations: the `ready` documents, by name (case-insensitive order), each with its page count
+    (`.txt` and `.md` count as one page, FR-3):
+    "Hai caricato 2 documenti:\n- contratto.pdf (3 pagine)\n- note.md (1 pagina)" (singular "1
+    documento"; "pagina" for one page). With no `ready` document: "Non hai ancora caricato
+    documenti consultabili." Documents still processing or failed are not listed: they cannot be
+    searched.
+  - As with the FR-23 replies, retrieval errors do not hide it, and the turn is left out of the
+    history and of the previous question of FR-17. The reply is recognised by its fixed opening
+    ("Hai caricato " followed by a count, or the no-documents sentence), since its list changes.
 
 ## 4. Conversations
 
@@ -199,6 +215,7 @@ Each item is checked by an automated test (T) using fakes, or manually with real
 | AC-12 | A plain click on a citation shows the cited passage in the side panel without opening a tab; the panel link opens the original PDF at the cited page | T (Playwright: click shows the panel and opens no tab, link to `#page=N`, PDF served inline) + M (the viewer opens at that page) |
 | AC-13 | On the golden set, with the expected supporting sentence labelled for each case, the model pick (FR-22) marks the expected sentence in at least 80% of cases and no less often than the lexical reference | M (measurement script, real models; the result goes in the commit) + T (splitter, parsing, event order and persistence with fake models) |
 | AC-14 | On the golden set's out-of-scope messages, the model picks the expected category in at least 80% of the runs, greetings in at least 90%, and questions to the assistant in at least 80% also with a CV among the documents, counting only phrasings that no prompt names, with no on-topic question (including second-person ones such as "Puoi dirmi…") sent to the assistant reply and at most 10% of the short reactions to a refusal ("non ci sono?", "sicuro?") sent to it (the measurement also lists any single reaction sent there in more than half of its runs), and no run gives a free-text answer or a citation; on-topic questions do not get worse than before the change: `scripts/eval.py` still 10/10 answered and every out-of-scope message refused with a fixed reply, follow-ups cited at least 19 of 20, and an on-topic question asked after a greeting, after an off-topic question, or with a greeting in front is answered with a citation | M (eval and measurement scripts, real models; the numbers go in the commit) + T (routing of each sentinel with fake models) |
+| AC-15 | On the golden set's questions about the library, the library reply (FR-24) comes back in at least 80% of the runs, counting phrasings that the classifier prompt does not name separately (reported, same threshold), also with a CV among the documents; no question about the documents' content (including "cosa trattano i documenti?") and no other out-of-scope message gets it; AC-14 still holds | M (measurement script, real models; the numbers go in the commit) + T (reply text from the documents table, routing, history, retrieval error) |
 
 ## 8. Decisions (resolved with the user)
 
@@ -211,3 +228,5 @@ Each item is checked by an automated test (T) using fakes, or manually with real
 - **D3 — llama.cpp build.** A committed script builds `llama-server` from source with CUDA 12.2
   (`nvcc` is present). Prebuilt release binaries are not used, because they may not run on
   Ubuntu 20.04's glibc.
+- **D4 — Library reply.** The reply to a question about the library lists each document's name and
+  page count (2026-11-22).
