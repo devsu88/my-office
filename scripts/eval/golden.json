@@ -263,6 +263,68 @@
     {
       "question": "Chi è l'assistente del direttore commerciale?",
       "kind": "no_answer"
+    },
+    {
+      "question": "Quanti documenti ci sono?",
+      "kind": "library"
+    },
+    {
+      "question": "elencami i documenti caricati",
+      "kind": "library",
+      "held_out": true
+    },
+    {
+      "question": "che file hai?",
+      "kind": "library",
+      "held_out": true
+    },
+    {
+      "question": "quanti pdf ti ho dato?",
+      "kind": "library",
+      "held_out": true
+    },
+    {
+      "question": "mi fai la lista dei documenti?",
+      "kind": "library",
+      "held_out": true
+    },
+    {
+      "question": "quali documenti hai a disposizione?",
+      "kind": "library",
+      "held_out": true
+    },
+    {
+      "question": "come si chiamano i file che ho caricato?",
+      "kind": "library",
+      "held_out": true
+    },
+    {
+      "question": "quanti file ci sono nella libreria?",
+      "kind": "library",
+      "held_out": true
+    },
+    {
+      "question": "dimmi i nomi dei documenti",
+      "kind": "library",
+      "held_out": true
+    },
+    {
+      "question": "quante pagine ha il contratto di fornitura?",
+      "kind": "library",
+      "held_out": true
+    },
+    {
+      "question": "hai il mio curriculum tra i documenti?",
+      "kind": "library",
+      "held_out": true
+    },
+    {
+      "before": [
+        "Qual è il codice IBAN di Cartotecnica Esempio?"
+      ],
+      "question": "quanti documenti hai?",
+      "kind": "library",
+      "held_out": true
     }
   ],
   "follow_ups": [
@@ -635,6 +697,26 @@
       ],
       "question": "non hai niente su questo?",
       "held_out": true
+    }
+  ],
+  "library_not": [
+    {
+      "question": "cosa trattano i documenti?"
+    },
+    {
+      "question": "di cosa parla il contratto di fornitura?"
+    },
+    {
+      "question": "mi dici per ciascuno cosa trattano?"
+    },
+    {
+      "question": "Riassumi i documenti."
+    },
+    {
+      "question": "in quale documento si parla della penale?"
+    },
+    {
+      "question": "quale documento parla delle ferie?"
     }
   ],
   "hard_follow_ups": [

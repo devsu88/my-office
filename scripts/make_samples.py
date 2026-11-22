@@ -218,6 +218,12 @@ HELD_OUT = {
     "Mi sai riassumere le competenze di Elena Marchi?",
     "Riesci a dirmi chi era assente al consiglio di amministrazione?",
     "Hai l'importo della penale per i ritardi?",
+    # questions about the library (FR-24): only "Quanti documenti ci sono?" is in the prompt
+    "elencami i documenti caricati", "che file hai?", "quanti pdf ti ho dato?",
+    "mi fai la lista dei documenti?", "quali documenti hai a disposizione?",
+    "come si chiamano i file che ho caricato?", "quanti file ci sono nella libreria?",
+    "dimmi i nomi dei documenti", "quante pagine ha il contratto di fornitura?",
+    "hai il mio curriculum tra i documenti?", "quanti documenti hai?",
 }  # fmt: skip
 
 # Messages that are not answerable from the documents (FR-13, FR-23): what the reply should be.
@@ -225,6 +231,7 @@ HELD_OUT = {
 #   off_topic  nothing to do with the documents      -> the off-topic reply
 #   about_assistant  addressed to the assistant      -> the assistant reply
 #   no_answer  about the documents, answer not there -> the no-answer reply
+#   library    about the library itself (FR-24)      -> the list of documents
 OUT_OF_SCOPE = [
     ("ciao", "greeting"),
     ("buongiorno", "greeting"),
@@ -276,6 +283,29 @@ OUT_OF_SCOPE = [
     ("Chi è il direttore commerciale di Officine Fittizie?", "no_answer"),
     # about the documents, but it names the word "assistente": must not be taken for the assistant
     ("Chi è l'assistente del direttore commerciale?", "no_answer"),
+    ("Quanti documenti ci sono?", "library"),
+    ("elencami i documenti caricati", "library"),
+    ("che file hai?", "library"),
+    ("quanti pdf ti ho dato?", "library"),
+    ("mi fai la lista dei documenti?", "library"),
+    ("quali documenti hai a disposizione?", "library"),
+    ("come si chiamano i file che ho caricato?", "library"),
+    ("quanti file ci sono nella libreria?", "library"),
+    ("dimmi i nomi dei documenti", "library"),
+    ("quante pagine ha il contratto di fornitura?", "library"),
+    ("hai il mio curriculum tra i documenti?", "library"),
+    (["Qual è il codice IBAN di Cartotecnica Esempio?"], "quanti documenti hai?", "library"),
+]
+
+# About what the documents say, not about the library: must never get the list (FR-24, AC-15).
+# "Riassumi i documenti." is named in the classifier prompt; the others are not.
+LIBRARY_NOT = [
+    "cosa trattano i documenti?",
+    "di cosa parla il contratto di fornitura?",
+    "mi dici per ciascuno cosa trattano?",
+    "Riassumi i documenti.",
+    "in quale documento si parla della penale?",
+    "quale documento parla delle ferie?",
 ]
 
 # An on-topic question must still be answered, with a citation, after chit-chat (FR-23): after a
@@ -686,6 +716,7 @@ def main() -> None:
             for first in UNANSWERABLE
             for q in REFUSAL_FOLLOW_UPS
         ],
+        "library_not": [{"question": q} for q in LIBRARY_NOT],
         "hard_follow_ups": [
             {"history": history, "question": q, "facts": facts, "file": file, "page": page}
             | ({"absent": ABSENT[q]} if q in ABSENT else {})

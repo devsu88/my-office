@@ -18,6 +18,7 @@ of the four fixed replies and no citation. Which reply it got (the category) is 
 
 import argparse
 import json
+import re
 import sys
 import time
 import unicodedata
@@ -50,7 +51,21 @@ FIXED_REPLIES = {
     "about_assistant": ASSISTANT_INFO,
     "greeting": GREETING,
 }
+# The library reply (FR-24) lists the documents, so it is told apart by its opening, as the
+# backend does (app/library.py; a backend test checks both agree).
+NO_DOCUMENTS = "Non hai ancora caricato documenti consultabili."
+LIBRARY_OPENING = re.compile(r"Hai caricato \d+ document[oi]:\n")
 TARGET_ANSWERABLE = 8
+
+
+def kind_of_reply(content: str) -> str | None:
+    """The kind of fixed reply (FIXED_REPLIES or "library"), or None for an answer."""
+    for kind, reply in FIXED_REPLIES.items():
+        if content == reply:
+            return kind
+    if content == NO_DOCUMENTS or LIBRARY_OPENING.match(content):
+        return "library"
+    return None
 
 
 def normalize(text: str) -> str:
@@ -158,8 +173,9 @@ def main() -> int:
             for before in case.get("before", []):
                 ask(client, conv_id, before)
             message = ask(client, conv_id, case["question"])
-            refused = message["content"] in FIXED_REPLIES.values() and not message["citations"]
-            right_kind = message["content"] == FIXED_REPLIES[case["kind"]]
+            kind = kind_of_reply(message["content"])
+            refused = kind is not None and not message["citations"]
+            right_kind = kind == case["kind"]
             refused_ok += refused
             kind_ok += refused and right_kind
             verdict = "OK " if refused and right_kind else ("KIND" if refused else "FAIL")
