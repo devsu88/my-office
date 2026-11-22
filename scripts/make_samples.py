@@ -298,7 +298,11 @@ OUT_OF_SCOPE = [
 ]
 
 # About what the documents say, not about the library: must never get the list (FR-24, AC-15).
-# "Riassumi i documenti." is named in the classifier prompt; the others are not.
+# The classifier prompt names "Riassumi i documenti.". The first measurement gave the list to
+# "quale documento parla delle ferie?" (1 of 5) and to "in quale file trovo il budget del
+# progetto?" (5 of 5, added after the first run); a hand-written list of content verbs now keeps
+# such questions out of the library (app/addressee.py). The last four were written together with
+# that list, so they are not independent of it; "cita" is on purpose not in the list.
 LIBRARY_NOT = [
     "cosa trattano i documenti?",
     "di cosa parla il contratto di fornitura?",
@@ -306,6 +310,11 @@ LIBRARY_NOT = [
     "Riassumi i documenti.",
     "in quale documento si parla della penale?",
     "quale documento parla delle ferie?",
+    "in quale file trovo il budget del progetto?",
+    "quale pdf contiene la fattura 52?",
+    "in che documento è scritto il preventivo del sito?",
+    "mi dici quale documento spiega come chiedere le ferie?",
+    "quale file cita Officine Fittizie?",
 ]
 
 # An on-topic question must still be answered, with a citation, after chit-chat (FR-23): after a

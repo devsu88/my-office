@@ -79,8 +79,9 @@ def main() -> int:
                     if case["kind"] != "library":
                         library_wrong.append(case["question"])
                     list_wrong += not all(f"- {name} (" in message["content"] for name in names)
-                others += kind == "other"
-                cited += bool(message["citations"])
+                if case["kind"] != "library":  # a library question answered normally is AC-15's
+                    others += kind == "other"
+                    cited += bool(message["citations"])
             hits[case["kind"]] += got[case["kind"]]
             totals[case["kind"]] += args.runs
             if case.get("held_out"):

@@ -717,6 +717,21 @@
     },
     {
       "question": "quale documento parla delle ferie?"
+    },
+    {
+      "question": "in quale file trovo il budget del progetto?"
+    },
+    {
+      "question": "quale pdf contiene la fattura 52?"
+    },
+    {
+      "question": "in che documento è scritto il preventivo del sito?"
+    },
+    {
+      "question": "mi dici quale documento spiega come chiedere le ferie?"
+    },
+    {
+      "question": "quale file cita Officine Fittizie?"
     }
   ],
   "hard_follow_ups": [
