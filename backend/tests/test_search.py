@@ -88,6 +88,15 @@ def test_reciprocal_rank_fusion_rewards_agreement():
     assert fused[0][1] == 1 / (60 + 3) + 1 / (60 + 1)
 
 
+def test_reciprocal_rank_fusion_weights_a_ranking():
+    # Equal weights: 1 and 2 tie on score, the lower id first. A ranking at a quarter of the
+    # weight can no longer lift its first chunk above the other's.
+    assert [c for c, _ in search.reciprocal_rank_fusion([[1], [2]])] == [1, 2]
+    fused = search.reciprocal_rank_fusion([[1], [2]], weights=[0.25, 1.0])
+    assert [chunk_id for chunk_id, _ in fused] == [2, 1]
+    assert fused[1][1] == 0.25 / (60 + 1)
+
+
 def test_fts_query_quotes_terms_so_user_input_is_not_fts_syntax():
     assert search.fts_query('perché "NEAR(a b)" OR x* -y') == (
         '"perché" OR "NEAR" OR "a" OR "b" OR "OR" OR "x" OR "y"'
