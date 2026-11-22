@@ -56,7 +56,8 @@ React + Vite + TypeScript, llama.cpp `llama-server` built with CUDA.
   - cite them inline as `[n]`;
   - output a fixed sentinel instead of an answer when it cannot or should not answer: one for
     "the question is about the documents but the sources don't contain the answer", one for
-    "the question has nothing to do with the documents", one for a plain greeting (FR-13, FR-23).
+    "the question has nothing to do with the documents", one for "the question is addressed to the
+    assistant itself", one for a plain greeting (FR-13, FR-23).
 - **FR-12** The answer streams token by token to the UI (SSE). At the end, the server sends the
   citation list. Each `[n]` the model actually used is resolved to (document id, file name, page,
   excerpt). Out-of-range `[n]` markers are removed.
@@ -72,26 +73,39 @@ React + Vite + TypeScript, llama.cpp `llama-server` built with CUDA.
   panel shows the first source of the latest answer; a new answer or another conversation drops
   the pick.
 
-- **FR-23** Off-topic messages and greetings. The model decides in the same single generation that
-  answers questions (there is no separate step before retrieval, because a follow-up such as "E in
-  agosto?" cannot be judged without the history and the sources). It signals the category with a
+- **FR-23** Off-topic messages, questions about the assistant, and greetings. Retrieval always runs
+  and the model decides the category in the same generation that answers questions (a follow-up
+  such as "E in agosto?" cannot be judged without the history and the sources). One category is
+  also decided before the answer is generated: a question addressed to the assistant. A model that
+  sees a CV next to "Di cosa ti occupi?" answers as the CV's owner, so a short classification call
+  sees only the question (and the previous user question, as context) and answers `assistente` or
+  `altro` under a JSON schema. It runs in parallel with retrieval and adds about 0.2-0.5 s to the answer (plan task E). When it
+  says `assistente` the reply below is sent and no answer is generated; on `altro`, a failure, a
+  timeout (5 s) or an invalid reply, the normal flow goes on and the model may still end with
+  `SU_DI_TE`. Retrieval errors do not hide this reply. It signals the category with a
   sentinel and never writes the reply itself; the server replaces the whole answer with a fixed
   Italian message and no citations:
-  - `FUORI_CONTESTO` (general knowledge, news, requests for something else, questions about the
-    assistant): "Questa domanda non riguarda i tuoi documenti. Rispondo solo in base ai file che
-    hai caricato, senza usare conoscenze esterne né internet. Prova a chiedermi qualcosa sul loro
-    contenuto.";
+  - `FUORI_CONTESTO` (general knowledge, news, requests for something else): "Questa domanda non
+    riguarda i tuoi documenti. Rispondo solo in base ai file che hai caricato, senza usare
+    conoscenze esterne né internet. Prova a chiedermi qualcosa sul loro contenuto.";
+  - `SU_DI_TE` (a question addressed to the assistant: who it is, what it can do, how it works, why
+    it does not answer): "Sono il tuo assistente per i documenti. Rispondo a domande sul contenuto
+    dei file che hai caricato e indico da quale pagina prendo l'informazione. Non uso conoscenze
+    esterne né internet." A second-person question ("chi sei?", "cosa sai fare?", "come puoi
+    aiutarmi?") is always about the assistant, never about a person who appears in a document, even
+    when the only document is a CV: the answer must not speak in the first person with that
+    person's skills.
   - `SALUTO` (only a greeting or thanks): "Ciao! Sono il tuo assistente per i documenti: chiedimi
     qualcosa sul contenuto dei file che hai caricato.".
-  - If a reply holds more than one sentinel, the order of FR-13 first, then `FUORI_CONTESTO`, then
-    `SALUTO` decides. A message that greets and also asks about the documents ("Ciao! Quanto dura
+  - If a reply holds more than one sentinel, the order of FR-13 first, then `SU_DI_TE`, then
+    `FUORI_CONTESTO`, then `SALUTO` decides. A message that greets and also asks about the documents ("Ciao! Quanto dura
     il contratto?") is answered normally.
   - A reply with a valid `[n]` citation is an answer, whatever other words it holds: a source
     heading in capitals ("SALUTO FINALE") quoted in a cited answer, or a stray sentinel after a real
-    answer, does not turn it into the greeting or off-topic reply. `NESSUNA_RISPOSTA` keeps its
+    answer, does not turn it into the greeting, off-topic or assistant reply. `NESSUNA_RISPOSTA` keeps its
     precedence (FR-13).
   - These replies are saved in the conversation like any other, but a turn answered with the
-    greeting or the off-topic reply is left out of the history and of the previous question
+    greeting, off-topic or assistant reply is left out of the history and of the previous question
     that FR-17 uses (shown back as plain prose it would teach the model to copy it, and its
     question would pollute the next retrieval). Turns answered with the no-answer reply stay.
     An on-topic question after chit-chat is answered normally (AC-14).
@@ -173,15 +187,15 @@ Each item is checked by an automated test (T) using fakes, or manually with real
 | AC-3 | A duplicate upload is rejected | T |
 | AC-4 | Hybrid search returns a chunk that only FTS finds and a chunk that only vector search finds | T |
 | AC-5 | The fake LLM's `[1]`, `[3]` and `[9]` (with 6 sources) yield exactly two citations, with the correct doc and page | T |
-| AC-6 | No retrieved chunks, the no-answer sentinel, or no valid citation each produce the exact no-answer reply; `FUORI_CONTESTO` and `SALUTO` each produce their exact fixed reply, with no citations (FR-23) | T |
+| AC-6 | No retrieved chunks, the no-answer sentinel, or no valid citation each produce the exact no-answer reply; `FUORI_CONTESTO`, `SU_DI_TE` and `SALUTO` each produce their exact fixed reply, with no citations (FR-23) | T |
 | AC-7 | Deleting a document removes its file, chunks, FTS rows and vector rows | T |
 | AC-8 | Conversations persist across an app restart (new DB connection) and can be continued | T |
 | AC-9 | Startup is refused when a llama-server URL is not loopback. The file endpoint rejects unknown ids | T |
 | AC-10 | `uv run pytest`, `ruff check`, and `npm run lint && npm run build` all pass with no models present | T |
-| AC-11 | On 5–10 sample Italian documents, at least 8 of 10 golden questions are answered correctly with the right page, and every out-of-scope question gets one of the three fixed replies (no-answer, off-topic, greeting) with no citations | M (eval script) |
+| AC-11 | On 5–10 sample Italian documents, at least 8 of 10 golden questions are answered correctly with the right page, and every out-of-scope question gets one of the fixed replies (no-answer, off-topic, assistant, greeting) with no citations | M (eval script) |
 | AC-12 | A plain click on a citation shows the cited passage in the side panel without opening a tab; the panel link opens the original PDF at the cited page | T (Playwright: click shows the panel and opens no tab, link to `#page=N`, PDF served inline) + M (the viewer opens at that page) |
 | AC-13 | On the golden set, with the expected supporting sentence labelled for each case, the model pick (FR-22) marks the expected sentence in at least 80% of cases and no less often than the lexical reference | M (measurement script, real models; the result goes in the commit) + T (splitter, parsing, event order and persistence with fake models) |
-| AC-14 | On the golden set's out-of-scope messages, the model picks the expected category in at least 80% of the runs, greetings in at least 90%, and no run gives a free-text answer or a citation; on-topic questions do not get worse than before the change: `scripts/eval.py` still 10/10 answered and every out-of-scope message refused with a fixed reply, follow-ups cited at least 19 of 20, and an on-topic question asked after a greeting, after an off-topic question, or with a greeting in front is answered with a citation | M (eval and measurement scripts, real models; the numbers go in the commit) + T (routing of each sentinel with fake models) |
+| AC-14 | On the golden set's out-of-scope messages, the model picks the expected category in at least 80% of the runs, greetings in at least 90%, and questions to the assistant in at least 80% also with a CV among the documents, counting only phrasings that no prompt names, with no on-topic question (including second-person ones such as "Puoi dirmi…") sent to the assistant reply, and no run gives a free-text answer or a citation; on-topic questions do not get worse than before the change: `scripts/eval.py` still 10/10 answered and every out-of-scope message refused with a fixed reply, follow-ups cited at least 19 of 20, and an on-topic question asked after a greeting, after an off-topic question, or with a greeting in front is answered with a citation | M (eval and measurement scripts, real models; the numbers go in the commit) + T (routing of each sentinel with fake models) |
 
 ## 8. Decisions (resolved with the user)
 

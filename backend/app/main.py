@@ -2,6 +2,7 @@ import json
 import logging
 import sqlite3
 from collections.abc import AsyncIterator, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from typing import Annotated
 
@@ -11,7 +12,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StringConstraints
 
-from app import answer, conversations, db, highlight, ingest, search
+from app import addressee, answer, conversations, db, highlight, ingest, search
 from app.config import Settings
 from app.llm import ChatModel, Embedder, LlamaChat, LlamaEmbedder, model_error_message
 
@@ -156,14 +157,30 @@ def create_app(
     def _answer_events(conn: sqlite3.Connection, conv_id: int, question: str) -> Iterator[str]:
         history, previous = conversations.context(conn, conv_id)
         retrieval_query = f"{previous} {question}" if previous else question
-        try:
-            hits = search.search(conn, embedder, retrieval_query)
-        except httpx.HTTPError as exc:
-            log.warning("Embedding request failed while searching: %r", exc)
-            yield sse("error", model_error_message(exc, "embedding"))
+        # FR-23: whether the question is for the assistant is decided while the search runs.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            asked = pool.submit(
+                addressee.about_assistant,
+                chat,
+                question,
+                conversations.last_question(conn, conv_id),
+            )
+            hits, search_error = [], None
+            try:
+                hits = search.search(conn, embedder, retrieval_query)
+            except httpx.HTTPError as exc:
+                search_error = exc
+            for_assistant = asked.result()
+        if for_assistant:
+            events = iter([("final", answer.ASSISTANT_INFO_REPLY)])
+        elif search_error is not None:
+            log.warning("Embedding request failed while searching: %r", search_error)
+            yield sse("error", model_error_message(search_error, "embedding"))
             return
+        else:
+            events = answer.answer_events(question, hits, chat, history)
         result = saved = None
-        for kind, payload in answer.answer_events(question, hits, chat, history):
+        for kind, payload in events:
             if kind == "final":
                 result = payload
                 try:

@@ -26,7 +26,9 @@ class Embedder(Protocol):
 class ChatModel(Protocol):
     def stream(self, messages: list[dict]) -> Iterator[str]: ...
 
-    def complete_json(self, messages: list[dict], schema: dict) -> str: ...
+    def complete_json(
+        self, messages: list[dict], schema: dict, timeout: float | None = None
+    ) -> str: ...
 
     def healthy(self) -> bool: ...
 
@@ -84,8 +86,11 @@ class LlamaChat(_LlamaServer):
                     if content := choice.get("delta", {}).get("content"):
                         yield content
 
-    def complete_json(self, messages: list[dict], schema: dict) -> str:
-        """One non-streaming call whose reply the server's grammar forces to match `schema`."""
+    def complete_json(
+        self, messages: list[dict], schema: dict, timeout: float | None = None
+    ) -> str:
+        """One non-streaming call whose reply the server's grammar forces to match `schema`.
+        `timeout` (seconds) replaces the default of JSON_TIMEOUT for this call."""
         body = {
             "messages": messages,
             "stream": False,
@@ -97,6 +102,8 @@ class LlamaChat(_LlamaServer):
                 "json_schema": {"name": "picks", "strict": True, "schema": schema},
             },
         }
-        response = self._client.post("/v1/chat/completions", json=body, timeout=JSON_TIMEOUT)
+        response = self._client.post(
+            "/v1/chat/completions", json=body, timeout=JSON_TIMEOUT if timeout is None else timeout
+        )
         response.raise_for_status()
         return response.json()["choices"][0]["message"]["content"]

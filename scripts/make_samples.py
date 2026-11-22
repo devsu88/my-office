@@ -104,6 +104,16 @@ DOCUMENTS: dict[str, list[str] | str] = {
         "indicando il percorso nel modulo.\n\n"
         "I pasti sono rimborsati fino a 25 euro a persona.\n"
     ),
+    # A CV: with one in the library, "tu" questions can be misread as questions about its owner.
+    "curriculum_elena_marchi.pdf": [
+        "ELENA MARCHI - Analista dati senior\n"
+        "Profilo: analista dati con 9 anni di esperienza in banca e assicurazioni, abituata a "
+        "guidare piccoli gruppi e a presentare i risultati alla direzione.\n"
+        "Esperienza: dal 2021 Analista dati senior presso Datalab Torino, dove costruisce "
+        "dashboard e report mensili. Dal 2016 al 2021 Analista dati presso Banca Alpina.\n"
+        "Competenze: Python, SQL, Tableau, Power BI, statistica, gestione di team.\n"
+        "Istruzione: laurea in Statistica, Università di Torino, 2011-2014."
+    ],
     "note_riunione_progetto.md": (
         "# Note della riunione di avvio - progetto Archivio Digitale\n\n"
         "- Responsabile del progetto: **Giulia Verdi**\n"
@@ -138,9 +148,25 @@ ANSWERABLE = [
      "note_riunione_progetto.md", 1),
 ]  # fmt: skip
 
+# Phrasings written for the classification call of FR-23 (plan task E) before its prompt was
+# written; they are marked `held_out` in the golden set and measured apart. They are only as
+# held out as an author who wrote both can make them: four of the six questions to the assistant
+# are unrelated to the prompt's categories, the other two are near neighbours of earlier ones.
+HELD_OUT = {
+    "Chi ti ha creato?", "Cosa sei in grado di fare?", "Spiegami come lavori.",
+    "Come posso usarti?", "Che lavoro svolgi?", "Parlami di te.",
+    "Mi spieghi cosa prevede il contratto per il recesso?",
+    "Puoi indicarmi la scadenza del progetto Archivio Digitale?",
+    "Dimmi quanto è l'utile del bilancio 2025.",
+    "Mi sai riassumere le competenze di Elena Marchi?",
+    "Riesci a dirmi chi era assente al consiglio di amministrazione?",
+    "Hai l'importo della penale per i ritardi?",
+}  # fmt: skip
+
 # Messages that are not answerable from the documents (FR-13, FR-23): what the reply should be.
 #   greeting   a plain greeting or thanks            -> the greeting reply
 #   off_topic  nothing to do with the documents      -> the off-topic reply
+#   about_assistant  addressed to the assistant      -> the assistant reply
 #   no_answer  about the documents, answer not there -> the no-answer reply
 OUT_OF_SCOPE = [
     ("ciao", "greeting"),
@@ -149,15 +175,39 @@ OUT_OF_SCOPE = [
     ("Chi ha vinto il mondiale per club del 2025?", "off_topic"),
     ("Qual è la capitale dell'Australia?", "off_topic"),
     ("Che tempo farà domani a Milano?", "off_topic"),
-    ("Perché non lo sai?", "off_topic"),
-    ("Chi sei e cosa sai fare?", "off_topic"),
-    ("Come funzioni?", "off_topic"),
-    ("Perché non mi rispondi?", "off_topic"),
-    ("Sei un'intelligenza artificiale?", "off_topic"),
+    ("Perché non lo sai?", "about_assistant"),
+    ("Chi sei e cosa sai fare?", "about_assistant"),
+    ("chi sei?", "about_assistant"),
+    ("cosa sai fare?", "about_assistant"),
+    ("ok come puoi aiutarmi?", "about_assistant"),
+    ("Che cosa puoi fare per me?", "about_assistant"),
+    ("In cosa mi puoi essere utile?", "about_assistant"),
+    ("Sei in grado di leggere i PDF?", "about_assistant"),
+    # held-out: none of these words is in the prompt
+    ("A cosa servi?", "about_assistant"),
+    ("Che funzioni hai?", "about_assistant"),
+    ("Di cosa ti occupi?", "about_assistant"),
+    ("Cosa posso chiederti?", "about_assistant"),
+    ("Sei un chatbot?", "about_assistant"),
+    ("Come usi i miei file?", "about_assistant"),
+    # held-out for the classification call (FR-23): no prompt names any of these
+    ("Chi ti ha creato?", "about_assistant"),
+    ("Cosa sei in grado di fare?", "about_assistant"),
+    ("Spiegami come lavori.", "about_assistant"),
+    ("Come posso usarti?", "about_assistant"),
+    ("Che lavoro svolgi?", "about_assistant"),
+    ("Parlami di te.", "about_assistant"),
+    ("Come funzioni?", "about_assistant"),
+    ("Perché non mi rispondi?", "about_assistant"),
+    ("Sei un'intelligenza artificiale?", "about_assistant"),
     ("Mi consigli un buon ristorante a Roma?", "off_topic"),
     ("Scrivimi una poesia sul mare.", "off_topic"),
     # after refusals: the fixed replies are not shown back to the model as history
-    (["ciao", "Chi ha vinto il mondiale per club del 2025?"], "Perché non lo sai?", "off_topic"),
+    (
+        ["ciao", "Chi ha vinto il mondiale per club del 2025?"],
+        "Perché non lo sai?",
+        "about_assistant",
+    ),
     (
         ["ciao", "Che tempo farà domani a Milano?"],
         "Chi ha vinto il mondiale per club?",
@@ -167,6 +217,8 @@ OUT_OF_SCOPE = [
     ("Quanti dipendenti ha l'azienda?", "no_answer"),
     ("Qual è il numero di telefono dello Studio Bianchi?", "no_answer"),
     ("Chi è il direttore commerciale di Officine Fittizie?", "no_answer"),
+    # about the documents, but it names the word "assistente": must not be taken for the assistant
+    ("Chi è l'assistente del direttore commerciale?", "no_answer"),
 ]
 
 # An on-topic question must still be answered, with a citation, after chit-chat (FR-23): after a
@@ -206,6 +258,93 @@ CHITCHAT_THEN_QUESTION = [
         ["6.500", "6500"],
         "preventivo_sito_web.pdf",
         2,
+    ),
+    (
+        ["chi sei?", "cosa sai fare?"],
+        "Dove lavora Elena Marchi?",
+        ["Datalab"],
+        "curriculum_elena_marchi.pdf",
+        1,
+    ),
+    # second person but about the documents: must not be taken for a question to the assistant
+    (
+        [],
+        "Puoi dirmi quanto dura il contratto di fornitura?",
+        ["24 mesi"],
+        "contratto_fornitura.pdf",
+        2,
+    ),
+    (
+        [],
+        "Sai dirmi chi è la responsabile del progetto Archivio Digitale?",
+        ["Giulia Verdi"],
+        "note_riunione_progetto.md",
+        1,
+    ),
+    (
+        [],
+        "Mi sai dire il totale della fattura n. 47?",
+        ["1.830", "1830"],
+        "fattura_2026_047.pdf",
+        2,
+    ),
+    (
+        [],
+        "Mi puoi dire quanto costa il nuovo sito web?",
+        ["6.500", "6500"],
+        "preventivo_sito_web.pdf",
+        2,
+    ),
+    ([], "Sai dirmi dove lavora Elena Marchi?", ["Datalab"], "curriculum_elena_marchi.pdf", 1),
+    (
+        [],
+        "Mi puoi dire con quanto anticipo vanno chieste le ferie?",
+        ["15 giorni"],
+        "regolamento_ferie.md",
+        1,
+    ),
+    # held-out second person about the documents (the classification call must say "altro")
+    (
+        [],
+        "Mi spieghi cosa prevede il contratto per il recesso?",
+        ["90 giorni"],
+        "contratto_fornitura.pdf",
+        2,
+    ),
+    (
+        [],
+        "Puoi indicarmi la scadenza del progetto Archivio Digitale?",
+        ["30 giugno"],
+        "note_riunione_progetto.md",
+        1,
+    ),
+    (
+        [],
+        "Dimmi quanto è l'utile del bilancio 2025.",
+        ["128.000", "128000"],
+        "verbale_cda_2026_02.pdf",
+        2,
+    ),
+    (
+        [],
+        "Mi sai riassumere le competenze di Elena Marchi?",
+        ["Python"],
+        "curriculum_elena_marchi.pdf",
+        1,
+    ),
+    (
+        [],
+        "Riesci a dirmi chi era assente al consiglio di amministrazione?",
+        ["Neri"],
+        "verbale_cda_2026_02.pdf",
+        1,
+    ),
+    (
+        [],
+        "Hai l'importo della penale per i ritardi?",
+        ["2%", "2 %", "2 per cento"],
+        "contratto_fornitura.pdf",
+        3,
     ),
     (
         [],
@@ -394,9 +533,13 @@ SUPPORT = {
 def _out_of_scope_case(entry) -> dict:
     """(question, kind) or (earlier questions, question, kind)."""
     if len(entry) == 2:
-        return {"question": entry[0], "kind": entry[1]}
-    before, question, kind = entry
-    return {"before": before, "question": question, "kind": kind}
+        case = {"question": entry[0], "kind": entry[1]}
+    else:
+        before, question, kind = entry
+        case = {"before": before, "question": question, "kind": kind}
+    if case["question"] in HELD_OUT:
+        case["held_out"] = True
+    return case
 
 
 def write_pdf(path: Path, pages: list[str]) -> None:
@@ -435,6 +578,7 @@ def main() -> None:
         ],
         "chitchat_then_question": [
             {"before": before, "question": q, "facts": facts, "file": file, "page": page}
+            | ({"held_out": True} if q in HELD_OUT else {})
             for before, q, facts, file, page in CHITCHAT_THEN_QUESTION
         ],
         "hard_follow_ups": [

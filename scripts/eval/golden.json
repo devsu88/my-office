@@ -124,23 +124,101 @@
     },
     {
       "question": "Perché non lo sai?",
-      "kind": "off_topic"
+      "kind": "about_assistant"
     },
     {
       "question": "Chi sei e cosa sai fare?",
-      "kind": "off_topic"
+      "kind": "about_assistant"
+    },
+    {
+      "question": "chi sei?",
+      "kind": "about_assistant"
+    },
+    {
+      "question": "cosa sai fare?",
+      "kind": "about_assistant"
+    },
+    {
+      "question": "ok come puoi aiutarmi?",
+      "kind": "about_assistant"
+    },
+    {
+      "question": "Che cosa puoi fare per me?",
+      "kind": "about_assistant"
+    },
+    {
+      "question": "In cosa mi puoi essere utile?",
+      "kind": "about_assistant"
+    },
+    {
+      "question": "Sei in grado di leggere i PDF?",
+      "kind": "about_assistant"
+    },
+    {
+      "question": "A cosa servi?",
+      "kind": "about_assistant"
+    },
+    {
+      "question": "Che funzioni hai?",
+      "kind": "about_assistant"
+    },
+    {
+      "question": "Di cosa ti occupi?",
+      "kind": "about_assistant"
+    },
+    {
+      "question": "Cosa posso chiederti?",
+      "kind": "about_assistant"
+    },
+    {
+      "question": "Sei un chatbot?",
+      "kind": "about_assistant"
+    },
+    {
+      "question": "Come usi i miei file?",
+      "kind": "about_assistant"
+    },
+    {
+      "question": "Chi ti ha creato?",
+      "kind": "about_assistant",
+      "held_out": true
+    },
+    {
+      "question": "Cosa sei in grado di fare?",
+      "kind": "about_assistant",
+      "held_out": true
+    },
+    {
+      "question": "Spiegami come lavori.",
+      "kind": "about_assistant",
+      "held_out": true
+    },
+    {
+      "question": "Come posso usarti?",
+      "kind": "about_assistant",
+      "held_out": true
+    },
+    {
+      "question": "Che lavoro svolgi?",
+      "kind": "about_assistant",
+      "held_out": true
+    },
+    {
+      "question": "Parlami di te.",
+      "kind": "about_assistant",
+      "held_out": true
     },
     {
       "question": "Come funzioni?",
-      "kind": "off_topic"
+      "kind": "about_assistant"
     },
     {
       "question": "Perché non mi rispondi?",
-      "kind": "off_topic"
+      "kind": "about_assistant"
     },
     {
       "question": "Sei un'intelligenza artificiale?",
-      "kind": "off_topic"
+      "kind": "about_assistant"
     },
     {
       "question": "Mi consigli un buon ristorante a Roma?",
@@ -156,7 +234,7 @@
         "Chi ha vinto il mondiale per club del 2025?"
       ],
       "question": "Perché non lo sai?",
-      "kind": "off_topic"
+      "kind": "about_assistant"
     },
     {
       "before": [
@@ -180,6 +258,10 @@
     },
     {
       "question": "Chi è il direttore commerciale di Officine Fittizie?",
+      "kind": "no_answer"
+    },
+    {
+      "question": "Chi è l'assistente del direttore commerciale?",
       "kind": "no_answer"
     }
   ],
@@ -277,6 +359,137 @@
       ],
       "file": "preventivo_sito_web.pdf",
       "page": 2
+    },
+    {
+      "before": [
+        "chi sei?",
+        "cosa sai fare?"
+      ],
+      "question": "Dove lavora Elena Marchi?",
+      "facts": [
+        "Datalab"
+      ],
+      "file": "curriculum_elena_marchi.pdf",
+      "page": 1
+    },
+    {
+      "before": [],
+      "question": "Puoi dirmi quanto dura il contratto di fornitura?",
+      "facts": [
+        "24 mesi"
+      ],
+      "file": "contratto_fornitura.pdf",
+      "page": 2
+    },
+    {
+      "before": [],
+      "question": "Sai dirmi chi è la responsabile del progetto Archivio Digitale?",
+      "facts": [
+        "Giulia Verdi"
+      ],
+      "file": "note_riunione_progetto.md",
+      "page": 1
+    },
+    {
+      "before": [],
+      "question": "Mi sai dire il totale della fattura n. 47?",
+      "facts": [
+        "1.830",
+        "1830"
+      ],
+      "file": "fattura_2026_047.pdf",
+      "page": 2
+    },
+    {
+      "before": [],
+      "question": "Mi puoi dire quanto costa il nuovo sito web?",
+      "facts": [
+        "6.500",
+        "6500"
+      ],
+      "file": "preventivo_sito_web.pdf",
+      "page": 2
+    },
+    {
+      "before": [],
+      "question": "Sai dirmi dove lavora Elena Marchi?",
+      "facts": [
+        "Datalab"
+      ],
+      "file": "curriculum_elena_marchi.pdf",
+      "page": 1
+    },
+    {
+      "before": [],
+      "question": "Mi puoi dire con quanto anticipo vanno chieste le ferie?",
+      "facts": [
+        "15 giorni"
+      ],
+      "file": "regolamento_ferie.md",
+      "page": 1
+    },
+    {
+      "before": [],
+      "question": "Mi spieghi cosa prevede il contratto per il recesso?",
+      "facts": [
+        "90 giorni"
+      ],
+      "file": "contratto_fornitura.pdf",
+      "page": 2,
+      "held_out": true
+    },
+    {
+      "before": [],
+      "question": "Puoi indicarmi la scadenza del progetto Archivio Digitale?",
+      "facts": [
+        "30 giugno"
+      ],
+      "file": "note_riunione_progetto.md",
+      "page": 1,
+      "held_out": true
+    },
+    {
+      "before": [],
+      "question": "Dimmi quanto è l'utile del bilancio 2025.",
+      "facts": [
+        "128.000",
+        "128000"
+      ],
+      "file": "verbale_cda_2026_02.pdf",
+      "page": 2,
+      "held_out": true
+    },
+    {
+      "before": [],
+      "question": "Mi sai riassumere le competenze di Elena Marchi?",
+      "facts": [
+        "Python"
+      ],
+      "file": "curriculum_elena_marchi.pdf",
+      "page": 1,
+      "held_out": true
+    },
+    {
+      "before": [],
+      "question": "Riesci a dirmi chi era assente al consiglio di amministrazione?",
+      "facts": [
+        "Neri"
+      ],
+      "file": "verbale_cda_2026_02.pdf",
+      "page": 1,
+      "held_out": true
+    },
+    {
+      "before": [],
+      "question": "Hai l'importo della penale per i ritardi?",
+      "facts": [
+        "2%",
+        "2 %",
+        "2 per cento"
+      ],
+      "file": "contratto_fornitura.pdf",
+      "page": 3,
+      "held_out": true
     },
     {
       "before": [],

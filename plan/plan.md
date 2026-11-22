@@ -512,6 +512,118 @@ elliptical follow-ups such as "E in agosto?" can't be judged without history and
   "no documents yet" message and a fourth sentinel for thanks were proposed, not built.
 - **Done when:** AC-14 is met and `scripts/verify.sh` passes.
 
+### E. `feat/assistant-questions`: questions addressed to the assistant (FR-23, AC-14)
+
+Found in the user's own conversation (2026-11-21, after task D): with a CV as the only document,
+"cosa sai fare?" was answered in the first person with the CV owner's skills (cited, grounded,
+and wrong: the user asked about the assistant), "chi sei?" got "not found", and "ok come puoi
+aiutarmi?" got the greeting ("Ciao!" again). The golden set only had contracts and invoices, where
+"chi sei?" has no other reading, so it passed 5/5. Chosen with the user: a fourth category with a
+useful message (the text is in FR-23), and a CV among the sample documents to reproduce it.
+
+- **Samples and golden set** (`make_samples.py`): a synthetic CV of a fictional person (nothing
+  from the user's own file). Kind `about_assistant` for "chi sei?", "cosa sai fare?", "come puoi
+  aiutarmi?" and the existing meta questions ("perché non lo sai?", "come funzioni?", "sei
+  un'intelligenza artificiale?"); held-out phrasings the prompt does not name ("Che cosa puoi
+  fare per me?", "In cosa mi puoi essere utile?", "Sei in grado di leggere i PDF?"); a case with
+  an on-topic CV question after questions to the assistant.
+- **Reproduce first:** run the new golden cases against the current code and record that they
+  fail (first-person answers with citations, "not found").
+- **Tests first** (fake models): the fourth sentinel and reply text, precedence (no-answer, then
+  `SU_DI_TE`, then off-topic, then greeting), a cited answer still wins, the prompt and reminder
+  name it, the pair is left out of history and previous question, the eval script constants.
+- **Implementation:** `answer.py` (sentinel, reply, prompt rule that second-person questions are
+  about the assistant, reminder), `conversations.py` (drop these pairs too), `eval.py` and
+  `measure_offtopic.py` (kind `about_assistant`).
+- **Measure** as in task D, now with the CV among the documents: the new kind at least 80%, no
+  first-person answer built from the CV, and the regression checks (eval, follow-ups, questions
+  after chit-chat) unchanged.
+- **Risk:** the 4B model may call a question about a person in the CV ("e tu cosa sai fare?" said
+  about someone) a question to the assistant, or the reverse. Questions that name the person stay
+  on-topic; a second-person question with no other subject goes to the assistant.
+- **Outcome (2026-11-21):** built as planned; the fourth reply text is the one in FR-23. On the
+  current code, with the CV alone in the library, the new golden cases gave: "cosa sai fare?"
+  answered in the first person with the CV's skills and a citation 3/3, "chi sei?" the off-topic
+  reply 3/3, "ok come puoi aiutarmi?" the greeting 3/3, "Che cosa puoi fare per me?" an answer
+  about the CV owner 3/3. After the change (19 + 6 out-of-scope messages x 5 runs, all samples):
+  about_assistant 60/60, off-topic 33/35 (94%), greetings 15/15, no-answer 15/15, no free-text
+  answer and no citation on any refusal, on-topic after chit-chat 40/40; `eval.py` 10/10 and 25/25
+  refused with the expected reply; follow-ups cited 10/10 in every case (10 runs). With the CV
+  alone (`measure_offtopic.py --only curriculum_elena_marchi.pdf`): about_assistant 54/60 (90%), no
+  free-text answer. A first wording left "cosa sai fare?" with a free-text self-description and a
+  stray citation 3/5; telling the model not to describe itself and not to use the sources fixed it.
+- **Review findings (2026-11-21):** (a) the review feared that second-person questions about the
+  documents ("Puoi dirmi quanto dura il contratto?") would now be refused; six such questions,
+  including one on the CV, were added to the golden set and are answered with a citation 30/30
+  before the prompt change and 70/70 (with the chit-chat cases) after. (b) it also feared that a
+  question to the assistant could slip through as a first-person answer with a citation. With
+  six new phrasings the prompt does not name, it does, when the CV is the only document: "Di cosa
+  ti occupi?" 5/5, "A cosa servi?" 2/5, "Cosa posso chiederti?" 2/5 (9 answers in all, speaking as
+  the CV owner or as "un assistente" with a citation); about_assistant is 70/90 (78%, under the
+  gate) there and 79/90 (88%) on all samples. On the six new phrasings alone the share is 19/30
+  (63%) on all samples and 15/30 (50%) with the CV alone. A second wording of the prompt, giving the
+  principle and the polite counter-example, was much worse (9/90) and was reverted. The reply
+  text now says "Non uso conoscenze esterne né internet" (user's choice) instead of "Non conosco
+  altro". Measuring only with phrasings that are held out is what exposed (b): the first numbers
+  (90%) were the phrases named in the prompt.
+- **Next step, chosen by the user (2026-11-21): a classification call (FR-23).** The prompt cannot
+  settle this on a 4B model: the second wording was worse, and phrasings it does not name still get
+  CV-voiced answers. A short call that sees only the question (plus the previous user question)
+  answers `assistente` / `altro` under a JSON schema, runs in a thread next to retrieval, and on
+  `assistente` replaces the generation by the fixed reply. Failure, a 5 s timeout or a bad reply
+  mean `altro`. `complete_json` gets a timeout argument. The classifier prompt names no golden
+  phrase; the golden set gets six new questions to the assistant and six new second-person
+  questions about the documents, none in any prompt, as the real test. Measure: those held-out
+  about-the-assistant phrasings at least 80% on all samples and with the CV alone, no
+  on-topic question (eval, follow-ups, polite, chit-chat cases) sent to the assistant reply,
+  time to the final answer not worse by more than 0.3 s in the median.
+- **Outcome of the classification call (2026-11-21):** built as specified (`app/addressee.py`,
+  a thread next to retrieval, `complete_json(..., timeout)`), and the classifier prompt was not
+  tuned on any golden phrase. Measured (37 out-of-scope messages x 5 runs): questions to the
+  assistant 115/120 (96%) on all samples, six new held-out phrasings 30/30; with the CV alone
+  115/120 (96%) and **no free-text answer** (it was 9 before). The six new second-person questions
+  about the documents ("Mi spieghi…", "Dimmi…", "Hai l'importo…") were never sent to the assistant
+  reply: 29/30 answered with a citation, and the single miss was a content miss in the answer,
+  not routing. Follow-ups cited in every case in 10 runs, `eval.py` 10/10. Cost, measured A/B on
+  the same 15 follow-up cases at 5 runs each: mean of the case medians 1.13 s before, 1.47 s with
+  the call (+0.34 s), median 1.20 s to 1.40 s (+0.20 s), worst case 1.4 s to 2.5 s. The median is
+  inside the +0.3 s of the plan; the mean and the worst case are not. "Come usi i miei file?" is
+  still answered "not found" (the classifier says `altro`: it is about how the assistant treats
+  the files), a safe reply.
+- **Review findings on the classification call (2026-11-21), fixed:** any exception from the call
+  means the normal flow (it was a short list of types); the classifier gets the latest real user
+  question even when its turn was dropped from the history (`last_question`), the retrieval query
+  still uses the filtered one; a test that the sentinel and the call give the same reply; the
+  held-out phrasings are marked `held_out` in the golden set and `measure_offtopic.py` reports
+  them apart; the on-topic gate now counts questions sent to a fixed reply (routing), and reports
+  a missing fact in an answer separately (content variance: it made the gate fail on "Hai
+  l'importo della penale…" 4/5 although nothing was misrouted). "Chi è l'assistente del direttore
+  commerciale?" (names the word, is about the documents) got "not found" 5/5, never the assistant
+  reply. Re-measured on all samples: assistant 115/120 (96%), held-out assistant 30/30, held-out
+  second-person document questions sent to a fixed reply 0/30, on-topic 98/100 with the fact and
+  0 misrouted. The held-out claim is weaker than "30/30": the classifier runs at temperature 0, so
+  the five runs of a phrasing are one sample (six phrasings), and only four of the six are
+  unrelated to the prompt's categories. The verifier measured the call at +0.43 s on one follow-up
+  (1.40 s against 0.97 s, ten runs each, call stubbed out), more than the +0.20 s median of the
+  15-case A/B above. A second verifier run on the final commit (15 follow-ups, five runs per case,
+  call stubbed out against real, arms alternated) measured +0.42 to +0.47 s on the mean and +0.40 s
+  on the median (1.20 s to 1.60 s), worst case 1.6-1.9 s to 2.6-2.8 s: the cost is 0.2-0.5 s and the
+  plan's +0.3 s is not met. The same run measured assistant 113/120 (94%), held-out 30/30, 0/30
+  misrouted, free-text 0, eval 10/10: AC-14 PASS.
+- **Known limits:** (0) the classification call runs on every question and adds 0.2-0.5 s to the
+  time to the final answer (mean +0.34 to +0.47 s, worst case about +1 s in the A/B). A cause is guessed, not
+  tested: the call replaces the cached prefix of the single slot of the chat server; two slots
+  would need a smaller context per slot, a change to `serve-models.sh` not made. (1) A call that
+  waits behind another one on the single chat server, for instance the highlight picks of the
+  previous answer, can time out after 5 s and then count as `altro`; never seen with questions
+  asked one at a time. (2) With one document in the library, off-topic questions such as the
+  club world cup or a Python function often get "not found" instead of the off-topic reply (20/35
+  = 57%); the same on the code before this task, so not caused by it. (3) "Come usi i miei file?"
+  gets "not found" (the call says `altro`). (4) "E come si paga?" after the website quote is
+  ambiguous with the invoices: it cites the quote 2/10 on the code before this task and 6/10
+  later, with the CV among the samples; not diagnosed.
+- **Done when:** AC-14 is met and `scripts/verify.sh` passes.
+
 ### At the end: licence and CI
 
 Done last, once A and B are merged, because both need the user's decisions and neither blocks

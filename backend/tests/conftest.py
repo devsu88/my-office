@@ -40,7 +40,8 @@ class ScriptedChat:
     """Streams the same pre-written tokens on every call and records the messages it got.
 
     `complete_json` (the supporting-sentence picks, FR-22) returns the next of `json_replies`, or
-    an empty pick when they run out; `json_error` makes it fail like a model that is down."""
+    an empty pick when they run out; `json_error` makes it fail like a model that is down. The
+    classification of FR-23 has its own `addressee_replies` (default: `altro`) and error."""
 
     def __init__(
         self,
@@ -49,6 +50,8 @@ class ScriptedChat:
         healthy: bool = True,
         json_replies: tuple[str, ...] = (),
         json_error: Exception | None = None,
+        addressee_replies: tuple[str, ...] = (),
+        addressee_error: Exception | None = None,
     ) -> None:
         self.tokens = tokens
         self.fail_after = fail_after
@@ -57,6 +60,9 @@ class ScriptedChat:
         self.json_replies = list(json_replies)
         self.json_error = json_error
         self.json_calls: list[list[dict]] = []
+        self.addressee_replies = list(addressee_replies)
+        self.addressee_error = addressee_error
+        self.addressee_calls: list[tuple[list[dict], float | None]] = []
 
     def stream(self, messages):
         self.calls.append(messages)
@@ -65,7 +71,13 @@ class ScriptedChat:
                 raise httpx.ReadError("connection lost")
             yield token
 
-    def complete_json(self, messages, schema) -> str:
+    def complete_json(self, messages, schema, timeout=None) -> str:
+        if "target" in schema.get("properties", {}):  # the classification of FR-23
+            self.addressee_calls.append((messages, timeout))
+            if self.addressee_error is not None:
+                raise self.addressee_error
+            reply = self.addressee_replies.pop(0) if self.addressee_replies else None
+            return reply or '{"target": "altro"}'
         self.json_calls.append(messages)
         if self.json_error is not None:
             raise self.json_error
