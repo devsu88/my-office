@@ -46,6 +46,13 @@ def test_the_ready_documents_with_their_pages_in_name_order(conn):
     assert result.citations == []
 
 
+def test_the_order_ignores_case_and_accents(conn):
+    for name in ("zeta.pdf", "Élite.pdf", "alfa.pdf", "Beta.md"):
+        add(conn, name)
+    names = [line[2:].split(" (")[0] for line in library.reply(conn).text.split("\n")[1:]]
+    assert names == ["alfa.pdf", "Beta.md", "Élite.pdf", "zeta.pdf"]
+
+
 def test_one_document_is_singular(conn):
     add(conn, "fattura.pdf", pages=1)
     assert library.reply(conn).text == "Hai caricato 1 documento:\n- fattura.pdf (1 pagina)"

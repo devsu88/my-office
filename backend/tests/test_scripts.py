@@ -41,3 +41,22 @@ def test_eval_script_recognises_every_fixed_reply_and_the_library_list():
     assert module.kind_of_reply("Hai caricato 2 documenti:\n- a.pdf (1 pagina)") == "library"
     assert module.kind_of_reply(library.NO_DOCUMENTS) == "library"
     assert module.kind_of_reply("La penale è del 2% [1].") is None
+
+
+def test_eval_script_recognises_the_library_reply_the_backend_builds(tmp_path):
+    from app import db, library
+
+    spec = importlib.util.spec_from_file_location("eval_script", EVAL)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    conn = db.connect(tmp_path / "t.db")
+    db.init_schema(conn)
+    assert module.kind_of_reply(library.reply(conn).text) == "library"  # no documents
+    for n in (1, 2):
+        conn.execute(
+            "INSERT INTO documents (name, sha256, mime, status, pages) "
+            "VALUES (?, ?, 'application/pdf', 'ready', ?)",
+            (f"doc{n}.pdf", f"sha{n}", n),
+        )
+        assert module.kind_of_reply(library.reply(conn).text) == "library"  # singular, plural
+    conn.close()
