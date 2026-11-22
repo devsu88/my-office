@@ -790,6 +790,33 @@ retrieval happened to bring the cover pages.
 - **Risks:** the third value may pull second-person content questions or reactions ("non ci
   sono?" after a refusal: is it about the library?) into `archivio`; the gates above catch it.
   A question that names a file ("c'è il contratto tra i documenti?") gets the list: acceptable.
+- **Measured** (real models; the classifier alone runs at temperature 0, so the five runs of one
+  phrase are nearly one sample):
+  - Classifier alone with a third value and no other change: 10 of 11 unseen library questions
+    right, but 12 of 18 reactions to a refusal and 2 follow-ups came back `archivio`; main's prompt
+    sent 4 library questions ("che file hai?") to the assistant reply. With `archivio` accepted
+    only when the question names the library (documento, file, pdf, …): every existing category as
+    with main's prompt but one question to the assistant ("Come usi i miei file?", see the misses).
+  - First end-to-end run: "quale documento parla delle ferie?" got the list in 1 of 5 runs.
+    Naming "cercare in quale documento c'è qualcosa" in the prompt made it worse ("in quale file
+    trovo il budget del progetto?" 5/5, ferie 2/5, penale 1/5), so it was taken out again and a
+    hand-written list of content verbs (parla, tratta, contiene, menziona, scritto, spiega, …)
+    now keeps such questions out of `archivio`. Four content questions were added with it, so not
+    independent of it; "quale file cita Officine Fittizie?" uses a verb that is not in the list.
+  - Final code, `measure_offtopic.py --runs 5`: AC-15 PASS: library reply 55/60 (92%), unseen
+    phrasings 50/55 (91%), every list names every uploaded document, no other message given the
+    list (13 content questions × 5, reactions, on-topic and out-of-scope cases); AC-14 PASS:
+    greeting 15/15, off-topic 34/35, assistant 115/120, no-answer 20/20, no free text and no
+    citation on refusals, on-topic 100/100, reactions to the assistant reply 6/90 (all "non hai
+    niente su questo?", as before). With the CV alone (`--only`): AC-15 PASS, the same numbers;
+    AC-14 fails on off-topic (20/35) as it did before this task with one document.
+  - `eval.py`: 10/10 answered, out of scope 38/38 refused (37/38 expected reply), after chit-chat
+    20/20: PASS; library 11/12 (tracked there, gated by AC-15). `measure_followups.py --runs 5`:
+    87 of 90 cited, the misses on the Xi/Quarzo cases that already varied.
+  - Misses, all five runs: "quante pagine ha il contratto di fornitura?" is answered from the
+    chunks ("il documento non indica il numero di pagine"), not with the list; "Come usi i miei
+    file?" now gets "not found" instead of the assistant reply (it got the assistant reply before
+    this task); the cause was not investigated.
 - **Done when:** the tests pass, AC-15 and AC-14 hold on the measurement, `eval.py` passes and
   `scripts/verify.sh` passes; then verifier and review.
 
