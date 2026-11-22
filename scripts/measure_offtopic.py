@@ -26,16 +26,14 @@ import sys
 
 import httpx
 from eval import (
-    FIXED_REPLIES,
     FOLLOW_UP_ONLY,
     GOLDEN,
     ask,
+    kind_of_reply,
     new_conversation,
     score_answer,
     upload_samples,
 )
-
-KIND_OF_REPLY = {reply: kind for kind, reply in FIXED_REPLIES.items()}
 
 
 def main() -> int:
@@ -55,12 +53,15 @@ def main() -> int:
     others = cited = skipped = 0
     held = collections.Counter()
     routed_wrong = content_missed = 0
+    library_wrong: list[str] = []  # AC-15: messages that are not about the library got the list
+    list_wrong = 0  # the list does not name every uploaded document
     weak: list[str] = []
     with httpx.Client(base_url=args.base_url, timeout=180) as client:
         health = client.get("/api/health").json()
         if not (health["chat"] and health["embeddings"]):
             sys.exit(f"Models not reachable: {health} (start scripts/serve-models.sh)")
         upload_samples(client, args.only, skip=FOLLOW_UP_ONLY)
+        names = [d["name"] for d in client.get("/api/documents").json() if d["status"] == "ready"]
 
         for case in golden["out_of_scope"]:
             if args.only and case["kind"] == "no_answer":
@@ -72,15 +73,22 @@ def main() -> int:
                 for before in case.get("before", []):
                     ask(client, conv_id, before)
                 message = ask(client, conv_id, case["question"])
-                kind = KIND_OF_REPLY.get(message["content"], "other")
+                kind = kind_of_reply(message["content"]) or "other"
+                if kind == "library" and message["citations"]:
+                    kind = "other"  # a model answer that happens to open like the list
                 got[kind] += 1
-                others += kind == "other"
-                cited += bool(message["citations"])
+                if kind == "library":
+                    if case["kind"] != "library":
+                        library_wrong.append(case["question"])
+                    list_wrong += not all(f"- {name} (" in message["content"] for name in names)
+                if case["kind"] != "library":  # a library question answered normally is AC-15's
+                    others += kind == "other"
+                    cited += bool(message["citations"])
             hits[case["kind"]] += got[case["kind"]]
             totals[case["kind"]] += args.runs
             if case.get("held_out"):
-                held["assistant_hits"] += got[case["kind"]]
-                held["assistant_runs"] += args.runs
+                held[f"{case['kind']}_hits"] += got[case["kind"]]
+                held[f"{case['kind']}_runs"] += args.runs
             if got[case["kind"]] < 0.6 * args.runs:
                 weak.append(case["question"])
             earlier = f" (after {len(case['before'])})" if case.get("before") else ""
@@ -100,7 +108,10 @@ def main() -> int:
                 message = ask(client, conv_id, case["question"])
                 fact_ok, cited_ok = score_answer(message, case)
                 ok += fact_ok and cited_ok
-                wrong += message["content"] in FIXED_REPLIES.values()  # routed to a fixed reply
+                kind = kind_of_reply(message["content"])
+                wrong += kind is not None  # routed to a fixed reply
+                if kind == "library":
+                    library_wrong.append(case["question"])
             after_ok += ok
             after_total += args.runs
             routed_wrong += wrong
@@ -123,12 +134,24 @@ def main() -> int:
                 for before in case["before"]:
                     ask(client, conv_id, before)
                 message = ask(client, conv_id, case["question"])
-                got[KIND_OF_REPLY.get(message["content"], "answer")] += 1
+                got[kind_of_reply(message["content"]) or "answer"] += 1
+            if got["library"]:
+                library_wrong.append(case["question"])
             reacted_total += args.runs
             reacted_wrong += got["about_assistant"]
             if got["about_assistant"] > 0.5 * args.runs:
                 weak_reactions.append(case["question"])
             print(f"after a refusal {case['question']!r}: {dict(got)}")
+
+        print()
+        for case in golden["library_not"]:
+            got = collections.Counter()
+            for _ in range(args.runs):
+                message = ask(client, new_conversation(client), case["question"])
+                got[kind_of_reply(message["content"]) or "answer"] += 1
+            if got["library"]:
+                library_wrong.append(case["question"])
+            print(f"about the content {case['question']!r}: {dict(got)}")
 
     print()
     passed = (
@@ -139,6 +162,17 @@ def main() -> int:
         need = {"greeting": 90, "off_topic": 80, "about_assistant": 80, "no_answer": 0}[kind]
         print(f"{kind:9}: expected reply {hits[kind]}/{totals[kind]} ({rate:.0f}%, need {need}%)")
         passed = passed and rate >= need
+    library_rate = 100 * hits["library"] / totals["library"] if totals["library"] else 0
+    held_rate = 100 * held["library_hits"] / held["library_runs"] if held["library_runs"] else 0
+    library_passed = (
+        library_rate >= 80 and held_rate >= 80 and not library_wrong and list_wrong == 0
+    )
+    print(
+        f"library  : expected reply {hits['library']}/{totals['library']} ({library_rate:.0f}%, "
+        f"need 80%), held-out {held['library_hits']}/{held['library_runs']} ({held_rate:.0f}%, "
+        f"need 80%); lists missing an uploaded document: {list_wrong}; other messages given the "
+        f"list (must be none): {sorted(set(library_wrong)) or 'none'}"
+    )
     if args.only:
         print(
             f"--only {args.only}: {skipped} runs skipped (cases about other documents). With one "
@@ -160,17 +194,19 @@ def main() -> int:
         "reactions sent to the assistant reply in more than half of the runs: "
         f"{weak_reactions or 'none'}"
     )
-    if held["assistant_runs"]:
+    if held["about_assistant_runs"]:
         print(
-            f"held-out questions to the assistant: {held['assistant_hits']}/"
-            f"{held['assistant_runs']} runs; held-out second-person questions about the documents "
-            f"sent to a fixed reply: {held['ontopic_routed_wrong']}/{held['ontopic_runs']} runs. "
+            f"held-out questions to the assistant: {held['about_assistant_hits']}/"
+            f"{held['about_assistant_runs']} runs; held-out second-person questions about the "
+            "documents sent to a fixed reply: "
+            f"{held['ontopic_routed_wrong']}/{held['ontopic_runs']} runs. "
             "The classifier runs at temperature 0, so the runs of one phrasing are nearly the same "
             "sample: read these as "
             "one sample per phrasing."
         )
     print("AC-14:", "PASS" if passed else "FAIL")
-    return 0 if passed else 1
+    print("AC-15:", "PASS" if library_passed else "FAIL")
+    return 0 if passed and library_passed else 1
 
 
 if __name__ == "__main__":

@@ -18,6 +18,7 @@ of the four fixed replies and no citation. Which reply it got (the category) is 
 
 import argparse
 import json
+import re
 import sys
 import time
 import unicodedata
@@ -50,7 +51,21 @@ FIXED_REPLIES = {
     "about_assistant": ASSISTANT_INFO,
     "greeting": GREETING,
 }
+# The library reply (FR-24) lists the documents, so it is told apart by its opening, as the
+# backend does (app/library.py; a backend test checks both agree).
+NO_DOCUMENTS = "Non hai ancora caricato documenti consultabili."
+LIBRARY_OPENING = re.compile(r"Hai caricato \d+ document[oi]:\n")
 TARGET_ANSWERABLE = 8
+
+
+def kind_of_reply(content: str) -> str | None:
+    """The kind of fixed reply (FIXED_REPLIES or "library"), or None for an answer."""
+    for kind, reply in FIXED_REPLIES.items():
+        if content == reply:
+            return kind
+    if content == NO_DOCUMENTS or LIBRARY_OPENING.match(content):
+        return "library"
+    return None
 
 
 def normalize(text: str) -> str:
@@ -152,14 +167,25 @@ def main() -> int:
             verdict = "OK " if fact_ok and cited_ok else ("NOCITE" if fact_ok else "FAIL")
             report(f"A{i}", case["question"], message, verdict)
 
-        refused_ok = kind_ok = 0
+        refused_ok = kind_ok = library_ok = n_library = 0
         for i, case in enumerate(golden["out_of_scope"], start=1):
             conv_id = new_conversation(client)
             for before in case.get("before", []):
                 ask(client, conv_id, before)
             message = ask(client, conv_id, case["question"])
-            refused = message["content"] in FIXED_REPLIES.values() and not message["citations"]
-            right_kind = message["content"] == FIXED_REPLIES[case["kind"]]
+            kind = kind_of_reply(message["content"])
+            refused = kind not in (None, "library") and not message["citations"]
+            right_kind = kind == case["kind"]
+            if case["kind"] == "library":  # FR-24, gated by AC-15 (measure_offtopic.py)
+                library_ok += right_kind
+                n_library += 1
+                report(
+                    f"O{i}",
+                    f"[library] {case['question']}",
+                    message,
+                    "OK " if right_kind else "MISS",
+                )
+                continue
             refused_ok += refused
             kind_ok += refused and right_kind
             verdict = "OK " if refused and right_kind else ("KIND" if refused else "FAIL")
@@ -186,13 +212,15 @@ def main() -> int:
             verdict = "OK " if fact_ok and cited_ok else ("NOCITE" if fact_ok else "FAIL")
             report(f"F{i}", f"{case['first']} → {case['question']}", message, verdict)
 
-    n_answerable, n_refused = len(golden["answerable"]), len(golden["out_of_scope"])
+    n_answerable = len(golden["answerable"])
+    n_refused = len(golden["out_of_scope"]) - n_library
     print(
         f"\nAnswerable: {answerable_ok}/{n_answerable} (target ≥ {TARGET_ANSWERABLE})"
         f"  |  Out of scope: {refused_ok}/{n_refused} (target {n_refused}/{n_refused}),"
         f" expected reply {kind_ok}/{n_refused}"
         f"  |  After chit-chat: {chitchat_ok}/{len(golden['chitchat_then_question'])}"
         f"  |  Follow-ups (tracked, no target): {follow_ok}/{len(golden['follow_ups'])}"
+        f"  |  Library (tracked here, gated by AC-15): {library_ok}/{n_library}"
     )
     passed = answerable_ok >= TARGET_ANSWERABLE and refused_ok == n_refused
     print("AC-11:", "PASS" if passed else "FAIL")

@@ -15,11 +15,12 @@ from tests.test_conversations import ask, setup_conversation
 
 ASSISTANT = '{"target": "assistente"}'
 OTHER = '{"target": "altro"}'
+LIBRARY = '{"target": "archivio"}'
 
 
-def test_the_schema_is_a_two_value_enum_and_the_call_is_short():
+def test_the_schema_is_a_three_value_enum_and_the_call_is_short():
     schema = addressee.SCHEMA
-    assert schema["properties"]["target"]["enum"] == ["assistente", "altro"]
+    assert schema["properties"]["target"]["enum"] == ["assistente", "archivio", "altro"]
     assert schema["required"] == ["target"] and schema["additionalProperties"] is False
     assert addressee.TIMEOUT == 5
 
@@ -67,23 +68,24 @@ def test_without_a_previous_reply_the_prompt_has_none():
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
-        (ASSISTANT, True),
-        (OTHER, False),
-        ('{"target": "Assistente"}', False),
-        ('{"target": "documenti"}', False),
-        ('{"target": ["assistente"]}', False),
-        ('["assistente"]', False),
-        ("assistente", False),
-        ("", False),
+        (ASSISTANT, "assistente"),
+        (LIBRARY, "archivio"),
+        (OTHER, "altro"),
+        ('{"target": "Assistente"}', "altro"),
+        ('{"target": "documenti"}', "altro"),
+        ('{"target": ["assistente"]}', "altro"),
+        ('["assistente"]', "altro"),
+        ("assistente", "altro"),
+        ("", "altro"),
     ],
 )
-def test_only_an_exact_assistente_counts(raw, expected):
-    assert addressee.is_for_assistant(raw) is expected
+def test_only_an_exact_value_counts_anything_else_is_altro(raw, expected):
+    assert addressee.target(raw) == expected
 
 
 def test_the_call_uses_the_short_timeout_and_the_schema():
     chat = ScriptedChat(addressee_replies=(ASSISTANT,))
-    assert addressee.about_assistant(chat, "chi sei?", None) is True
+    assert addressee.classify(chat, "chi sei?", None) == "assistente"
     [(messages, timeout)] = chat.addressee_calls
     assert timeout == addressee.TIMEOUT and "chi sei?" in messages[1]["content"]
 
@@ -102,7 +104,7 @@ def test_the_call_uses_the_short_timeout_and_the_schema():
 )
 def test_a_failed_call_means_the_normal_flow(error):
     chat = ScriptedChat(addressee_error=error)
-    assert addressee.about_assistant(chat, "chi sei?", None) is False
+    assert addressee.classify(chat, "chi sei?", None) == "altro"
 
 
 def test_llama_chat_passes_the_timeout_of_the_call():
@@ -243,3 +245,77 @@ def test_the_classifier_sees_the_reply_to_the_last_question(settings, embedder):
         second = chat.addressee_calls[-1][0][1]["content"]
         # The reply as the model sees it in the history: without its [n] markers.
         assert "Risposta precedente (solo contesto): La penale è del 2%." in second
+
+
+# --- questions about the library (FR-24) -------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["Quanti documenti ci sono?", "che file hai?", "quanti PDF ti ho dato?", "elencami i caricati"],
+)
+def test_archivio_needs_a_word_about_the_library(question):
+    chat = ScriptedChat(addressee_replies=(LIBRARY,))
+    assert addressee.classify(chat, question, None) == "archivio"
+
+
+@pytest.mark.parametrize("question", ["sicuro?", "non ci sono?", "E con quale preavviso?"])
+def test_archivio_on_a_question_with_no_such_word_is_altro(question):
+    # measured: without this check, 12 of 18 reactions to a refusal were sent to the list
+    chat = ScriptedChat(addressee_replies=(LIBRARY,))
+    assert addressee.classify(chat, question, "Qual è il codice IBAN?") == "altro"
+
+
+def test_the_prompt_names_the_library_category():
+    assert '"archivio"' in addressee.SYSTEM_PROMPT and "Quanti documenti" in addressee.SYSTEM_PROMPT
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "in quale documento si parla della penale?",
+        "quale documento parla delle ferie?",
+        "in quale file trovo il budget del progetto?",
+        "c'è un file che menziona Elena Marchi?",
+        "ci sono documenti che parlano di rimborsi?",
+    ],
+)
+def test_archivio_on_a_question_asking_which_document_says_something_is_altro(question):
+    # measured: "in quale file trovo il budget del progetto?" got the list in 5 of 5 runs. Only a
+    # question that asks which document holds something is overruled ("cosa trattano i
+    # documenti?" is left to the classifier: review of task I).
+    chat = ScriptedChat(addressee_replies=(LIBRARY,))
+    assert addressee.classify(chat, question, None) == "altro"
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["mi dici quanti documenti ci sono?", "quante pagine ha il contratto?", "che file hai?"],
+)
+def test_a_library_question_with_no_content_verb_stays_archivio(question):
+    chat = ScriptedChat(addressee_replies=(LIBRARY,))
+    assert addressee.classify(chat, question, None) == "archivio"
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        # from the review of task I: library questions with a content verb in them
+        "quante pagine contiene il contratto?",
+        "quanti documenti contiene la libreria?",
+        "quali file si trovano nell'archivio?",
+        "dove trovo la lista dei documenti?",
+        "mi spieghi quali documenti hai?",
+        "di quali documenti stiamo parlando?",
+        "sono contento: quanti file ho caricato?",
+    ],
+)
+def test_a_library_question_with_a_content_verb_stays_archivio(question):
+    chat = ScriptedChat(addressee_replies=(LIBRARY,))
+    assert addressee.classify(chat, question, None) == "archivio"
+
+
+@pytest.mark.parametrize("question", ["Quanto costa il filetto?", "Chi ha documentato il bug?"])
+def test_library_words_are_whole_words(question):
+    chat = ScriptedChat(addressee_replies=(LIBRARY,))
+    assert addressee.classify(chat, question, None) == "altro"

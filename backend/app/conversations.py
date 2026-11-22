@@ -5,6 +5,7 @@ import sqlite3
 from dataclasses import asdict
 
 from app.answer import ASSISTANT_INFO, GREETING, OFF_TOPIC, Answer, strip_markers
+from app.library import is_library_reply
 
 TITLE_MAX = 60
 HISTORY_TURNS = 3
@@ -59,12 +60,15 @@ def delete(conn: sqlite3.Connection, conv_id: int) -> bool:
 
 
 def _without_chit_chat(rows: list) -> list:
-    """Drop the turns answered with the greeting, off-topic or assistant reply (FR-23): shown
+    """Drop the turns answered with the greeting, off-topic, assistant or library reply (FR-23,
+    FR-24): shown
     back to the model as plain prose they teach it to copy them, and their question would
     pollute the retrieval query of the next one. Turns answered with "not found" stay."""
     kept: list = []
     for row in rows:
-        if row["role"] == "assistant" and row["content"] in CHIT_CHAT_REPLIES:
+        if row["role"] == "assistant" and (
+            row["content"] in CHIT_CHAT_REPLIES or is_library_reply(row["content"])
+        ):
             if kept and kept[-1]["role"] == "user":
                 kept.pop()
             continue

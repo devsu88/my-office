@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StringConstraints
 
-from app import addressee, answer, conversations, db, highlight, ingest, search
+from app import addressee, answer, conversations, db, highlight, ingest, library, search
 from app.config import Settings
 from app.llm import ChatModel, Embedder, LlamaChat, LlamaEmbedder, model_error_message
 
@@ -156,10 +156,11 @@ def create_app(
 
     def _answer_events(conn: sqlite3.Connection, conv_id: int, question: str) -> Iterator[str]:
         history, previous = conversations.context(conn, conv_id)
-        # FR-23: whether the question is for the assistant is decided while the search runs.
+        # FR-23, FR-24: whether the question is for the assistant or about the library is
+        # decided while the search runs.
         with ThreadPoolExecutor(max_workers=1) as pool:
             asked = pool.submit(
-                addressee.about_assistant,
+                addressee.classify,
                 chat,
                 question,
                 conversations.last_question(conn, conv_id),
@@ -170,9 +171,11 @@ def create_app(
                 hits = search.search(conn, embedder, question, previous=previous)
             except httpx.HTTPError as exc:
                 search_error = exc
-            for_assistant = asked.result()
-        if for_assistant:
+            category = asked.result()
+        if category == "assistente":
             events = iter([("final", answer.ASSISTANT_INFO_REPLY)])
+        elif category == "archivio":
+            events = iter([("final", library.reply(conn))])
         elif search_error is not None:
             log.warning("Embedding request failed while searching: %r", search_error)
             yield sse("error", model_error_message(search_error, "embedding"))
