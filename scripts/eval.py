@@ -58,9 +58,22 @@ def normalize(text: str) -> str:
     return " ".join(text.split())
 
 
-def upload_samples(client: httpx.Client, only: str | None = None) -> None:
-    """Upload samples/ (or just the file called `only`) and wait until they are indexed."""
-    paths = [p for p in sorted(SAMPLES.iterdir()) if only is None or p.name == only]
+# Only for the follow-up measurement (plan, task F): a library with a document about commands
+# makes the model answer "not found" to off-topic questions ("write a Python function"), which
+# AC-14 would count against the replies it is not measuring.
+FOLLOW_UP_ONLY = ("guida_strumenti_cli.pdf",)
+
+
+def upload_samples(
+    client: httpx.Client, only: str | None = None, skip: tuple[str, ...] = ()
+) -> None:
+    """Upload samples/ (or just the file called `only`, never one in `skip`) and wait until they
+    are indexed."""
+    paths = [
+        p
+        for p in sorted(SAMPLES.iterdir())
+        if (only is None or p.name == only) and p.name not in skip
+    ]
     if not paths:
         sys.exit(f"--only: no sample is called {only!r} (see samples/)")
     for path in paths:

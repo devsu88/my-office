@@ -25,7 +25,15 @@ import json
 import sys
 
 import httpx
-from eval import FIXED_REPLIES, GOLDEN, ask, new_conversation, score_answer, upload_samples
+from eval import (
+    FIXED_REPLIES,
+    FOLLOW_UP_ONLY,
+    GOLDEN,
+    ask,
+    new_conversation,
+    score_answer,
+    upload_samples,
+)
 
 KIND_OF_REPLY = {reply: kind for kind, reply in FIXED_REPLIES.items()}
 
@@ -52,7 +60,7 @@ def main() -> int:
         health = client.get("/api/health").json()
         if not (health["chat"] and health["embeddings"]):
             sys.exit(f"Models not reachable: {health} (start scripts/serve-models.sh)")
-        upload_samples(client, args.only)
+        upload_samples(client, args.only, skip=FOLLOW_UP_ONLY)
 
         for case in golden["out_of_scope"]:
             if args.only and case["kind"] == "no_answer":

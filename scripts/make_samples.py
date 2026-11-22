@@ -424,7 +424,7 @@ CHITCHAT_THEN_QUESTION = [
 # reply. "Perché non lo sai?" is different: it asks about the assistant (OUT_OF_SCOPE).
 UNANSWERABLE = [
     "Qual è il codice IBAN di Cartotecnica Esempio?",
-    "Intendevo i comandi del coding agent Zeta",  # "comandi", "agent": sounds like the assistant
+    "Intendevo i comandi del contratto di fornitura",  # a refusal that mentions "comandi"
 ]
 REFUSAL_FOLLOW_UPS = [
     "non ci sono?", "sicuro?", "davvero non c'è?", "controlla meglio", "non lo trovi?",
