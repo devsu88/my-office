@@ -28,11 +28,17 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--base-url", default="http://127.0.0.1:8000")
     parser.add_argument("--runs", type=int, default=20)
+    parser.add_argument("--only", nargs="+", help="measure only questions containing one of these")
     args = parser.parse_args()
     golden = json.loads(GOLDEN.read_text(encoding="utf-8"))
     cases = [  # (label, questions asked before the measured one, case)
         ("F", [c["first"]], c) for c in golden["follow_ups"]
     ] + [("H", c["history"], c) for c in golden["hard_follow_ups"]]
+
+    if args.only:
+        cases = [c for c in cases if any(text in c[2]["question"] for text in args.only)]
+        if not cases:
+            sys.exit(f"No follow-up question contains any of {args.only}")
 
     with httpx.Client(base_url=args.base_url, timeout=180) as client:
         health = client.get("/api/health").json()

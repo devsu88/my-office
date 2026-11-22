@@ -676,6 +676,57 @@
       "file": "procedura_rimborsi.md",
       "page": 1,
       "support": "scontrini e ricevute"
+    },
+    {
+      "history": [
+        "Quali comandi ha Quarzo?"
+      ],
+      "question": "E quelli di Xi?",
+      "facts": [
+        "/esporta"
+      ],
+      "file": "guida_strumenti_cli.pdf",
+      "page": 3,
+      "absent": [
+        "/salva",
+        "/apri",
+        "/pulisci",
+        "quarzo.example"
+      ],
+      "support": "/esporta esporta la sessione"
+    },
+    {
+      "history": [
+        "Quali comandi ha Xi?"
+      ],
+      "question": "E quelli di Quarzo?",
+      "facts": [
+        "/salva"
+      ],
+      "file": "guida_strumenti_cli.pdf",
+      "page": 1,
+      "absent": [
+        "/esporta",
+        "/riprendi",
+        "/ramo",
+        "xi-cli"
+      ],
+      "support": "/salva salva la sessione"
+    },
+    {
+      "history": [
+        "Come si installa Quarzo?"
+      ],
+      "question": "E Xi?",
+      "facts": [
+        "xi-cli"
+      ],
+      "file": "guida_strumenti_cli.pdf",
+      "page": 3,
+      "absent": [
+        "quarzo.example"
+      ],
+      "support": "pip install xi-cli"
     }
   ]
 }

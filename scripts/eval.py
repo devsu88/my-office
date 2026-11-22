@@ -103,7 +103,10 @@ def new_conversation(client: httpx.Client) -> int:
 
 def score_answer(message: dict, case: dict) -> tuple[bool, bool]:
     text = normalize(message["content"])
-    fact_ok = any(normalize(fact) in text for fact in case["facts"])
+    fact_ok = any(normalize(fact) in text for fact in case["facts"]) and not any(
+        normalize(word) in text
+        for word in case.get("absent", [])  # the other subject's words
+    )
     cited_ok = any(
         c["document_name"] == case["file"] and c["page"] == case["page"]
         for c in message["citations"]
