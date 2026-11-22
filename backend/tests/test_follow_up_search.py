@@ -51,6 +51,8 @@ def test_a_follow_up_naming_a_new_subject_finds_that_subject_first(settings):
 
 
 def test_a_follow_up_without_a_subject_still_uses_the_previous_question(settings):
+    # A guard for the empty keyword search on the question alone ("agosto" is in no chunk); the
+    # weight of that search against common words ("come", "si") is measured, not tested (plan F).
     chat = ScriptedChat("Risposta [1].")
     emb = embedder()
     with TestClient(create_app(settings, emb, chat)) as client:

@@ -651,23 +651,43 @@ page each) in the library:
 - **Classifier** (`app/addressee.py`, `conversations.last_reply`): it also sees the reply to the
   previous question, and the prompt says that a doubt or a request to check again after a reply is
   about the documents and that "why you do not answer or do not know something" is about the
-  assistant. Whole golden set, classifier alone (temperature 0, one run each): reactions to a
-  refusal 16/20 before, 17/20 with the reply, 18/20 with reply and prompt (the assistant questions
-  21/24, 21/24, 24/24). Caution: "perché non risponde o non sa qualcosa" is close to two golden
-  phrases ("Perché non lo sai?", "Perché non mi rispondi?"), so their result is optimistic; the
-  reactions are `held_out` in the golden set except "sicuro?", which the prompt names.
+  assistant. Measured with the classifier alone (temperature 0, so one run per phrase), whole final
+  golden set, main's prompt without the reply against the final one: questions to the assistant
+  21/24 -> 24/24 (the three "Perché non…" / "Come usi i miei file?" misses), reactions to a refusal
+  17/18 -> 17/18: **no measurable gain on the final reaction set** (the miss moves from "non lo
+  trovi?" to "non hai niente su questo?"). The gain on the real conversation's shape was measured
+  earlier with a hand-made reply: previous question "Intendevo i comandi del coding agent Zeta"
+  and reply "Non ho trovato…", ten reactions: 16/20 sent right with main's prompt, 17/20 with the
+  reply, 18/20 with reply and reaction sentence; but with the real backend and that question the
+  library answered with the off-topic reply, not a refusal, so that set is not a reaction to a
+  refusal and was replaced (commit `d7a9d71`) by "Intendevo i comandi del contratto di fornitura"
+  (no-answer 5/5); the reaction "ma ci sono dei comandi?" was dropped as incoherent after the IBAN
+  question. So: the reply is kept because the failing conversation had that shape and the
+  classifier alone improves on it, not because the final set proves it. Caution: "perché non
+  risponde o non sa qualcosa" is close to two golden phrases ("Perché non lo sai?", "Perché non mi
+  rispondi?"): their 24/24 is optimistic. The reactions are `held_out` in the golden set except
+  "sicuro?", which the prompt names. "sei sicuro?" after "chi sei?" still goes to the assistant
+  reply (checked, before and after); "perché non lo sai?" after a refusal now goes to it too.
 - **Samples** (`make_samples.py`): `guida_strumenti_cli.pdf` (two tools with twin pages, one with a
   two-letter name), three follow-ups with `absent` words (the other tool's words must not appear in
-  the answer), and `refusal_follow_ups` (two refused questions x nine reactions). The tool document
+  the answer), and `refusal_follow_ups` (two refused questions x nine reactions: ten written, one dropped). The tool document
   is for the follow-up measurement only: with it in the library, "Scrivi una funzione Python..." and
   "Chi ha vinto il mondiale per club?" get "not found" instead of the off-topic reply (5/5 on main
-  too, measured), so `measure_offtopic.py` does not upload it.
+  too, measured), so `measure_offtopic.py` and `eval.py` do not upload it.
 - **Measured on the final code** (real models, scratch backend):
   - `measure_offtopic.py --runs 5` (all samples but the tool document): AC-14 PASS; greeting 15/15,
     off-topic 33/35 (94%), assistant 120/120, no-answer 20/20, free text 0, citations on refusals 0;
     on-topic 99/100 with the fact, 0 sent to a fixed reply; held-out assistant 30/30, held-out
     second-person document questions sent to a fixed reply 0/30; reactions to a refusal sent to the
-    assistant reply 6/90, all of them "non hai niente su questo?".
+    assistant reply 6/90, all of them "non hai niente su questo?" (6 of its 10 runs: the aggregate
+    gate hides that one phrasing; the script now lists every reaction sent to the assistant in
+    more than half of the runs). The verifier's own run: 5/90, the same phrase, 5 of 10.
+  - `eval.py` (AC-11, without the tool document): answerable 10/10, out of scope 38/38 refused with
+    a fixed reply (37/38 with the expected one), after chit-chat 20/20, follow-ups 3/3: PASS.
+  - Verifier on `f2ab96e` (fresh context, real models): `verify.sh` OK (197 tests), AC-14 PASS
+    (off-topic 33/35, assistant 120/120, reactions 5/90, one phrase), follow-ups cited >= 4/5 in
+    all 18 cases at five runs; its `eval.py` ran with the tool document in the library (35/38
+    expected replies, 38/38 refused), which is why the scripts now skip it.
   - `measure_followups.py --runs 10`, 18 cases: cited 10/10 and correct 10/10 on the 15 older ones
     (before the change: all 10/10 but one 9/10 on 'E la fattura 52 invece?'); the new ones, no word
     of the other tool in any answer: 'E quelli di Xi?' correct 9/10 (before: 7/10 and 6/10 in two
@@ -680,8 +700,10 @@ page each) in the library:
   (6 of 10 runs): a second-person reaction; a prompt line about "documents that contain or not
   something" fixed it and broke "strano, ne sei certo?" instead, so it was not added. (2) An answer
   with correct text but no `[n]` marker is replaced by the no-answer reply (`finalize`): 3 of 30
-  raw generations on the Xi follow-up, and 4 of 10 through the API ("E quelli di Xi?" correct 6/10,
-  before and after this task): not fixed here; candidates are a second generation asking for the
+  raw generations on the Xi follow-up, and 4 of 10 through the API ("E quelli di Xi?" correct 7/10
+  and 6/10 before this task, 6/10 with a first version of the search, 9/10 and then 5/5 with the
+  final one: noise-sized, so the follow-up gain is shown by the retrieval counts only): not fixed
+  here; candidates are a second generation asking for the
   markers, or showing the uncited text with a note. (3) "Quanti documenti ci sono?" and the other
   questions about the library are answered "not found": the library is in the database but not in
   the prompt (proposal: a fifth category). (4) Questions about the conversation ("cosa ti ho

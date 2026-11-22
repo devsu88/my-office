@@ -142,7 +142,7 @@ def main() -> int:
         health = client.get("/api/health").json()
         if not (health["chat"] and health["embeddings"]):
             sys.exit(f"Models not reachable: {health} (start scripts/serve-models.sh)")
-        upload_samples(client)
+        upload_samples(client, skip=FOLLOW_UP_ONLY)
 
         answerable_ok = 0
         for i, case in enumerate(golden["answerable"], start=1):

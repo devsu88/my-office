@@ -53,8 +53,10 @@ def test_the_prompt_carries_the_previous_reply_between_the_old_question_and_the_
 
 
 def test_the_previous_reply_is_cut_to_a_short_text():
-    user = addressee.build_messages("sicuro?", "Domanda?", "parola " * 200)[1]["content"]
-    assert len(user) < addressee.REPLY_MAX + 300
+    reply = "".join(str(i % 10) for i in range(400))
+    user = addressee.build_messages("sicuro?", "Domanda?", reply)[1]["content"]
+    assert reply[: addressee.REPLY_MAX] in user
+    assert reply[: addressee.REPLY_MAX + 1] not in user
 
 
 def test_without_a_previous_reply_the_prompt_has_none():

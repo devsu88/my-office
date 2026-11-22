@@ -115,6 +115,7 @@ def main() -> int:
 
         print()
         reacted_wrong = reacted_total = 0
+        weak_reactions: list[str] = []
         for case in golden["refusal_follow_ups"]:
             got = collections.Counter()
             for _ in range(args.runs):
@@ -125,6 +126,8 @@ def main() -> int:
                 got[KIND_OF_REPLY.get(message["content"], "answer")] += 1
             reacted_total += args.runs
             reacted_wrong += got["about_assistant"]
+            if got["about_assistant"] > 0.5 * args.runs:
+                weak_reactions.append(case["question"])
             print(f"after a refusal {case['question']!r}: {dict(got)}")
 
     print()
@@ -152,6 +155,10 @@ def main() -> int:
     print(
         f"reactions to a refusal sent to the assistant reply: {reacted_wrong}/{reacted_total} "
         "(the gate, at most 10%: they are about the documents; only 'sicuro?' is in the prompt)"
+    )
+    print(
+        "reactions sent to the assistant reply in more than half of the runs: "
+        f"{weak_reactions or 'none'}"
     )
     if held["assistant_runs"]:
         print(

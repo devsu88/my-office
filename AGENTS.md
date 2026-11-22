@@ -82,7 +82,7 @@ needed). End-to-end: `e2e/*.e2e.ts` (`npm run e2e`, which builds first): the sys
   throwaway `DATA_DIR=$(mktemp -d)` and run `uv run scripts/eval.py`. Target: ≥ 8/10 answered, and every out-of-scope message refused
   with one of the four fixed replies (no-answer, off-topic, about-the-assistant, greeting).
   `uv run scripts/measure_followups.py --runs 20` measures how often follow-ups keep their citations.
-  `uv run scripts/measure_offtopic.py --runs 5` scores the greeting / off-topic / about-the-assistant / no-answer replies (AC-14);
+  `uv run scripts/measure_offtopic.py --runs 5` scores the greeting / off-topic / about-the-assistant / no-answer replies and the reactions to a refusal (AC-14; it and `eval.py` skip `guida_strumenti_cli.pdf`, a follow-up-only sample);
   `--only curriculum_elena_marchi.pdf` runs it on a library of one document.
   `cd backend && uv run python ../scripts/measure_highlights.py --runs 3` scores the supporting-sentence
   pick (FR-22) against the golden set's `support` labels (`SUPPORT` in `make_samples.py`).
