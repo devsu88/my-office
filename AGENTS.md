@@ -34,6 +34,10 @@ a committed artifact that the next stage reads; do not skip ahead.
 
 When Claude repeats the same mistake twice, add a correction to this file. Keep this file under a page.
 
+Claims about model behavior (code comments, spec rationale, commit bodies, plan) say only what a
+measurement shows, with its numbers; when the measurement shows a trade-off, the same text states
+it. This was overclaimed twice (tasks F and G).
+
 `AGENTS.md` mirrors this file for other coding agents: apply every change to both files in the same
 commit. Only the first three lines differ (the verification command checks this).
 
