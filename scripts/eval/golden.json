@@ -325,6 +325,36 @@
       "question": "quanti documenti hai?",
       "kind": "library",
       "held_out": true
+    },
+    {
+      "question": "quante pagine contiene il contratto?",
+      "kind": "library",
+      "held_out": true
+    },
+    {
+      "question": "quanti documenti contiene la libreria?",
+      "kind": "library",
+      "held_out": true
+    },
+    {
+      "question": "quali file si trovano nell'archivio?",
+      "kind": "library",
+      "held_out": true
+    },
+    {
+      "question": "dove trovo la lista dei documenti?",
+      "kind": "library",
+      "held_out": true
+    },
+    {
+      "question": "mi spieghi quali documenti hai?",
+      "kind": "library",
+      "held_out": true
+    },
+    {
+      "question": "di quali documenti stiamo parlando?",
+      "kind": "library",
+      "held_out": true
     }
   ],
   "follow_ups": [

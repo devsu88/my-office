@@ -74,6 +74,8 @@ def main() -> int:
                     ask(client, conv_id, before)
                 message = ask(client, conv_id, case["question"])
                 kind = kind_of_reply(message["content"]) or "other"
+                if kind == "library" and message["citations"]:
+                    kind = "other"  # a model answer that happens to open like the list
                 got[kind] += 1
                 if kind == "library":
                     if case["kind"] != "library":

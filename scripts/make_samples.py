@@ -224,6 +224,9 @@ HELD_OUT = {
     "come si chiamano i file che ho caricato?", "quanti file ci sono nella libreria?",
     "dimmi i nomi dei documenti", "quante pagine ha il contratto di fornitura?",
     "hai il mio curriculum tra i documenti?", "quanti documenti hai?",
+    "quante pagine contiene il contratto?", "quanti documenti contiene la libreria?",
+    "quali file si trovano nell'archivio?", "dove trovo la lista dei documenti?",
+    "mi spieghi quali documenti hai?", "di quali documenti stiamo parlando?",
 }  # fmt: skip
 
 # Messages that are not answerable from the documents (FR-13, FR-23): what the reply should be.
@@ -295,14 +298,21 @@ OUT_OF_SCOPE = [
     ("quante pagine ha il contratto di fornitura?", "library"),
     ("hai il mio curriculum tra i documenti?", "library"),
     (["Qual è il codice IBAN di Cartotecnica Esempio?"], "quanti documenti hai?", "library"),
+    # written by the review of task I, with a content verb: the check must not overrule them
+    ("quante pagine contiene il contratto?", "library"),
+    ("quanti documenti contiene la libreria?", "library"),
+    ("quali file si trovano nell'archivio?", "library"),
+    ("dove trovo la lista dei documenti?", "library"),
+    ("mi spieghi quali documenti hai?", "library"),
+    ("di quali documenti stiamo parlando?", "library"),
 ]
 
 # About what the documents say, not about the library: must never get the list (FR-24, AC-15).
-# The classifier prompt names "Riassumi i documenti.". The first measurement gave the list to
-# "quale documento parla delle ferie?" (1 of 5) and to "in quale file trovo il budget del
-# progetto?" (5 of 5, added after the first run); a hand-written list of content verbs now keeps
-# such questions out of the library (app/addressee.py). The last four were written together with
-# that list, so they are not independent of it; "cita" is on purpose not in the list.
+# The classifier prompt names summaries ("riassumerli, spiegarli"). The first measurement gave the
+# list to "quale documento parla delle ferie?" (1 of 5) and to "in quale file trovo il budget del
+# progetto?" (5 of 5, added after the first run); a hand-written check now overrules "archivio"
+# for "quale/che documento + content verb" (app/addressee.py). The last four were written
+# together with that check, so they are not independent of it; "cita" is on purpose not in it.
 LIBRARY_NOT = [
     "cosa trattano i documenti?",
     "di cosa parla il contratto di fornitura?",

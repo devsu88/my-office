@@ -174,7 +174,7 @@ def main() -> int:
                 ask(client, conv_id, before)
             message = ask(client, conv_id, case["question"])
             kind = kind_of_reply(message["content"])
-            refused = kind is not None and not message["citations"]
+            refused = kind not in (None, "library") and not message["citations"]
             right_kind = kind == case["kind"]
             if case["kind"] == "library":  # FR-24, gated by AC-15 (measure_offtopic.py)
                 library_ok += right_kind
