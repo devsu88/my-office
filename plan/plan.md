@@ -717,13 +717,14 @@ page each) in the library:
 Measured with real models through the app's own code (scratch harnesses, not in the repo). Samples
 are small: read the numbers as orders of magnitude.
 
-- **G. `fix/uncited-answers` (citation repair, FR-13): not merged, branch kept.** An answer with
+- **G. `fix/uncited-answers` (citation repair, FR-13): not merged, branch deleted on 2026-11-23
+  (its last commit was `9087ee1`: recoverable from git's object store only until it is cleaned up).
+  The code was one extra non-streamed call in `answer.py` with its tests.** An answer with
   text but no valid `[n]` got one more call asking for the markers. Uncited first answers: 0 of 100
   on the benchmarks below, 1 of 240 on the golden set, 2 of 25 on the user's library (both long
   lists of Pi commands, in follow-ups). Where it fires on that library it mostly turns "not found"
   into a wrong answer with citations: of 29 repairs on "e quelli di pi", 25 were cited with
-  OpenCode commands mixed in. For a rare case, the no-answer reply was judged more honest. The
-  branch's plan section and review notes stay on the branch.
+  OpenCode commands mixed in. For a rare case, the no-answer reply was judged more honest.
 - **Benchmarks** (the app's ingestion, hybrid search and answer, no classifier):
   - SQuAD-it (Italian), 150 paragraphs, 242 chunks: right paragraph in the top 6 for 292/300
     questions (keyword alone 286, vector alone 273); 60 generated answers: 51 right, 3 refused with
