@@ -1,26 +1,68 @@
 # my-office
 
-A local-first document assistant. You upload PDFs, `.txt` and `.md` files, ask questions in Italian,
-and get answers grounded **only** in your documents, each with a citation (file and page) that
-opens the original. Everything runs on your machine: the language model and the embedding model
-are served by [llama.cpp](https://github.com/ggml-org/llama.cpp), and the only network access is
-the one-time model download.
+Private AI for your paperwork: documents and cited answers, all running locally with llama.cpp.
+
+You upload PDFs, `.txt` and `.md` files, ask questions in Italian, and get answers grounded **only**
+in your documents, each with a citation (file and page) that opens the original. The only network
+access is the one-time model download.
+
+> **Early stage.** A personal prototype, tested on one machine: Ubuntu 20.04, RTX 2070 (8 GB VRAM),
+> 16 GB RAM. Small local models make mistakes: every answer cites its source so you can check it.
 
 Inspired by [mfranzon/local-office](https://github.com/mfranzon/local-office); this is an
 independent implementation. The UI is in Italian only.
 
+![A cited answer: the chip opens the passage in the side panel, with the supporting sentences marked](docs/screenshots/chat.png)
+
+![The documents page: upload and the state of each file](docs/screenshots/documents.png)
+
 ## What it does
 
-- Indexes digital PDFs (scans are not supported yet), `.txt` and `.md` files, up to 50 MB each.
-  Text files may be UTF-8, UTF-16 with a BOM, or Windows-1252.
-- Hybrid search (SQLite FTS5 plus vector search with sqlite-vec) over page-sized chunks.
-- Streams the answer, with numbered citations such as `[1] fattura.pdf, p. 2`. Clicking a citation
-  opens the PDF at that page. When the documents don't hold the answer, it says so.
-- Saves conversations: reopen one and continue it, with follow-up questions.
+- **Documents.** Drop in digital PDFs (scans are not supported yet), `.txt` and `.md` files, up to
+  50 MB each. Text files may be UTF-8, UTF-16 with a BOM, or Windows-1252.
+- **Ask.** Answers stream in, with numbered citations such as `[1] fattura.pdf, p. 2`. Clicking a
+  citation opens the PDF at that page and marks the sentence that supports the answer, as a hint
+  (the whole passage is shown when no sentence can be picked). When the documents don't hold the
+  answer, it says so instead of making one up.
+- **Conversations.** They are saved: reopen one and continue it, with follow-up questions.
+- **Chit-chat and the library.** Greetings, off-topic questions and questions to the assistant get a
+  fixed reply, and "how many documents are there?" gets the list of your documents with their
+  pages, without calling the model.
+
+## Models
+
+| Role | Model | Size on disk |
+|---|---|---|
+| Answers, chat, classifying the question | Qwen3.5-4B (Q4_K_M) | 2.7 GB |
+| Search index (embeddings) | Qwen3-Embedding-0.6B (Q8_0) | 0.6 GB |
+
+Both are Apache-2.0 and are downloaded once into `models/` (about 3.4 GB). `vendor/` and `models/`
+are not committed.
+
+GPU memory, measured with `nvidia-smi` on the RTX 2070 (chat servers started with
+`scripts/serve-models.sh`: context 8192 for chat, 2048 for embeddings):
+
+| State | VRAM used |
+|---|---|
+| Both servers idle | 4.4 GB (chat 3.3 GB, embeddings 1.1 GB) |
+| Peak while `scripts/eval.py` ran (it uploads nine documents and asks its whole question set) | 4.6 GB |
+
+That leaves about 3.5 GB of the card's 8 GB free. One run, one machine, a reading every
+half second: read it as an order of magnitude. The 16 GB RAM is not measured here.
+
+## How it works
+
+- **Backend:** Python, FastAPI, SQLite with FTS5 and sqlite-vec (one file).
+- **Frontend:** React and Vite, served by the backend from `frontend/dist`.
+- **Inference:** two `llama-server` processes from llama.cpp, one for chat and one for embeddings,
+  bound to the local machine only.
+- **Ingestion:** pages are split into chunks of about 800 characters, never across two pages, and
+  each chunk is embedded and indexed for keywords.
+- **Search:** keyword and vector search are fused with Reciprocal Rank Fusion; the top 6 chunks go
+  to the model as numbered sources.
+- **Citations:** the model cites sources as `[n]`; the backend turns them into file and page links.
 
 ## Requirements
-
-Developed and tested on Ubuntu 20.04 with an RTX 2070 (8 GB VRAM), 16 GB RAM and CUDA 12.2.
 
 - An NVIDIA GPU with the CUDA toolkit (`nvcc`) to build llama.cpp.
 - About 3.4 GB of disk for the two models, plus a few hundred MB for the llama.cpp build.
@@ -28,6 +70,9 @@ Developed and tested on Ubuntu 20.04 with an RTX 2070 (8 GB VRAM), 16 GB RAM and
 - Node 22.12 or newer. The repo pins Node 26.12.1 in `.nvmrc`; with [nvm](https://github.com/nvm-sh/nvm)
   run `nvm install && nvm use` in the repo root.
 - Google Chrome, only for the end-to-end tests.
+
+Only the setup above has been tested. There is no installer, and macOS, Windows and CPU-only
+machines have not been tried.
 
 ## Setup
 
@@ -42,9 +87,6 @@ scripts/download_models.sh
 (cd backend && uv sync)
 (cd frontend && nvm use && npm ci && npm run build)
 ```
-
-The models are Qwen3.5-4B (Q4_K_M, 2.7 GB) for chat and Qwen3-Embedding-0.6B (Q8_0, 0.6 GB) for
-embeddings, both Apache-2.0. `vendor/` and `models/` are not committed.
 
 ## Run
 
@@ -62,8 +104,7 @@ cd backend && uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 Open <http://127.0.0.1:8000>, upload your documents on the **Documenti** page, wait for them to
-become **Pronto**, then ask on the **Chat** page. The backend serves the built frontend from
-`frontend/dist`.
+become **Pronto**, then ask on the **Chat** page.
 
 Your data (the SQLite database and the uploaded files) lives in `~/.local/share/my-office`.
 
@@ -98,28 +139,36 @@ documents can't be sent to another host by mistake. `scripts/serve-models.sh` al
   ```
 
   The target is at least 8 of 10 correct answers with the right page, and every out-of-scope
-  message refused with a fixed reply (a greeting gets the greeting, an unrelated question the
-  off-topic reply, a question to the assistant its own reply, a question the documents cannot
-  answer "not found"). `samples/` holds the Italian sample documents;
-  `uv run scripts/make_samples.py` regenerates them.
+  message refused with a fixed reply. `samples/` holds the Italian sample documents;
+  `uv run scripts/make_samples.py` regenerates them. The other measurements (`measure_offtopic.py`,
+  `measure_followups.py`, `measure_highlights.py`) are described in `CLAUDE.md`.
 
-## Layout
+### Layout
 
 | Path | Contents |
 |---|---|
 | `backend/` | FastAPI app (`app/`) and its tests (`tests/`) |
 | `frontend/` | React and Vite single-page app, Vitest tests, Playwright tests (`e2e/`) |
-| `scripts/` | llama.cpp build, model download and serving, `verify.sh`, the evaluation |
-| `samples/` | The Italian sample documents (the evaluation's golden questions are in `scripts/eval/`) |
+| `scripts/` | llama.cpp build, model download and serving, `verify.sh`, the evaluations |
+| `samples/` | The Italian sample documents (the golden questions are in `scripts/eval/`) |
 | `intent/`, `spec/`, `plan/` | The intent, specification and plan the project was built from |
 
-## How it was built
+### How it was built
 
 The project follows the [AI-native SDLC playbook](https://claude.com/resources/articles/the-ai-native-sdlc-playbook)
 with Claude Code: intent, then spec, plan, build with tests, and review. `CLAUDE.md` and
 `AGENTS.md` (kept identical) tell coding agents how to work in the repo, `REVIEW.md` is the review
 policy, and `.claude/agents/verifier.md` is a subagent that runs the checks and the real app on a
 branch before it is merged.
+
+## Known limitations
+
+- Small models make mistakes. Measured on the sample documents, not on yours: see `plan/plan.md`
+  for the numbers and for the cases that still fail (for example, follow-ups that mix up two
+  similar documents, and a wrong page count when asked about one document's pages).
+- Digital PDFs only: scanned pages give no text.
+- Italian only, for the UI and for the replies.
+- One user, one machine.
 
 ## Not supported yet
 
