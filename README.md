@@ -12,6 +12,10 @@ access is the one-time model download.
 Inspired by [mfranzon/local-office](https://github.com/mfranzon/local-office); this is an
 independent implementation. The UI is in Italian only.
 
+![A cited answer: the chip opens the passage in the side panel, with the supporting sentences marked](docs/screenshots/chat.png)
+
+![The documents page: upload and the state of each file](docs/screenshots/documents.png)
+
 ## What it does
 
 - **Documents.** Drop in digital PDFs (scans are not supported yet), `.txt` and `.md` files, up to
@@ -34,6 +38,17 @@ independent implementation. The UI is in Italian only.
 
 Both are Apache-2.0 and are downloaded once into `models/` (about 3.4 GB). `vendor/` and `models/`
 are not committed.
+
+GPU memory, measured with `nvidia-smi` on the RTX 2070 (chat servers started with
+`scripts/serve-models.sh`: context 8192 for chat, 2048 for embeddings):
+
+| State | VRAM used |
+|---|---|
+| Both servers idle | 4.4 GB (chat 3.3 GB, embeddings 1.1 GB) |
+| Peak while `scripts/eval.py` ran (it uploads nine documents and asks its whole question set) | 4.6 GB |
+
+That leaves about 3.5 GB of the card's 8 GB free. One run, one machine, a reading every
+half second: read it as an order of magnitude. The 16 GB RAM is not measured here.
 
 ## How it works
 
