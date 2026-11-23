@@ -846,14 +846,14 @@ retrieval happened to bring the cover pages.
 
 ### At the end: licence and CI
 
-Done last, once A and B are merged, because both need the user's decisions and neither blocks
-the others.
-- **Licence:** the user picks it (for example MIT or Apache-2.0); then a `LICENSE` file and one
-  line in the README. The models are Apache-2.0 and `sqlite-vec`, `pypdf` and the other
-  dependencies keep their own licences, so check them against the chosen one first.
-- **Remote and CI:** the user creates the remote (the repo has none), and pushes only with an
-  explicit go-ahead. Then the workflow described under "Out of this plan": `npm ci` and
-  `scripts/verify.sh` on every push and pull request.
+- **Licence (done, `docs/license`):** MIT, chosen by the user, copyright "devsu88" (the git author),
+  2026. Checked against the dependencies first: FastAPI and React MIT, sqlite-vec MIT or Apache-2.0,
+  uvicorn, httpx and pypdf BSD-3-Clause, python-multipart Apache-2.0, the IBM Plex fonts SIL OFL
+  (their `OFL.txt` is in the repo), the models Apache-2.0. All are compatible with MIT. `LICENSE`
+  at the root and a License section in the README.
+- **Remote and CI (open):** the user asked for the GitHub repository to be created; the name,
+  visibility and the first push wait for the user's explicit go-ahead. Then the workflow described
+  under "Out of this plan": `npm ci` and `scripts/verify.sh` on every push and pull request.
 
 ## Verification (each slice + end to end)
 
