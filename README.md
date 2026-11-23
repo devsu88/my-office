@@ -174,3 +174,11 @@ branch before it is merged.
 
 OCR for scanned PDFs and photos, Word, Excel and PowerPoint files, folder sync, several users, and
 UI languages other than Italian.
+
+## License
+
+[MIT](LICENSE). The dependencies keep their own licences, all permissive: FastAPI, React and
+sqlite-vec (MIT, also Apache-2.0), uvicorn, httpx and pypdf (BSD-3-Clause), python-multipart
+(Apache-2.0). The IBM Plex fonts in `frontend/src/fonts` are under the SIL Open Font License
+(`OFL.txt` next to them). The models are Apache-2.0 (see Models above) and are downloaded, not
+shipped in this repository.
