@@ -8,12 +8,17 @@ from urllib.parse import urlsplit
 DEFAULT_STATIC_DIR = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
 
+# Service names of the llama-servers on Docker Compose's private network.
+# They resolve only inside that network, never from outside the host.
+COMPOSE_MODEL_HOSTS = frozenset({"llama-chat", "llama-embed"})
+
+
 def is_loopback_url(url: str) -> bool:
     parts = urlsplit(url)
     host = parts.hostname or ""
     if parts.scheme not in {"http", "https"} or not host:
         return False
-    if host == "localhost":
+    if host == "localhost" or host in COMPOSE_MODEL_HOSTS:
         return True
     try:
         return ipaddress.ip_address(host).is_loopback
@@ -29,11 +34,13 @@ class Settings:
     static_dir: Path = DEFAULT_STATIC_DIR
 
     def __post_init__(self) -> None:
-        # NFR-1: the backend only ever talks to llama-servers on this machine.
+        # NFR-1: the backend only ever talks to llama-servers on this machine,
+        # or to the llama-server services on Compose's private network.
         for name, url in (("EMBED_URL", self.embed_url), ("CHAT_URL", self.chat_url)):
             if not is_loopback_url(url):
                 raise ValueError(
                     f"{name} must point to a loopback host (127.0.0.1, ::1, localhost)"
+                    " or a Compose model service (llama-chat, llama-embed)"
                 )
 
     @property

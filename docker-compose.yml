@@ -1,0 +1,130 @@
+# BOZZA — docker-compose.yml per my-office (passo 1 del piano prodotto)
+# Stato: bozza aggiornata il 2026-12-09 dopo la scelta della Strada A.
+# Nomi dei modelli e flag verificati contro gli script del repo (commit 5c8a681):
+# download_models.sh, serve-models.sh, build_llama.sh, backend/app/config.py.
+# NON è ancora stata testata e NON va committata così com'è.
+# Aggiornata 2026-12-09: i due servizi condividono la GPU 0 (device_ids: ['0'])
+# invece di prenotarne una ciascuno (count: 1), che su un host con una sola
+# GPU faceva fallire la seconda prenotazione. Su RunPod Compose NON è
+# supportato: questo file va testato sulla macchina con GPU (RTX 2070).
+# Repo: https://github.com/Devsu88/my-office (MIT, commit 5c8a681, 2026-12-09)
+# Piano: workspace/goals/entrata-extra-online-di-qualche-centinaio-di-euro/files/piano-my-office-prodotto.md
+#
+# Fatti verificati dal README (letto il 2026-12-09):
+# - Backend: Python FastAPI + SQLite (FTS5, sqlite-vec), servito su 127.0.0.1:8000,
+#   serve anche il frontend React+Vite compilato (frontend/dist).
+# - Inferenza: due processi llama-server — chat su 127.0.0.1:8081 (contesto 8192),
+#   embedding su 127.0.0.1:8082 (contesto 2048).
+# - Modelli (Apache-2.0, ~3,4 GB in models/): Qwen3.5-4B Q4_K_M (2,7 GB) per le
+#   risposte, Qwen3-Embedding-0.6B Q8_0 (0,6 GB) per la ricerca.
+# - Setup manuale oggi: scripts/build_llama.sh (build llama.cpp con CUDA in
+#   vendor/bin), scripts/download_models.sh, (cd backend && uv sync),
+#   (cd frontend && npm ci && npm run build); avvio: scripts/serve-models.sh
+#   + `uv run uvicorn app.main:app --host 127.0.0.1 --port 8000`.
+# - Dati (DB SQLite + file caricati) in DATA_DIR, default ~/.local/share/my-office.
+# - Requisiti: GPU NVIDIA + CUDA (nvcc), Python 3.12+, uv, Node 22.12+
+#   (.nvmrc fissa Node 26.12.1), ~3,4 GB per i modelli. Testato solo su
+#   Ubuntu 20.04 + RTX 2070 (8 GB VRAM, 4,4 GB a riposo).
+#
+# STRADA SCELTA (2026-12-09): A — tre servizi, modifica al backend.
+# Il controllo è in backend/app/config.py, funzione is_loopback_url():
+# accetta solo localhost o IP di loopback, altrimenti Settings solleva
+# ValueError. Modifica proposta (vedi patch-config-bozza.md): consentire
+# anche gli host esatti "llama-chat" e "llama-embed" — solo quelli, nessun
+# altro host esterno — perché restano nella rete privata di Compose.
+#
+# VERIFICATO dagli script del repo (commit 5c8a681):
+# - Modelli: unsloth/Qwen3.5-4B-GGUF | Qwen3.5-4B-Q4_K_M.gguf
+#            Qwen/Qwen3-Embedding-0.6B-GGUF | Qwen3-Embedding-0.6B-Q8_0.gguf
+# - Chat: llama-server -m <chat> -ngl 99 -c 8192 --jinja --reasoning-budget 0
+# - Embed: llama-server -m <embed> -ngl 99 -c 2048 -b 2048 -ub 2048
+#          --embedding --pooling last
+# - Build: llama.cpp LLAMA_TAG v1.0.0, CUDA_ARCH 75 (RTX 2070), cmake >=3.18
+#   via uvx, GGML_CUDA=ON, DLLAMA_OPENSSL=OFF, senza UI precompilata.
+
+services:
+  llama-chat:
+    # TODO: Dockerfile.llama — base CUDA, build llama.cpp (o riusa
+    # scripts/build_llama.sh) e copia vendor/bin/llama-server.
+    build:
+      context: .
+      dockerfile: Dockerfile.llama
+    # Modello chat: Qwen3.5-4B Q4_K_M (2,7 GB). Nome file esatto da confermare
+    # in scripts/download_models.sh.
+    command: >
+      llama-server -m /models/Qwen3.5-4B-Q4_K_M.gguf
+      --host 0.0.0.0 --port 8081 -ngl 99 -c 8192 --jinja --reasoning-budget 0
+    ports:
+      - "127.0.0.1:8081:8081"  # solo loopback dell'host, come oggi
+    volumes:
+      - ./models:/models:ro
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ['0']
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:8081/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  llama-embed:
+    build:
+      context: .
+      dockerfile: Dockerfile.llama
+    # Modello embedding: Qwen3-Embedding-0.6B Q8_0 (0,6 GB). Nome file esatto
+    # da confermare in scripts/download_models.sh.
+    command: >
+      llama-server -m /models/Qwen3-Embedding-0.6B-Q8_0.gguf
+      --host 0.0.0.0 --port 8082 -ngl 99 -c 2048 -b 2048 -ub 2048 --embedding --pooling last
+    ports:
+      - "127.0.0.1:8082:8082"
+    volumes:
+      - ./models:/models:ro
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ['0']
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:8082/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  app:
+    # TODO: Dockerfile.app — Python 3.12 + uv (backend, `uv sync`) e Node
+    # (frontend: `npm ci && npm run build`), poi uvicorn su :8000.
+    # I modelli NON vanno in questa immagine: al primo avvio uno script di
+    # entrypoint lancia scripts/download_models.sh nel volume condiviso
+    # (chiede conferma oggi — in container va reso non interattivo).
+    build:
+      context: .
+      dockerfile: Dockerfile.app
+    environment:
+      DATA_DIR: /data
+      # Vedi nota sopra: richiede la modifica A al controllo localhost.
+      CHAT_URL: http://llama-chat:8081
+      EMBED_URL: http://llama-embed:8082
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - my-office-data:/data       # DB SQLite + documenti caricati
+      - ./models:/models:ro
+    depends_on:
+      llama-chat:
+        condition: service_healthy
+      llama-embed:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  my-office-models:  # ~3,4 GB, scaricati una volta al primo avvio
+  my-office-data:    # sostituisce ~/.local/share/my-office
