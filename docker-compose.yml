@@ -43,7 +43,25 @@
 #   via uvx, GGML_CUDA=ON, DLLAMA_OPENSSL=OFF, senza UI precompilata.
 
 services:
+  # CORREZIONE 2026-12-11 — deadlock al primo avvio: con il volume modelli
+  # vuoto, llama-chat/llama-embed non possono partire (modelli assenti) e
+  # app, che dovrebbe scaricarli via entrypoint, aspettava llama healthy
+  # con il volume montato :ro. Questo servizio one-shot usa l'immagine
+  # app: l'entrypoint scarica i modelli mancanti nel volume (rw) ed
+  # esegue "true". I servizi llama partono solo a download completato.
+  models-init:
+    build:
+      context: .
+      dockerfile: Dockerfile.app
+    command: ["true"]
+    volumes:
+      - my-office-models:/models
+    restart: "no"
+
   llama-chat:
+    depends_on:
+      models-init:
+        condition: service_completed_successfully
     # TODO: Dockerfile.llama — base CUDA, build llama.cpp (o riusa
     # scripts/build_llama.sh) e copia vendor/bin/llama-server.
     build:
@@ -57,7 +75,7 @@ services:
     ports:
       - "127.0.0.1:8081:8081"  # solo loopback dell'host, come oggi
     volumes:
-      - ./models:/models:ro
+      - my-office-models:/models:ro
     deploy:
       resources:
         reservations:
@@ -73,6 +91,9 @@ services:
     restart: unless-stopped
 
   llama-embed:
+    depends_on:
+      models-init:
+        condition: service_completed_successfully
     build:
       context: .
       dockerfile: Dockerfile.llama
@@ -84,7 +105,7 @@ services:
     ports:
       - "127.0.0.1:8082:8082"
     volumes:
-      - ./models:/models:ro
+      - my-office-models:/models:ro
     deploy:
       resources:
         reservations:
@@ -117,7 +138,7 @@ services:
       - "127.0.0.1:8000:8000"
     volumes:
       - my-office-data:/data       # DB SQLite + documenti caricati
-      - ./models:/models:ro
+      - my-office-models:/models:ro
     depends_on:
       llama-chat:
         condition: service_healthy

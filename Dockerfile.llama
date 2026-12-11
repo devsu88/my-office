@@ -5,7 +5,6 @@
 # L'immagine finale contiene solo il binario + le librerie CUDA runtime.
 
 FROM nvidia/cuda:12.2.0-devel-ubuntu22.04 AS build
-FROM nvidia/cuda:12.2.0-runtime-ubuntu22.04
 ARG LLAMA_TAG=v1.0.0
 ARG CUDA_ARCH=75
 ENV DEBIAN_FRONTEND=noninteractive
@@ -22,7 +21,7 @@ RUN uvx --from "cmake>=3.18" cmake -S /src/llama.cpp -B /src/llama.cpp/build \
     && uvx --from "cmake>=3.18" cmake --build /src/llama.cpp/build \
       --config Release --target llama-server -j "$(nproc)"
 
-FROM nvidia/cuda:12.6.0-runtime-ubuntu22.04
+FROM nvidia/cuda:12.2.0-runtime-ubuntu22.04
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /src/llama.cpp/build/bin/llama-server /usr/local/bin/llama-server
