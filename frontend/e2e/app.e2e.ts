@@ -143,6 +143,52 @@ test('answers with citations, opens source drawer without overlap, and persists 
   expect(external).toEqual([])
 })
 
+test('keeps the latest generated message visible above the composer without jumping up on send', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto('/')
+
+  for (let i = 1; i <= 3; i++) {
+    await page.getByLabel(strings.questionLabel).fill(`Domanda di verifica ${i}?`)
+    await page.getByRole('button', { name: strings.send }).click()
+    const completed = page.locator('.message.assistant:not([aria-busy="true"])')
+    await expect(completed).toHaveCount(i)
+
+    const lastBox = await completed.last().boundingBox()
+    const composerBox = await page.locator('.composer-dock').boundingBox()
+    expect(lastBox).not.toBeNull()
+    expect(composerBox).not.toBeNull()
+    expect(lastBox!.y + lastBox!.height).toBeLessThanOrEqual(composerBox!.y + 1)
+  }
+
+  await page.evaluate('window.scrollTo(0, document.documentElement.scrollHeight)')
+  const scrollBefore = await page.evaluate<number>('window.scrollY')
+
+  await page.getByLabel(strings.questionLabel).fill('Domanda di verifica 4?')
+  await page.getByRole('button', { name: strings.send }).click()
+  const completed4 = page.locator('.message.assistant:not([aria-busy="true"])')
+  await expect(completed4).toHaveCount(4)
+
+  const scrollAfter = await page.evaluate<number>('window.scrollY')
+  const lastBox4 = await completed4.last().boundingBox()
+  const composerBox4 = await page.locator('.composer-dock').boundingBox()
+  expect(scrollAfter).toBeGreaterThanOrEqual(scrollBefore)
+  expect(lastBox4).not.toBeNull()
+  expect(composerBox4).not.toBeNull()
+  expect(lastBox4!.y + lastBox4!.height).toBeLessThanOrEqual(composerBox4!.y + 1)
+
+  // Clean up test conversation so subsequent tests see the exact initial library state.
+  await page.getByRole('button', { name: strings.conversationsButton }).click()
+  const delConvBtn = page.getByRole('button', {
+    name: strings.deleteConversation('Domanda di verifica 1?'),
+  })
+  await delConvBtn.click()
+  const delDialog = page.getByRole('alertdialog', { name: strings.deleteConversationTitle })
+  await delDialog.getByRole('button', { name: strings.delete }).click()
+  await expect(delConvBtn).toHaveCount(0)
+})
+
 test('mobile 390 px layout, dark mode and reduced motion have no horizontal overflow or composer overlap (NFR-7, AC-16)', async ({
   page,
 }) => {

@@ -200,3 +200,60 @@ it('marks ConversationDrawer inert when closed and closes it with Escape restori
   expect(drawerEl.hasAttribute('inert')).toBe(true)
   expect(document.activeElement).toBe(trigger)
 })
+
+it('scrolls down via window.scrollBy when a new answer extends behind the sticky composer without calling scrollIntoView', async () => {
+  const scrollSpy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
+  const scrollIntoViewMock = vi.fn()
+  Element.prototype.scrollIntoView = scrollIntoViewMock
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/conversations' && init?.method === 'POST') {
+        return Response.json({ id: 1, title: null, created_at: '', updated_at: '' })
+      }
+      if (url === '/api/conversations') {
+        return Response.json([{ id: 1, title: 'Domanda che scorre?', created_at: '', updated_at: '' }])
+      }
+      const final = { id: 9, role: 'assistant', content: 'Risposta lunga [1].', citations: [] }
+      const sse = `event: token\ndata: "Risposta lunga"\n\nevent: final\ndata: ${JSON.stringify(final)}\n\n`
+      return new Response(sse, { headers: { 'Content-Type': 'text/event-stream' } })
+    }),
+  )
+
+  render(<ChatView />)
+  const composer = document.querySelector<HTMLElement>('.composer-dock')!
+  const endMarker = document.querySelector<HTMLElement>('.messages > div:last-child')!
+  vi.spyOn(composer, 'getBoundingClientRect').mockReturnValue({
+    top: 580,
+    bottom: 720,
+    left: 0,
+    right: 760,
+    width: 760,
+    height: 140,
+    x: 0,
+    y: 580,
+    toJSON: () => ({}),
+  } as DOMRect)
+  vi.spyOn(endMarker, 'getBoundingClientRect').mockReturnValue({
+    top: 689,
+    bottom: 690,
+    left: 0,
+    right: 760,
+    width: 760,
+    height: 1,
+    x: 0,
+    y: 689,
+    toJSON: () => ({}),
+  } as DOMRect)
+
+  fireEvent.change(screen.getByLabelText(strings.questionLabel), {
+    target: { value: 'Domanda che scorre?' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: strings.send }))
+  await screen.findByText('Risposta lunga [1].')
+
+  expect(scrollIntoViewMock).not.toHaveBeenCalled()
+  expect(scrollSpy).toHaveBeenCalledWith({ top: 118 })
+  scrollSpy.mockRestore()
+})
