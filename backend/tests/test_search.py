@@ -119,3 +119,88 @@ def test_query_uses_qwen3_instruct_prefix_and_documents_do_not():
     text = search.query_text("Chi è il fornitore?")
     assert text.startswith("Instruct: ")
     assert text.endswith("\nQuery:Chi è il fornitore?")
+
+
+# --- AC-18 / B3: strict collection isolation in FTS5, vector search and answers ----------------
+
+
+def test_ac18_same_question_in_two_collections_cites_only_active_collection(settings):
+    from tests.conftest import ScriptedChat
+    from tests.test_conversations import ask
+
+    target_text = "Condizioni del contratto Alpha: pagamento a 60 giorni fine mese."
+    other_text = "Condizioni del contratto Beta: pagamento a 30 giorni vista fattura."
+    q = "Quali sono le condizioni di pagamento del contratto?"
+
+    # Place 25 distractors in collection B with vectors identical to the query so a buggy
+    # post-KNN filter would evict collection A's chunk completely.
+    other_distractors = [
+        f"Contratto Beta allegato {i}: condizioni di pagamento speciali." for i in range(25)
+    ]
+    embedder = MappedEmbedder(
+        {
+            search.query_text(q): unit((0, 1.0)),
+            target_text: unit((0, 0.5), (1, 0.5)),
+            other_text: unit((0, 1.0)),
+            **{t: unit((0, 1.0)) for t in other_distractors},
+        }
+    )
+
+    chat = ScriptedChat("Pagamento secondo fonte [1].")
+    with TestClient(create_app(settings, embedder, chat)) as client:
+        col_a = client.post("/api/collections", json={"name": "Clienti A"}).json()["id"]
+        col_b = client.post("/api/collections", json={"name": "Clienti B"}).json()["id"]
+        col_empty = client.post("/api/collections", json={"name": "Vuota"}).json()["id"]
+
+        client.post(
+            "/api/documents",
+            files={"file": ("alpha.txt", target_text.encode())},
+            data={"collection_id": str(col_a)},
+        )
+        client.post(
+            "/api/documents",
+            files={"file": ("beta.txt", other_text.encode())},
+            data={"collection_id": str(col_b)},
+        )
+        for i, text in enumerate(other_distractors):
+            client.post(
+                "/api/documents",
+                files={"file": (f"beta_dist_{i}.txt", text.encode())},
+                data={"collection_id": str(col_b)},
+            )
+        client.app.state.ingest_worker.join()
+
+        # Also check that non-ready documents in col_a are never returned.
+        conn = db.connect(settings.db_path)
+        try:
+            with conn:
+                non_ready_doc = conn.execute(
+                    "INSERT INTO documents (name, sha256, mime, status, collection_id) "
+                    "VALUES ('bozza.txt', 'sha-bozza', 'text/plain', 'processing', ?)",
+                    (col_a,),
+                ).lastrowid
+                conn.execute(
+                    "INSERT INTO chunks (document_id, page, ord, text) VALUES (?, 1, 0, ?)",
+                    (non_ready_doc, "Condizioni di pagamento bozza non pronta."),
+                )
+        finally:
+            conn.close()
+
+        conv_a = client.post("/api/conversations", json={"collection_id": col_a}).json()["id"]
+        conv_b = client.post("/api/conversations", json={"collection_id": col_b}).json()["id"]
+        conv_empty = client.post("/api/conversations", json={"collection_id": col_empty}).json()[
+            "id"
+        ]
+
+        ev_a = ask(client, conv_a, q)
+        ev_b = ask(client, conv_b, q)
+        ev_empty = ask(client, conv_empty, q)
+
+        cites_a = ev_a[-1][1]["citations"]
+        cites_b = ev_b[-1][1]["citations"]
+        assert len(cites_a) == 1
+        assert cites_a[0]["document_name"] == "alpha.txt"
+        assert len(cites_b) == 1
+        assert cites_b[0]["document_name"].startswith("beta")
+        assert ev_empty[-1][1]["citations"] == []
+        assert ev_empty[-1][1]["content"] == "Non ho trovato la risposta nei tuoi documenti."

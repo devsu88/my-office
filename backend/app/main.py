@@ -226,6 +226,7 @@ def create_app(
             conn.close()
 
     def _answer_events(conn: sqlite3.Connection, conv_id: int, question: str) -> Iterator[str]:
+        conv_collection = conversations.collection_id_of(conn, conv_id)
         history, previous = conversations.context(conn, conv_id)
         # FR-23, FR-24: whether the question is for the assistant or about the library is
         # decided while the search runs.
@@ -239,14 +240,19 @@ def create_app(
             )
             hits, search_error = [], None
             try:
-                hits = search.search(conn, embedder, question, previous=previous)
+                hits = search.search(
+                    conn,
+                    embedder,
+                    question,
+                    previous=previous,
+                    collection_id=conv_collection,
+                )
             except httpx.HTTPError as exc:
                 search_error = exc
             category = asked.result()
         if category == "assistente":
             events = iter([("final", answer.ASSISTANT_INFO_REPLY)])
         elif category == "archivio":
-            conv_collection = conversations.collection_id_of(conn, conv_id)
             events = iter([("final", library.reply(conn, collection_id=conv_collection))])
         elif search_error is not None:
             log.warning("Embedding request failed while searching: %r", search_error)

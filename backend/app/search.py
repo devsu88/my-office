@@ -41,23 +41,67 @@ def fts_query(question: str) -> str | None:
     return " OR ".join(f'"{term}"' for term in terms) or None
 
 
-def keyword_search(conn: sqlite3.Connection, question: str) -> list[int]:
+def keyword_search(
+    conn: sqlite3.Connection, question: str, collection_id: int | None = None
+) -> list[int]:
     match = fts_query(question)
     if match is None:
         return []
-    rows = conn.execute(
-        "SELECT rowid FROM chunks_fts WHERE chunks_fts MATCH ? ORDER BY rank LIMIT ?",
-        (match, TOP_K_EACH),
-    )
+    if collection_id is None:
+        rows = conn.execute(
+            "SELECT chunks_fts.rowid "
+            "FROM chunks_fts "
+            "JOIN chunks c ON c.id = chunks_fts.rowid "
+            "JOIN documents d ON d.id = c.document_id "
+            "WHERE chunks_fts MATCH ? AND d.status = 'ready' "
+            "ORDER BY chunks_fts.rank LIMIT ?",
+            (match, TOP_K_EACH),
+        )
+    else:
+        rows = conn.execute(
+            "SELECT chunks_fts.rowid "
+            "FROM chunks_fts "
+            "JOIN chunks c ON c.id = chunks_fts.rowid "
+            "JOIN documents d ON d.id = c.document_id "
+            "WHERE chunks_fts MATCH ? AND d.status = 'ready' AND d.collection_id = ? "
+            "ORDER BY chunks_fts.rank LIMIT ?",
+            (match, collection_id, TOP_K_EACH),
+        )
     return [row[0] for row in rows]
 
 
-def vector_search(conn: sqlite3.Connection, embedder: Embedder, question: str) -> list[int]:
+def vector_search(
+    conn: sqlite3.Connection,
+    embedder: Embedder,
+    question: str,
+    collection_id: int | None = None,
+) -> list[int]:
     [vector] = embedder.embed([query_text(question)])
-    rows = conn.execute(
-        "SELECT rowid FROM chunks_vec WHERE embedding MATCH ? AND k = ? ORDER BY distance",
-        (sqlite_vec.serialize_float32(vector), TOP_K_EACH),
-    )
+    query_blob = sqlite_vec.serialize_float32(vector)
+    # sqlite-vec's vec0 MATCH applies `k = ?` before arbitrary WHERE filters, which would drop
+    # matches in a small collection when another collection holds closer distractors. Joining
+    # through chunks/documents and ordering by vec_distance_L2 computes exact distances strictly
+    # inside the eligible `ready` documents.
+    if collection_id is None:
+        rows = conn.execute(
+            "SELECT c.id "
+            "FROM chunks c "
+            "JOIN documents d ON d.id = c.document_id "
+            "JOIN chunks_vec v ON v.rowid = c.id "
+            "WHERE d.status = 'ready' "
+            "ORDER BY vec_distance_L2(v.embedding, ?) LIMIT ?",
+            (query_blob, TOP_K_EACH),
+        )
+    else:
+        rows = conn.execute(
+            "SELECT c.id "
+            "FROM chunks c "
+            "JOIN documents d ON d.id = c.document_id "
+            "JOIN chunks_vec v ON v.rowid = c.id "
+            "WHERE d.status = 'ready' AND d.collection_id = ? "
+            "ORDER BY vec_distance_L2(v.embedding, ?) LIMIT ?",
+            (collection_id, query_blob, TOP_K_EACH),
+        )
     return [row[0] for row in rows]
 
 
@@ -77,28 +121,39 @@ def search(
     question: str,
     limit: int = CONTEXT_CHUNKS,
     previous: str | None = None,
+    collection_id: int | None = None,
 ) -> list[Hit]:
-    """Hybrid search. With the previous user question (FR-17) the vector search and the keyword
-    search run on the two questions as one text, so "E in agosto?" follows the old subject; the
-    keyword search also runs on the new question alone, so that "E quelli di Pi?" keeps its own
-    rare word even when the old question has more of them ("OpenCode"), at a low weight. The
-    vector search of the short question alone was noisier than its keyword search."""
+    """Hybrid search scoped to `ready` documents (and `collection_id` when specified, FR-26).
+
+    With the previous user question (FR-17) the vector search and the keyword search run on the two
+    questions as one text, so "E in agosto?" follows the old subject; the keyword search also runs
+    on the new question alone, so that "E quelli di Pi?" keeps its own rare word even when the old
+    question has more of them ("OpenCode"), at a low weight."""
     if not question.strip():
         return []
     joined = f"{previous} {question}" if previous else question
-    rankings = [keyword_search(conn, joined), vector_search(conn, embedder, joined)]
+    rankings = [
+        keyword_search(conn, joined, collection_id=collection_id),
+        vector_search(conn, embedder, joined, collection_id=collection_id),
+    ]
     weights = [1.0, 1.0]
     if previous:
-        rankings.append(keyword_search(conn, question))
+        rankings.append(keyword_search(conn, question, collection_id=collection_id))
         weights.append(ALONE_WEIGHT)
     fused = reciprocal_rank_fusion(rankings, weights=weights)[:limit]
     if not fused:
         return []
     placeholders = ",".join("?" * len(fused))
+    params: list[object] = [chunk_id for chunk_id, _ in fused]
+    scope_clause = ""
+    if collection_id is not None:
+        scope_clause = " AND d.collection_id = ?"
+        params.append(collection_id)
     rows = conn.execute(
         "SELECT c.id, c.document_id, d.name, c.page, c.text "
-        f"FROM chunks c JOIN documents d ON d.id = c.document_id WHERE c.id IN ({placeholders})",
-        [chunk_id for chunk_id, _ in fused],
+        f"FROM chunks c JOIN documents d ON d.id = c.document_id "
+        f"WHERE c.id IN ({placeholders}) AND d.status = 'ready'{scope_clause}",
+        params,
     )
     by_id = {row[0]: row for row in rows}
     return [
