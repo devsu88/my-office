@@ -161,8 +161,17 @@ export default function ChatView({
   }, [activeCollectionId, collectionsLoading])
 
   useEffect(() => {
-    threadEnd.current?.scrollIntoView({ block: 'end' })
-  }, [messages, pending])
+    if (messages.length === 0 && !pending) return
+    const end = threadEnd.current
+    const composer = composerDockRef.current
+    if (!end || !composer) return
+    const composerRect = composer.getBoundingClientRect()
+    if (composerRect.height === 0) return // hidden tab or jsdom without layout
+    const overflow = Math.ceil(end.getBoundingClientRect().bottom + 8 - composerRect.top)
+    if (overflow > 0) {
+      window.scrollBy({ top: overflow })
+    }
+  }, [activeId, messages.length, pending])
 
   // Keep bottom padding in sync with the sticky composer so the last source card is never covered.
   useEffect(() => {
@@ -612,7 +621,7 @@ export default function ChatView({
                 </div>
               </>
             )}
-            <div ref={threadEnd} />
+            <div ref={threadEnd} className="thread-end" />
           </div>
 
           {error && (

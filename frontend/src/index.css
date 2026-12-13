@@ -1362,6 +1362,10 @@ label.button:has(input:focus-visible) {
   padding: var(--space-2) 0 calc(var(--composer-height, 176px) + var(--space-6));
 }
 
+.thread-end {
+  scroll-margin-bottom: calc(var(--composer-height, 176px) + var(--space-6));
+}
+
 .empty-chat {
   padding: var(--space-6) 0 var(--space-2);
 }
