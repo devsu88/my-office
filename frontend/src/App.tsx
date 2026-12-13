@@ -5,6 +5,7 @@ import DocumentsView from './DocumentsView'
 import LocalStatusBadge from './LocalStatusBadge'
 import { deriveLocalStatus, type HealthState } from './localStatus'
 import { strings } from './strings.it'
+import { useCollections } from './useCollections'
 import { useDocuments } from './useDocuments'
 
 type Tab = 'chat' | 'documents'
@@ -15,6 +16,7 @@ export default function App() {
   const [health, setHealth] = useState<HealthState>(null)
   const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null)
   const documentsState = useDocuments()
+  const collectionsState = useCollections(documentsState.refresh)
 
   const refreshStatus = useCallback(() => {
     void api
@@ -127,12 +129,13 @@ export default function App() {
         <div hidden={tab !== 'chat'}>
           <ChatView
             documentsState={documentsState}
+            collectionsState={collectionsState}
             health={health}
             onOpenDocuments={() => setTab('documents')}
           />
         </div>
         <div hidden={tab !== 'documents'}>
-          <DocumentsView documentsState={documentsState} />
+          <DocumentsView documentsState={documentsState} collectionsState={collectionsState} />
         </div>
       </main>
     </div>

@@ -51,11 +51,20 @@ export interface Message {
   citations: Citation[]
 }
 
+export interface CollectionInfo {
+  id: number
+  name: string
+  is_default: boolean
+  documents_total: number
+  documents_ready: number
+}
+
 export interface ConversationSummary {
   id: number
   title: string | null
   created_at: string
   updated_at: string
+  collection_id?: number
 }
 
 export interface Conversation extends ConversationSummary {
@@ -108,18 +117,59 @@ export const api = {
   health: () => request<Health>('/api/health'),
   status: () => request<SystemStatus>('/api/status'),
 
-  listDocuments: () => request<DocumentInfo[]>('/api/documents'),
-  uploadDocument: (file: File) => {
+  listCollections: () => request<CollectionInfo[]>('/api/collections'),
+  createCollection: (name: string) =>
+    request<CollectionInfo>('/api/collections', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    }),
+  renameCollection: (id: number, name: string) =>
+    request<CollectionInfo>(`/api/collections/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    }),
+  deleteCollection: (id: number) =>
+    request<void>(`/api/collections/${id}`, { method: 'DELETE' }),
+
+  listDocuments: (collectionId?: number) =>
+    request<DocumentInfo[]>(
+      collectionId !== undefined ? `/api/documents?collection_id=${collectionId}` : '/api/documents',
+    ),
+  uploadDocument: (file: File, collectionId?: number) => {
     const body = new FormData()
     body.append('file', file)
+    if (collectionId !== undefined) body.append('collection_id', String(collectionId))
     return request<DocumentInfo>('/api/documents', { method: 'POST', body })
   },
+  moveDocument: (id: number, collectionId: number) =>
+    request<DocumentInfo>(`/api/documents/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ collection_id: collectionId }),
+    }),
   deleteDocument: (id: number) => request<void>(`/api/documents/${id}`, { method: 'DELETE' }),
   documentFileUrl: (id: number, page?: number) =>
     `/api/documents/${id}/file${page ? `#page=${page}` : ''}`,
 
-  listConversations: () => request<ConversationSummary[]>('/api/conversations'),
-  createConversation: () => request<ConversationSummary>('/api/conversations', { method: 'POST' }),
+  listConversations: (collectionId?: number) =>
+    request<ConversationSummary[]>(
+      collectionId !== undefined
+        ? `/api/conversations?collection_id=${collectionId}`
+        : '/api/conversations',
+    ),
+  createConversation: (collectionId?: number) =>
+    request<ConversationSummary>(
+      '/api/conversations',
+      collectionId !== undefined
+        ? {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ collection_id: collectionId }),
+          }
+        : { method: 'POST' },
+    ),
   getConversation: (id: number) => request<Conversation>(`/api/conversations/${id}`),
   deleteConversation: (id: number) =>
     request<void>(`/api/conversations/${id}`, { method: 'DELETE' }),

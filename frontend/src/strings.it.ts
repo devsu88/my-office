@@ -68,12 +68,57 @@ export const strings = {
   columnFormat: 'Formato',
   columnStatus: 'Stato',
   columnPages: 'Pagine',
+  columnCollection: 'Raccolta',
   columnUploadedAt: 'Caricato il',
   columnActions: 'Azioni',
   status: { processing: 'In elaborazione', ready: 'Pronto', failed: 'Non riuscito' },
   open: 'Apri',
   openOriginal: 'Apri originale',
   openDocument: (name: string) => `Apri originale ${name}`,
+  moveDocumentLabel: (name: string) => `Sposta ${name} in una raccolta`,
+  uploadTargetCollection: (name: string) => `I nuovi file verranno aggiunti alla raccolta «${name}».`,
+  allCollectionsFilter: (total: number) => `Tutte le raccolte (${total})`,
+  collectionFilterOption: (name: string, total: number) => `${name} (${total})`,
+  documentsCollectionEmpty: (name: string) =>
+    `Nessun documento nella raccolta «${name}». Carica un file o spostalo da un’altra raccolta.`,
+
+  // collections (FR-26, Slice B6)
+  collectionsLabel: 'Raccolte documentali',
+  newCollection: '+ Nuova raccolta',
+  newCollectionTitle: 'Crea una nuova raccolta',
+  renameCollection: 'Rinomina raccolta',
+  renameCollectionTitle: 'Rinomina la raccolta',
+  deleteCollection: 'Elimina raccolta',
+  deleteCollectionTitle: 'Eliminare questa raccolta?',
+  confirmDeleteCollection: (name: string, fallbackName: string) =>
+    `Eliminando «${name}» nessun documento andrà perso: tutti i documenti e le conversazioni verranno spostati nella raccolta «${fallbackName}».`,
+  collectionNameLabel: 'Nome della raccolta',
+  collectionNamePlaceholder: 'Es. Contratti, Fatture 2026, Verbali…',
+  save: 'Salva',
+  create: 'Crea',
+  collectionScopeCount: (name: string, ready: number) =>
+    ready === 1 ? `${name} · 1 pronto` : `${name} · ${ready} pronti`,
+  collectionTabAria: (name: string, ready: number) =>
+    ready === 1 ? `${name}, 1 documento pronto` : `${name}, ${ready} documenti pronti`,
+  streamingCollectionLocked:
+    'Attendi il completamento della risposta prima di cambiare o modificare la raccolta attiva.',
+  suggestedQuestionsContracts: [
+    'Quali sono le condizioni di pagamento previste dal contratto?',
+    'Che cosa prevede il contratto in caso di recesso o disdetta?',
+    'Quali sono la durata e le scadenze del contratto?',
+    'Sono previste penali in caso di ritardo?',
+  ],
+  suggestedQuestionsInvoices: [
+    'Qual è l’importo totale e l’IVA delle fatture caricate?',
+    'Quali fatture scadono nei prossimi giorni?',
+    'Quali sono le coordinate IBAN per il pagamento?',
+    'Riassumi gli importi delle fatture presenti in questa raccolta',
+  ],
+  suggestedQuestionsMeetings: [
+    'Riassumi le decisioni principali prese nelle riunioni',
+    'Quali attività e responsabili sono stati assegnati?',
+    'Quali scadenze sono emerse dai verbali?',
+  ],
   delete: 'Elimina',
   deleteDocument: (name: string) => `Elimina ${name}`,
   deleteDocumentTitle: 'Eliminare questo documento?',

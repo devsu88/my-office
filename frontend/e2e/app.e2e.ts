@@ -9,6 +9,8 @@ test.describe.configure({ mode: 'serial' })
 
 const invoice = 'fattura_2026_047.pdf'
 const invoicePath = `${import.meta.dirname}/../../samples/${invoice}`
+const contract = 'contratto_fornitura.pdf'
+const contractPath = `${import.meta.dirname}/../../samples/${contract}`
 
 function tab(page: Page, name: string) {
   return page.getByRole('navigation').getByRole('button', { name, exact: true })
@@ -74,16 +76,18 @@ test('answers with citations, opens source drawer without overlap, and persists 
   await page.goto('/')
   await tab(page, strings.tabChat).click()
 
-  // Healthy local status badge, scope bar and suggested questions are visible.
+  // Healthy local status badge, extended status panel, collection scope bar and suggested questions.
   const badge = page.getByRole('button', { name: strings.statusBadgeHealthy })
   await expect(badge).toBeVisible()
   await badge.click()
   const statusDialog = page.getByRole('dialog', { name: strings.statusPanelTitle })
   await expect(statusDialog).toContainText(strings.statusDocumentsSummary(1, 0, 0))
+  await expect(statusDialog).toContainText('0.1.0')
+  await expect(statusDialog).not.toContainText(strings.statusLastIndexedNone)
   await page.keyboard.press('Escape')
   await expect(statusDialog).not.toBeVisible()
 
-  await expect(page.getByText(strings.scopeAllDocuments(1))).toBeVisible()
+  await expect(page.getByText(strings.collectionScopeCount('Generale', 1))).toBeVisible()
   await expect(page.getByRole('button', { name: strings.suggestedQuestions[0] })).toBeVisible()
 
   await page.getByLabel(strings.questionLabel).fill('Qual è il totale della fattura n. 47?')
@@ -192,6 +196,77 @@ test('mobile 390 px layout, dark mode and reduced motion have no horizontal over
   await tab(page, strings.tabChat).click()
   await expect(page.getByLabel(strings.questionLabel)).toBeVisible()
   await checkNoHorizontalScroll()
+
+  expect(external).toEqual([])
+})
+
+test('isolates documents, citations and conversations across collections and preserves documents on collection delete (FR-26, AC-17, AC-18)', async ({
+  page,
+}) => {
+  const external = trackExternalRequests(page)
+  await page.goto('/')
+  await tab(page, strings.tabChat).click()
+
+  // Create a second collection "Contratti" from CollectionSelector.
+  await page.getByRole('button', { name: strings.newCollection }).click()
+  const createDialog = page.getByRole('dialog', { name: strings.newCollectionTitle })
+  await createDialog.getByLabel(strings.collectionNameLabel).fill('Contratti')
+  await createDialog.getByRole('button', { name: strings.create }).click()
+
+  // Empty new collection shows onboarding and routes upload straight into "Contratti".
+  await expect(page.getByText(strings.onboardingTitle)).toBeVisible()
+  await page.getByRole('button', { name: strings.onboardingAddFirst }).click()
+  await expect(page.getByText(strings.uploadTargetCollection('Contratti'))).toBeVisible()
+
+  await page
+    .getByLabel(strings.uploadLabel)
+    .setInputFiles([
+      { name: contract, mimeType: 'application/pdf', buffer: readFileSync(contractPath) },
+    ])
+  const contractRow = page.getByRole('row').filter({ hasText: contract })
+  await expect(contractRow).toContainText(strings.status.ready, { timeout: 15_000 })
+  await expect(invoiceRow(page)).toHaveCount(0) // Generale's invoice is isolated from Contratti filter
+
+  // Ask inside Contratti: citations must come strictly from contratto_fornitura.pdf.
+  await tab(page, strings.tabChat).click()
+  await expect(page.getByText(strings.collectionScopeCount('Contratti', 1))).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: strings.suggestedQuestionsContracts[0] }),
+  ).toBeVisible()
+  await page.getByLabel(strings.questionLabel).fill('Qual è la durata del contratto?')
+  await page.getByRole('button', { name: strings.send }).click()
+
+  const firstCard = page.locator('.source-list-card').first()
+  await expect(firstCard).toBeVisible()
+  await expect(firstCard).toContainText(contract)
+  await expect(firstCard).not.toContainText(invoice)
+
+  // Switch back to Generale: Contratti thread clears and conversations stay separated.
+  await page.getByRole('tab', { name: strings.collectionTabAria('Generale', 1) }).click()
+  await expect(page.locator('.source-list-card')).toHaveCount(0)
+  await page.getByRole('button', { name: strings.conversationsButton }).click()
+  const convDrawer = page.getByRole('dialog', { name: strings.conversationsLabel })
+  await expect(convDrawer.getByRole('button', { name: /fattura/i }).first()).toBeVisible()
+  await expect(convDrawer.getByRole('button', { name: /durata del contratto/i })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+
+  // Delete "Contratti": its document moves safely to Generale with zero data loss.
+  await page.getByRole('tab', { name: strings.collectionTabAria('Contratti', 1) }).click()
+  await page.getByRole('button', { name: strings.deleteCollection }).click()
+  const delColDialog = page.getByRole('alertdialog', { name: strings.deleteCollectionTitle })
+  await expect(delColDialog).toContainText('Generale')
+  await delColDialog.getByRole('button', { name: strings.delete }).click()
+
+  await expect(page.getByText(strings.collectionScopeCount('Generale', 2))).toBeVisible()
+  await tab(page, strings.tabDocuments).click()
+  await expect(invoiceRow(page)).toHaveCount(1)
+  await expect(contractRow).toHaveCount(1)
+
+  // Clean up contract so the subsequent invoice deletion test ends on an empty library.
+  await page.getByRole('button', { name: strings.deleteDocument(contract) }).click()
+  const delDocDialog = page.getByRole('alertdialog', { name: strings.deleteDocumentTitle })
+  await delDocDialog.getByRole('button', { name: strings.delete }).click()
+  await expect(contractRow).toHaveCount(0)
 
   expect(external).toEqual([])
 })

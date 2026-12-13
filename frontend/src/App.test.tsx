@@ -28,6 +28,9 @@ const DOCS = [
 
 const baseResponses: Record<string, unknown> = {
   '/api/health': { status: 'ok', chat: true, embeddings: true },
+  '/api/collections': [
+    { id: 1, name: 'Generale', is_default: true, documents_total: 2, documents_ready: 1 },
+  ],
   '/api/status': {
     chat_model: 'Qwen3.5-4B-Q4_K_M.gguf',
     embedding_model: 'Qwen3-Embedding-0.6B-Q8_0.gguf',
@@ -37,7 +40,10 @@ const baseResponses: Record<string, unknown> = {
   },
   '/api/documents': DOCS,
   '/api/conversations': [
-    { id: 1, title: 'Quanto devo pagare?', created_at: '', updated_at: '' },
+    { id: 1, title: 'Quanto devo pagare?', created_at: '', updated_at: '', collection_id: 1 },
+  ],
+  '/api/conversations?collection_id=1': [
+    { id: 1, title: 'Quanto devo pagare?', created_at: '', updated_at: '', collection_id: 1 },
   ],
   '/api/conversations/1': {
     id: 1,

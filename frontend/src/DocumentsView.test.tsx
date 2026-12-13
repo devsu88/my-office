@@ -1,8 +1,9 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { DocumentInfo } from './api'
+import type { CollectionInfo, DocumentInfo } from './api'
 import DocumentsView from './DocumentsView'
 import { strings } from './strings.it'
+import type { CollectionsState } from './useCollections'
 import { countDocuments, type DocumentsState } from './useDocuments'
 
 afterEach(() => {
@@ -145,6 +146,66 @@ describe('DocumentsView (ticket A5, §4.6)', () => {
     fireEvent.change(input, { target: { files: [file] } })
 
     expect(await screen.findByText(`${fileName}: ${detail}`)).toBeTruthy()
+  })
+
+  it('filters by collection, uploads into active collection, and moves documents across collections (B6)', async () => {
+    const refreshDocs = vi.fn(async () => {})
+    const refreshCols = vi.fn(async () => cols)
+    const setActiveId = vi.fn()
+    const cols: CollectionInfo[] = [
+      { id: 1, name: 'Generale', is_default: true, documents_total: 2, documents_ready: 1 },
+      { id: 2, name: 'Contratti', is_default: false, documents_total: 1, documents_ready: 1 },
+    ]
+    const docsWithCol: DocumentInfo[] = [
+      { ...DOCS[0], collection_id: 2 },
+      { ...DOCS[1], collection_id: 1 },
+      { ...DOCS[2], collection_id: 1 },
+    ]
+    const collectionsState: CollectionsState = {
+      collections: cols,
+      activeId: 2,
+      defaultId: 1,
+      loading: false,
+      error: null,
+      setActiveId,
+      refresh: refreshCols,
+      createCollection: vi.fn(async () => cols[0]),
+      renameCollection: vi.fn(async () => cols[0]),
+      deleteCollection: vi.fn(async () => {}),
+    }
+
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => Response.json(docsWithCol[0]))
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(
+      <DocumentsView
+        documentsState={makeState(docsWithCol, { refresh: refreshDocs })}
+        collectionsState={collectionsState}
+      />,
+    )
+
+    // Active collection is Contratti (1 doc).
+    expect(screen.getByText('contratto-fornitura.pdf')).toBeTruthy()
+    expect(screen.queryByText('note-riunione.md')).toBeNull()
+    expect(screen.getByText(strings.uploadTargetCollection('Contratti'))).toBeTruthy()
+
+    // Move contratto-fornitura.pdf to Generale.
+    const select = screen.getByLabelText(strings.moveDocumentLabel('contratto-fornitura.pdf'))
+    fireEvent.change(select, { target: { value: '1' } })
+    await vi.waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/documents/1',
+        expect.objectContaining({
+          method: 'PATCH',
+          body: JSON.stringify({ collection_id: 1 }),
+        }),
+      ),
+    )
+
+    // Switch filter to "Tutte le raccolte" shows all 3 documents.
+    fireEvent.click(screen.getByRole('button', { name: strings.allCollectionsFilter(3) }))
+    expect(screen.getByText('note-riunione.md')).toBeTruthy()
+    expect(screen.getByText('scansione.pdf')).toBeTruthy()
   })
 
   it('shows scanned-PDF failure details directly in the document row', () => {

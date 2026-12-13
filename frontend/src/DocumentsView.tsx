@@ -2,10 +2,12 @@ import { useId, useMemo, useState, type ChangeEvent } from 'react'
 import { api, ApiError, type DocumentInfo } from './api'
 import ConfirmDialog from './ConfirmDialog'
 import { strings } from './strings.it'
-import { useDocuments, type DocumentsState } from './useDocuments'
+import type { CollectionsState } from './useCollections'
+import { countDocuments, useDocuments, type DocumentsState } from './useDocuments'
 
 interface DocumentsViewProps {
   documentsState?: DocumentsState
+  collectionsState?: CollectionsState
 }
 
 function formatMime(mime: string): string {
@@ -29,29 +31,84 @@ function formatDate(raw: string): string {
   }).format(date)
 }
 
-export default function DocumentsView({ documentsState }: DocumentsViewProps) {
-  if (documentsState) return <DocumentsViewContent documentsState={documentsState} />
-  return <StandaloneDocumentsView />
+export default function DocumentsView({ documentsState, collectionsState }: DocumentsViewProps) {
+  if (documentsState) {
+    return (
+      <DocumentsViewContent documentsState={documentsState} collectionsState={collectionsState} />
+    )
+  }
+  return <StandaloneDocumentsView collectionsState={collectionsState} />
 }
 
-function StandaloneDocumentsView() {
+function StandaloneDocumentsView({ collectionsState }: { collectionsState?: CollectionsState }) {
   const state = useDocuments()
-  return <DocumentsViewContent documentsState={state} />
+  return <DocumentsViewContent documentsState={state} collectionsState={collectionsState} />
 }
 
-function DocumentsViewContent({ documentsState }: { documentsState: DocumentsState }) {
+function DocumentsViewContent({
+  documentsState,
+  collectionsState,
+}: {
+  documentsState: DocumentsState
+  collectionsState?: CollectionsState
+}) {
   const { documents, loading, error: listError, refresh } = documentsState
   const [uploading, setUploading] = useState<string | null>(null)
+  const [movingId, setMovingId] = useState<number | null>(null)
   const [errors, setErrors] = useState<string[]>([])
   const [searchQuery, setSearchQuery] = useState('')
   const [pendingDelete, setPendingDelete] = useState<DocumentInfo | null>(null)
+  const [showAllForActive, setShowAllForActive] = useState<number | null>(null)
   const searchId = useId()
+
+  const hasCollections =
+    collectionsState !== undefined && collectionsState.collections.length > 0
+  const activeCollectionId = hasCollections
+    ? (collectionsState.activeId ?? collectionsState.defaultId)
+    : undefined
+  const activeCollection = useMemo(
+    () =>
+      hasCollections
+        ? (collectionsState.collections.find((c) => c.id === activeCollectionId) ?? null)
+        : null,
+    [hasCollections, collectionsState, activeCollectionId],
+  )
+  // Derived filter: switching active collection from Chat automatically focuses that collection.
+  const filterMode: 'all' | 'active' =
+    activeCollectionId !== undefined && showAllForActive === activeCollectionId ? 'all' : 'active'
+
+  const countsByCollection = useMemo(() => {
+    const map = new Map<number, number>()
+    if (!collectionsState) return map
+    for (const c of collectionsState.collections) map.set(c.id, 0)
+    for (const d of documents) {
+      const cid = d.collection_id ?? collectionsState.defaultId
+      map.set(cid, (map.get(cid) ?? 0) + 1)
+    }
+    return map
+  }, [documents, collectionsState])
+
+  const collectionFiltered = useMemo(() => {
+    if (!hasCollections || filterMode === 'all' || activeCollectionId === undefined) {
+      return documents
+    }
+    return documents.filter(
+      (d) => (d.collection_id ?? collectionsState.defaultId) === activeCollectionId,
+    )
+  }, [documents, hasCollections, filterMode, activeCollectionId, collectionsState])
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
-    if (!q) return documents
-    return documents.filter((d) => d.name.toLowerCase().includes(q))
-  }, [documents, searchQuery])
+    if (!q) return collectionFiltered
+    return collectionFiltered.filter((d) => d.name.toLowerCase().includes(q))
+  }, [collectionFiltered, searchQuery])
+
+  const visibleCounts = useMemo(() => countDocuments(collectionFiltered), [collectionFiltered])
+
+  async function syncAll() {
+    await refresh()
+    if (collectionsState) await collectionsState.refresh()
+  }
 
   async function onFiles(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.target.files ?? [])
@@ -60,14 +117,27 @@ function DocumentsViewContent({ documentsState }: { documentsState: DocumentsSta
     for (const file of files) {
       setUploading(file.name)
       try {
-        await api.uploadDocument(file)
+        await api.uploadDocument(file, activeCollectionId)
       } catch (e) {
         failures.push(`${file.name}: ${e instanceof ApiError ? e.message : strings.genericError}`)
       }
-      await refresh()
+      await syncAll()
     }
     setUploading(null)
     setErrors(failures)
+  }
+
+  async function onMoveDocument(doc: DocumentInfo, targetCollectionId: number) {
+    setMovingId(doc.id)
+    setErrors([])
+    try {
+      await api.moveDocument(doc.id, targetCollectionId)
+      await syncAll()
+    } catch (e) {
+      setErrors([e instanceof ApiError ? e.message : strings.genericError])
+    } finally {
+      setMovingId(null)
+    }
   }
 
   async function confirmDelete() {
@@ -79,7 +149,7 @@ function DocumentsViewContent({ documentsState }: { documentsState: DocumentsSta
     } catch (e) {
       setErrors([e instanceof ApiError ? e.message : strings.genericError])
     }
-    await refresh()
+    await syncAll()
   }
 
   const shownErrors = listError && documents.length > 0 ? [listError, ...errors] : errors
@@ -99,12 +169,43 @@ function DocumentsViewContent({ documentsState }: { documentsState: DocumentsSta
         <h2 id="documents-title">{strings.tabDocuments}</h2>
         <p className="muted small documents-summary">
           {strings.statusDocumentsSummary(
-            documentsState.counts.ready,
-            documentsState.counts.processing,
-            documentsState.counts.failed,
+            visibleCounts.ready,
+            visibleCounts.processing,
+            visibleCounts.failed,
           )}
         </p>
       </div>
+
+      {hasCollections && collectionsState && (
+        <div className="documents-filter-bar" role="group" aria-label={strings.collectionsLabel}>
+          <button
+            type="button"
+            className="filter-pill"
+            aria-pressed={filterMode === 'all'}
+            onClick={() => setShowAllForActive(activeCollectionId ?? null)}
+          >
+            {strings.allCollectionsFilter(documents.length)}
+          </button>
+          {collectionsState.collections.map((col) => {
+            const selected = filterMode === 'active' && col.id === activeCollectionId
+            const total = countsByCollection.get(col.id) ?? col.documents_total
+            return (
+              <button
+                key={col.id}
+                type="button"
+                className="filter-pill"
+                aria-pressed={selected}
+                onClick={() => {
+                  collectionsState.setActiveId(col.id)
+                  setShowAllForActive(null)
+                }}
+              >
+                {strings.collectionFilterOption(col.name, total)}
+              </button>
+            )
+          })}
+        </div>
+      )}
 
       <div className="upload">
         <label className="button primary">
@@ -118,7 +219,14 @@ function DocumentsViewContent({ documentsState }: { documentsState: DocumentsSta
             className="visually-hidden"
           />
         </label>
-        <span className="hint">{strings.uploadHint}</span>
+        <div className="upload-hints">
+          <span className="hint">{strings.uploadHint}</span>
+          {activeCollection && (
+            <span className="hint small">
+              {strings.uploadTargetCollection(activeCollection.name)}
+            </span>
+          )}
+        </div>
       </div>
 
       <div className="upload-feedback" aria-live="polite">
@@ -143,9 +251,15 @@ function DocumentsViewContent({ documentsState }: { documentsState: DocumentsSta
             {strings.retry}
           </button>
         </div>
-      ) : documents.length === 0 ? (
+      ) : collectionFiltered.length === 0 ? (
         <div className="documents-state-card">
-          <p className="muted">{strings.documentsEmpty}</p>
+          <p className="muted">
+            {documents.length === 0
+              ? strings.documentsEmpty
+              : activeCollection && filterMode === 'active'
+                ? strings.documentsCollectionEmpty(activeCollection.name)
+                : strings.documentsEmpty}
+          </p>
         </div>
       ) : (
         <>
@@ -174,14 +288,14 @@ function DocumentsViewContent({ documentsState }: { documentsState: DocumentsSta
             </div>
             <p className="muted small search-count" aria-live="polite">
               {searchQuery.trim()
-                ? strings.documentsSearchCount(filtered.length, documents.length)
+                ? strings.documentsSearchCount(filtered.length, collectionFiltered.length)
                 : ''}
             </p>
           </div>
 
           {filtered.length === 0 ? (
             <div className="documents-state-card">
-              <p className="muted">{strings.documentsSearchCount(0, documents.length)}</p>
+              <p className="muted">{strings.documentsSearchCount(0, collectionFiltered.length)}</p>
             </div>
           ) : (
             <table className="documents-table">
@@ -192,6 +306,7 @@ function DocumentsViewContent({ documentsState }: { documentsState: DocumentsSta
                   <th scope="col">{strings.columnFormat}</th>
                   <th scope="col">{strings.columnPages}</th>
                   <th scope="col">{strings.columnStatus}</th>
+                  {hasCollections && <th scope="col">{strings.columnCollection}</th>}
                   <th scope="col">{strings.columnUploadedAt}</th>
                   <th scope="col">
                     <span className="visually-hidden">{strings.columnActions}</span>
@@ -199,51 +314,74 @@ function DocumentsViewContent({ documentsState }: { documentsState: DocumentsSta
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((doc) => (
-                  <tr key={doc.id}>
-                    <td data-label={strings.columnName}>
-                      <a href={api.documentFileUrl(doc.id)} target="_blank" rel="noreferrer">
-                        {doc.name}
-                      </a>
-                    </td>
-                    <td data-label={strings.columnFormat}>
-                      <span className="format-badge">{formatMime(doc.mime)}</span>
-                    </td>
-                    <td data-label={strings.columnPages}>
-                      {doc.mime === 'application/pdf' ? (doc.pages ?? '–') : '–'}
-                    </td>
-                    <td data-label={strings.columnStatus}>
-                      <span className={`status-pill status-${doc.status}`}>
-                        {strings.status[doc.status]}
-                      </span>
-                      {doc.error && <div className="error small doc-error">{doc.error}</div>}
-                    </td>
-                    <td data-label={strings.columnUploadedAt} className="doc-date">
-                      {formatDate(doc.created_at)}
-                    </td>
-                    <td className="doc-actions-cell">
-                      <div className="doc-actions">
-                        <a
-                          className="button"
-                          href={api.documentFileUrl(doc.id)}
-                          target="_blank"
-                          rel="noreferrer"
-                          aria-label={strings.openDocument(doc.name)}
-                        >
-                          {strings.openOriginal}
+                {filtered.map((doc) => {
+                  const docCollectionId =
+                    doc.collection_id ?? collectionsState?.defaultId ?? 1
+                  return (
+                    <tr key={doc.id}>
+                      <td data-label={strings.columnName}>
+                        <a href={api.documentFileUrl(doc.id)} target="_blank" rel="noreferrer">
+                          {doc.name}
                         </a>
-                        <button
-                          type="button"
-                          className="button danger"
-                          onClick={() => setPendingDelete(doc)}
-                          aria-label={strings.deleteDocument(doc.name)}
-                        >
-                          {strings.delete}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td data-label={strings.columnFormat}>
+                        <span className="format-badge">{formatMime(doc.mime)}</span>
+                      </td>
+                      <td data-label={strings.columnPages}>
+                        {doc.mime === 'application/pdf' ? (doc.pages ?? '–') : '–'}
+                      </td>
+                      <td data-label={strings.columnStatus}>
+                        <span className={`status-pill status-${doc.status}`}>
+                          {strings.status[doc.status]}
+                        </span>
+                        {doc.error && <div className="error small doc-error">{doc.error}</div>}
+                      </td>
+                      {hasCollections && collectionsState && (
+                        <td data-label={strings.columnCollection}>
+                          <select
+                            className="collection-select"
+                            aria-label={strings.moveDocumentLabel(doc.name)}
+                            value={docCollectionId}
+                            disabled={movingId === doc.id}
+                            onChange={(e) =>
+                              void onMoveDocument(doc, Number.parseInt(e.target.value, 10))
+                            }
+                          >
+                            {collectionsState.collections.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.name}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                      )}
+                      <td data-label={strings.columnUploadedAt} className="doc-date">
+                        {formatDate(doc.created_at)}
+                      </td>
+                      <td className="doc-actions-cell">
+                        <div className="doc-actions">
+                          <a
+                            className="button"
+                            href={api.documentFileUrl(doc.id)}
+                            target="_blank"
+                            rel="noreferrer"
+                            aria-label={strings.openDocument(doc.name)}
+                          >
+                            {strings.openOriginal}
+                          </a>
+                          <button
+                            type="button"
+                            className="button danger"
+                            onClick={() => setPendingDelete(doc)}
+                            aria-label={strings.deleteDocument(doc.name)}
+                          >
+                            {strings.delete}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           )}

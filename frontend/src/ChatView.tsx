@@ -20,6 +20,8 @@ import {
   type Message,
   type MessageKind,
 } from './api'
+import CollectionSelector from './CollectionSelector'
+import { suggestedQuestionsForCollection } from './collectionSuggestions'
 import ConfirmDialog from './ConfirmDialog'
 import ConversationDrawer from './ConversationDrawer'
 import type { HealthState } from './localStatus'
@@ -28,7 +30,8 @@ import SourceCards from './SourceCards'
 import SourceDrawer from './SourceDrawer'
 import { strings } from './strings.it'
 import SuggestedQuestions from './SuggestedQuestions'
-import type { DocumentsState } from './useDocuments'
+import type { CollectionsState } from './useCollections'
+import { countDocuments, type DocumentsState } from './useDocuments'
 
 const MAX_QUESTION_LENGTH = 2000
 const MAX_VISIBLE_DOC_CHIPS = 4
@@ -36,6 +39,7 @@ const INLINE_MARKER_RE = /\[(\d+)\]/g
 
 export interface ChatViewProps {
   documentsState?: DocumentsState
+  collectionsState?: CollectionsState
   health?: HealthState
   onOpenDocuments?: () => void
 }
@@ -58,7 +62,12 @@ function findPickedSource(messages: Message[], picked: SourceKey | null): Citati
   )
 }
 
-export default function ChatView({ documentsState, health, onOpenDocuments }: ChatViewProps) {
+export default function ChatView({
+  documentsState,
+  collectionsState,
+  health,
+  onOpenDocuments,
+}: ChatViewProps) {
   const [conversations, setConversations] = useState<ConversationSummary[]>([])
   const [activeId, setActiveId] = useState<number | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
@@ -81,30 +90,69 @@ export default function ChatView({ documentsState, health, onOpenDocuments }: Ch
   // Bumped by every selection, so a conversation that loads late can't override a newer choice.
   const selection = useRef(0)
 
+  const hasCollections =
+    collectionsState !== undefined && collectionsState.collections.length > 0
+  const collectionsLoading = collectionsState?.loading === true
+  const activeCollectionId = hasCollections
+    ? (collectionsState.activeId ?? collectionsState.defaultId)
+    : undefined
+  const activeCollection = useMemo(
+    () =>
+      hasCollections
+        ? (collectionsState.collections.find((c) => c.id === activeCollectionId) ?? null)
+        : null,
+    [hasCollections, collectionsState, activeCollectionId],
+  )
+
   const showError = (e: unknown) =>
     setError(e instanceof ApiError ? e.message : strings.genericError)
 
   const refreshList = useCallback(async (): Promise<ConversationSummary[] | null> => {
     try {
-      const list = await api.listConversations()
+      const list = await api.listConversations(activeCollectionId)
       setConversations(list)
       return list
     } catch (e) {
       showError(e)
       return null
     }
-  }, [])
+  }, [activeCollectionId])
+
+  const [trackedCollectionId, setTrackedCollectionId] = useState(activeCollectionId)
+  if (trackedCollectionId !== activeCollectionId) {
+    setTrackedCollectionId(activeCollectionId)
+    // Only reset thread/drawer when switching from a loaded collection to another one,
+    // never on initial collections hydration (undefined -> defaultId).
+    if (trackedCollectionId !== undefined) {
+      setActiveId(null)
+      setMessages([])
+      setPicked(null)
+      setError(null)
+      setFailedQuestion(null)
+      setDrawerOpen(false)
+    }
+  }
+
+  const loadedCollectionRef = useRef<number | undefined>(activeCollectionId)
 
   useEffect(() => {
+    if (collectionsLoading) return
     let active = true
+    if (
+      loadedCollectionRef.current !== undefined &&
+      loadedCollectionRef.current !== activeCollectionId
+    ) {
+      selection.current++
+    }
+    loadedCollectionRef.current = activeCollectionId
     api
-      .listConversations()
+      .listConversations(activeCollectionId)
       .then((list) => active && setConversations(list))
       .catch((e) => active && showError(e))
     return () => {
       active = false
     }
-  }, [])
+  }, [activeCollectionId, collectionsLoading])
 
   useEffect(() => {
     threadEnd.current?.scrollIntoView({ block: 'end' })
@@ -176,23 +224,50 @@ export default function ChatView({ documentsState, health, onOpenDocuments }: Ch
     )
   }
 
+  const scopedDocumentsState = useMemo<DocumentsState | undefined>(() => {
+    if (!documentsState) return undefined
+    if (activeCollectionId === undefined || !collectionsState) return documentsState
+    const docs = documentsState.documents.filter(
+      (d) => (d.collection_id ?? collectionsState.defaultId) === activeCollectionId,
+    )
+    return {
+      ...documentsState,
+      documents: docs,
+      counts: countDocuments(docs),
+    }
+  }, [documentsState, collectionsState, activeCollectionId])
+
+  const readyCountByCollection = useMemo(() => {
+    const map = new Map<number, number>()
+    if (!documentsState || !collectionsState) return map
+    for (const c of collectionsState.collections) map.set(c.id, 0)
+    for (const doc of documentsState.documents) {
+      if (doc.status !== 'ready') continue
+      const colId = doc.collection_id ?? collectionsState.defaultId
+      map.set(colId, (map.get(colId) ?? 0) + 1)
+    }
+    return map
+  }, [documentsState, collectionsState])
+
   const assistantDown =
     health === 'unreachable' ||
     (health !== null && health !== undefined && (!health.chat || !health.embeddings))
 
   const noReadyDocuments =
-    documentsState !== undefined &&
-    !documentsState.loading &&
-    documentsState.counts.ready === 0 &&
+    scopedDocumentsState !== undefined &&
+    !scopedDocumentsState.loading &&
+    scopedDocumentsState.counts.ready === 0 &&
     messages.length === 0 &&
     activeId === null
   const docsBlockingReason =
-    documentsState !== undefined && !documentsState.loading && documentsState.counts.ready === 0
-      ? documentsState.counts.processing > 0
+    scopedDocumentsState !== undefined &&
+    !scopedDocumentsState.loading &&
+    scopedDocumentsState.counts.ready === 0
+      ? scopedDocumentsState.counts.processing > 0
         ? strings.composerProcessingReason
-        : documentsState.counts.failed > 0
+        : scopedDocumentsState.counts.failed > 0
           ? strings.composerFailedReason
-          : documentsState.error
+          : scopedDocumentsState.error
             ? null
             : strings.composerNoDocumentsReason
       : null
@@ -213,7 +288,7 @@ export default function ChatView({ documentsState, health, onOpenDocuments }: Ch
     let id = activeId
     if (id === null) {
       try {
-        id = (await api.createConversation()).id
+        id = (await api.createConversation(activeCollectionId)).id
         setActiveId(id)
       } catch (e) {
         showError(e)
@@ -276,14 +351,18 @@ export default function ChatView({ documentsState, health, onOpenDocuments }: Ch
   }
 
   const readyDocs = useMemo(
-    () => (documentsState?.documents ?? []).filter((d) => d.status === 'ready'),
-    [documentsState],
+    () => (scopedDocumentsState?.documents ?? []).filter((d) => d.status === 'ready'),
+    [scopedDocumentsState],
   )
   const visibleChips = readyDocs.slice(0, MAX_VISIBLE_DOC_CHIPS)
   const extraDocs = Math.max(0, readyDocs.length - visibleChips.length)
-  const notReadyCount = documentsState
-    ? documentsState.counts.processing + documentsState.counts.failed
+  const notReadyCount = scopedDocumentsState
+    ? scopedDocumentsState.counts.processing + scopedDocumentsState.counts.failed
     : 0
+  const starterQuestions = useMemo(
+    () => suggestedQuestionsForCollection(activeCollection),
+    [activeCollection],
+  )
 
   const activeSource = findPickedSource(messages, picked)
   const composerNotice = assistantDown
@@ -297,13 +376,13 @@ export default function ChatView({ documentsState, health, onOpenDocuments }: Ch
     .filter(Boolean)
     .join(' ')
   const showOnboarding =
-    documentsState !== undefined &&
+    scopedDocumentsState !== undefined &&
     messages.length === 0 &&
     !pending &&
     activeId === null &&
-    (documentsState.loading ||
-      documentsState.counts.ready === 0 ||
-      (documentsState.error !== null && documentsState.counts.total === 0))
+    (scopedDocumentsState.loading ||
+      scopedDocumentsState.counts.ready === 0 ||
+      (scopedDocumentsState.error !== null && scopedDocumentsState.counts.total === 0))
 
   return (
     <div
@@ -341,11 +420,24 @@ export default function ChatView({ documentsState, health, onOpenDocuments }: Ch
 
       <div className="chat-column">
         <div className="scope-bar">
+          {hasCollections && collectionsState && (
+            <CollectionSelector
+              collectionsState={collectionsState}
+              readyCountByCollection={readyCountByCollection}
+              streaming={!!pending}
+            />
+          )}
+
           <div className="scope-bar-top">
             <div className="scope-info">
               <span className="scope-label">
-                {documentsState
-                  ? strings.scopeAllDocuments(documentsState.counts.ready)
+                {scopedDocumentsState
+                  ? activeCollection
+                    ? strings.collectionScopeCount(
+                        activeCollection.name,
+                        scopedDocumentsState.counts.ready,
+                      )
+                    : strings.scopeAllDocuments(scopedDocumentsState.counts.ready)
                   : strings.tabChat}
               </span>
             </div>
@@ -405,9 +497,9 @@ export default function ChatView({ documentsState, health, onOpenDocuments }: Ch
 
         <section className="thread" aria-label={strings.tabChat}>
           <div className="messages">
-            {showOnboarding && documentsState ? (
+            {showOnboarding && scopedDocumentsState ? (
               <OnboardingEmptyState
-                documentsState={documentsState}
+                documentsState={scopedDocumentsState}
                 onOpenDocuments={() => onOpenDocuments?.()}
               />
             ) : (
@@ -416,13 +508,15 @@ export default function ChatView({ documentsState, health, onOpenDocuments }: Ch
                 <div className="empty-chat">
                   <h2 className="empty-chat-title">{strings.emptyChatTitle}</h2>
                   <p className="muted">{strings.emptyThread}</p>
-                  {documentsState && !documentsState.loading && documentsState.counts.ready > 0 && (
-                    <SuggestedQuestions
-                      questions={strings.suggestedQuestions}
-                      disabled={!!pending || assistantDown}
-                      onSelect={(q) => void submitQuestion(q)}
-                    />
-                  )}
+                  {scopedDocumentsState &&
+                    !scopedDocumentsState.loading &&
+                    scopedDocumentsState.counts.ready > 0 && (
+                      <SuggestedQuestions
+                        questions={starterQuestions}
+                        disabled={!!pending || assistantDown}
+                        onSelect={(q) => void submitQuestion(q)}
+                      />
+                    )}
                 </div>
               )
             )}
