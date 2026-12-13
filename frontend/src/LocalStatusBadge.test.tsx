@@ -187,4 +187,20 @@ describe('LocalStatusBadge (ticket A1, FR-21)', () => {
     expect(allStrings).not.toContain('serve-models.sh')
     expect(allStrings).not.toContain('scripts/')
   })
+
+  it('traps Tab focus inside the status dialog when open (MO-17)', () => {
+    render(<LocalStatusBadge health={OK_HEALTH} counts={READY_2} documentsError={null} />)
+
+    fireEvent.click(screen.getByRole('button', { name: strings.statusBadgeHealthy }))
+    const dialog = screen.getByRole('dialog', { name: strings.statusPanelTitle })
+    const closeBtn = screen.getByRole('button', { name: strings.close })
+    expect(document.activeElement).toBe(closeBtn)
+
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true })
+    expect(dialog.contains(document.activeElement)).toBe(true)
+
+    const tabNotCancelled = fireEvent.keyDown(document, { key: 'Tab' })
+    expect(tabNotCancelled).toBe(false)
+    expect(document.activeElement).toBe(closeBtn)
+  })
 })

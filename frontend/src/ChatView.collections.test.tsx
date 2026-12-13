@@ -327,4 +327,17 @@ describe('ChatView collection isolation (ticket B6, FR-26, §4.3)', () => {
     expect(await within(drawer).findByRole('button', { name: 'Conversazione Generale' })).toBeTruthy()
     expect(within(drawer).queryByRole('button', { name: 'Domanda in Contratti' })).toBeNull()
   })
+
+  it('associates collection tabs with a labelled tabpanel via aria-controls (MO-17)', () => {
+    render(<Harness initialCollectionId={1} />)
+
+    const generaleTab = screen.getByRole('tab', {
+      name: strings.collectionTabAria('Generale', 1),
+    })
+    const panelId = generaleTab.getAttribute('aria-controls')
+    expect(panelId).toBeTruthy()
+    const tabpanel = screen.getByRole('tabpanel')
+    expect(tabpanel.id).toBe(panelId)
+    expect(tabpanel.getAttribute('aria-labelledby')).toBe(generaleTab.id)
+  })
 })

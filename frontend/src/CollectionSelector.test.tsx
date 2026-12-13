@@ -173,4 +173,33 @@ describe('CollectionSelector (ticket B6, FR-26)', () => {
       true,
     )
   })
+
+  it('keeps focus on selected collection tab when streaming starts while blocking switches (MO-17)', () => {
+    const setActiveId = vi.fn()
+    const { rerender } = render(
+      <CollectionSelector
+        collectionsState={makeCollectionsState({ activeId: 1, setActiveId })}
+        readyCountByCollection={new Map()}
+        streaming={false}
+      />,
+    )
+
+    const generaleTab = screen.getByRole('tab', {
+      name: strings.collectionTabAria('Generale', 2),
+    })
+    generaleTab.focus()
+    expect(document.activeElement).toBe(generaleTab)
+
+    rerender(
+      <CollectionSelector
+        collectionsState={makeCollectionsState({ activeId: 1, setActiveId })}
+        readyCountByCollection={new Map()}
+        streaming={true}
+      />,
+    )
+
+    expect(document.activeElement).toBe(generaleTab)
+    expect(generaleTab.hasAttribute('disabled')).toBe(false)
+    expect(generaleTab.getAttribute('aria-disabled')).toBe('true')
+  })
 })
