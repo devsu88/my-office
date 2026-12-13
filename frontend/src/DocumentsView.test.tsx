@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CollectionInfo, DocumentInfo } from './api'
 import DocumentsView from './DocumentsView'
@@ -359,5 +359,122 @@ describe('DocumentsView (ticket A5, §4.6)', () => {
         'foglio.docx: Tipo di file non supportato: puoi caricare PDF, .txt e .md.',
       ),
     ).toBeTruthy()
+  })
+
+  it('pins upload collection target across collection switches and locks conflicting doc actions with unique error keys (MO-16)', async () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    let releaseFirstUpload: () => void = () => {}
+    let releaseRetry: () => void = () => {}
+    const uploadTargets: Array<string | null> = []
+
+    const cols: CollectionInfo[] = [
+      { id: 1, name: 'Generale', is_default: true, documents_total: 2, documents_ready: 1 },
+      { id: 2, name: 'Contratti', is_default: false, documents_total: 0, documents_ready: 0 },
+    ]
+    const docsInCols: DocumentInfo[] = [
+      { ...DOCS[0], id: 1, collection_id: 1 },
+      { ...DOCS[2], id: 3, collection_id: 1 },
+    ]
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === '/api/documents' && init?.method === 'POST') {
+          const form = init.body as FormData
+          uploadTargets.push(form.get('collection_id') as string | null)
+          if (uploadTargets.length === 1) {
+            await new Promise<void>((resolve) => {
+              releaseFirstUpload = resolve
+            })
+            return Response.json({ detail: 'Errore duplicato' }, { status: 409 })
+          }
+          return Response.json({ detail: 'Errore duplicato' }, { status: 409 })
+        }
+        if (url === '/api/documents/3/retry' && init?.method === 'POST') {
+          await new Promise<void>((resolve) => {
+            releaseRetry = resolve
+          })
+          return Response.json({ ...DOCS[2], status: 'processing', stage: 'queued' })
+        }
+        return Response.json([])
+      }),
+    )
+
+    const makeColsState = (activeId: number): CollectionsState => ({
+      collections: cols,
+      activeId,
+      defaultId: 1,
+      loading: false,
+      error: null,
+      setActiveId: vi.fn(),
+      refresh: vi.fn(async () => cols),
+      createCollection: vi.fn(async () => cols[0]),
+      renameCollection: vi.fn(async () => cols[0]),
+      deleteCollection: vi.fn(async () => {}),
+    })
+
+    const { rerender } = render(
+      <DocumentsView
+        documentsState={makeState(docsInCols)}
+        collectionsState={makeColsState(1)}
+      />,
+    )
+
+    // Start two-file upload targeted to Generale (id 1).
+    const input = screen.getByLabelText(strings.uploadLabel) as HTMLInputElement
+    const file1 = new File(['a'], 'a.txt', { type: 'text/plain' })
+    const file2 = new File(['a'], 'a.txt', { type: 'text/plain' })
+    fireEvent.change(input, { target: { files: [file1, file2] } })
+
+    await vi.waitFor(() => expect(uploadTargets).toEqual(['1']))
+
+    // Switch active collection to Contratti (id 2) while file 1 is still uploading.
+    rerender(
+      <DocumentsView
+        documentsState={makeState(docsInCols)}
+        collectionsState={makeColsState(2)}
+      />,
+    )
+    expect(screen.getByText(strings.uploadTargetCollection('Generale'))).toBeTruthy()
+
+    await act(async () => {
+      releaseFirstUpload()
+    })
+    await vi.waitFor(() => expect(uploadTargets).toEqual(['1', '1']))
+
+    // Both identical error messages render without React duplicate-key warnings.
+    await screen.findAllByText('a.txt: Errore duplicato')
+    const keyWarnings = consoleErrorSpy.mock.calls.filter((args) =>
+      args.join(' ').includes('same key'),
+    )
+    expect(keyWarnings).toHaveLength(0)
+
+    // Switch back to Generale and start retry on doc 3: move & delete for doc 3 must lock while retrying.
+    rerender(
+      <DocumentsView
+        documentsState={makeState(docsInCols)}
+        collectionsState={makeColsState(1)}
+      />,
+    )
+    const retryBtn = screen.getByRole('button', { name: strings.retryDocument('scansione.pdf') })
+    fireEvent.click(retryBtn)
+
+    expect(
+      screen.getByLabelText(strings.moveDocumentLabel('scansione.pdf')).hasAttribute('disabled'),
+    ).toBe(true)
+    expect(
+      screen.getByRole('button', { name: strings.deleteDocument('scansione.pdf') }).hasAttribute('disabled'),
+    ).toBe(true)
+    // Other document's actions stay unlocked.
+    expect(
+      screen
+        .getByRole('button', { name: strings.deleteDocument('contratto-fornitura.pdf') })
+        .hasAttribute('disabled'),
+    ).toBe(false)
+
+    await act(async () => {
+      releaseRetry()
+    })
+    consoleErrorSpy.mockRestore()
   })
 })
