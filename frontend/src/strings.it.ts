@@ -104,11 +104,21 @@ export const strings = {
   thinking: 'Sto cercando nei documenti…',
   sources: 'Fonti',
   page: (n: number) => `p. ${n}`,
-  documentDeleted: 'documento eliminato',
-  sourcePanel: 'Fonte selezionata',
+  pageFull: (n: number) => `Pagina ${n}`,
+  documentDeleted: 'Documento eliminato',
+  documentDeletedHistoryNote:
+    'Documento eliminato — l’estratto resta consultabile come riferimento storico.',
   citedSource: 'Fonte citata',
-  sourcePanelEmpty: 'Le fonti delle risposte compaiono qui.',
-  openFileAtPage: (n: number) => `Apri il file a pagina ${n}`,
+  backToConversation: 'Torna alla conversazione',
+  openOriginalAtPage: (n: number) => `Apri originale a pagina ${n}`,
+  openCitationLabel: (n: number, name: string, page: number) =>
+    `Apri fonte ${n}: ${name}, pagina ${page}`,
+  excerptHintMarked:
+    'Le frasi evidenziate sono un aiuto alla verifica. Per il testo completo apri l’originale.',
+  excerptLabel: 'Estratto dal documento',
+  formatPdf: 'PDF',
+  formatTxt: 'TXT',
+  formatMd: 'Markdown',
 
   // errors
   networkError: 'Impossibile contattare il server. Riprova.',

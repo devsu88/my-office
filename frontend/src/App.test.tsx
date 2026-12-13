@@ -81,7 +81,7 @@ it('keeps the open conversation and the draft question when switching tabs', asy
   render(<App />)
   fireEvent.click(screen.getByRole('button', { name: strings.conversationsButton }))
   fireEvent.click(await screen.findByRole('button', { name: 'Quanto devo pagare?' }))
-  expect(isShown(await screen.findByText(ANSWER))).toBe(true)
+  expect(isShown(await screen.findByText(/Devi pagare 1\.830 euro/))).toBe(true)
   fireEvent.change(screen.getByLabelText(strings.questionLabel), {
     target: { value: 'E entro quando?' },
   })
@@ -90,7 +90,7 @@ it('keeps the open conversation and the draft question when switching tabs', asy
   expect(isShown(await screen.findByRole('heading', { name: strings.tabDocuments }))).toBe(true)
   fireEvent.click(screen.getByRole('button', { name: strings.tabChat }))
 
-  const answer = screen.queryByText(ANSWER)
+  const answer = screen.queryByText(/Devi pagare 1\.830 euro/)
   expect(answer).not.toBeNull()
   expect(isShown(answer!)).toBe(true)
   expect((screen.getByLabelText(strings.questionLabel) as HTMLTextAreaElement).value).toBe(

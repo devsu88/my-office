@@ -47,24 +47,27 @@ test('answers with citations whose page-2 chip opens the PDF at page 2 (FR-12, F
 
   const thread = page.getByRole('region', { name: strings.tabChat })
   await expect(thread.getByText('1.830,00 euro')).toBeVisible()
-  await expect(page.getByRole('link', { name: `${invoice}, ${strings.page(1)}` })).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: new RegExp(`${invoice}, pagina 1$`) }),
+  ).toBeVisible()
 
-  const chip = page.getByRole('link', { name: `${invoice}, ${strings.page(2)}` })
-  await expect(chip).toHaveAttribute('target', '_blank')
-  const href = await chip.getAttribute('href')
-  expect(href).toMatch(/^\/api\/documents\/\d+\/file#page=2$/)
+  const page2Chip = page.getByRole('button', { name: new RegExp(`${invoice}, pagina 2$`) })
+  await expect(page2Chip).toBeVisible()
 
-  // A plain click shows the cited passage in the side panel and opens no tab (FR-14).
+  // Clicking the citation opens the source drawer without opening a new tab (FR-14, AC-12).
   const pagesBefore = page.context().pages().length
-  await chip.click()
-  const panel = page.getByRole('complementary', { name: strings.sourcePanel })
-  await expect(panel).toContainText(invoice)
-  await expect(panel).toContainText(strings.page(2))
-  await expect(panel.getByRole('link', { name: strings.openFileAtPage(2) })).toHaveAttribute(
-    'href',
-    href!,
-  )
+  await page2Chip.click()
+  const drawer = page.getByRole('dialog', { name: strings.citedSource })
+  await expect(drawer).toBeVisible()
+  await expect(drawer).toContainText(invoice)
+  await expect(drawer).toContainText(strings.pageFull(2))
+  const openOriginal = drawer.getByRole('link', { name: strings.openOriginalAtPage(2) })
+  await expect(openOriginal).toHaveAttribute('target', '_blank')
+  const href = await openOriginal.getAttribute('href')
+  expect(href).toMatch(/^\/api\/documents\/\d+\/file#page=2$/)
   expect(page.context().pages()).toHaveLength(pagesBefore)
+  await page.keyboard.press('Escape')
+  await expect(drawer).not.toBeVisible()
 
   // Headless Chrome downloads PDFs instead of showing them, so check what the link serves: the
   // PDF itself, inline, which the browser's viewer opens at #page=2 (checked by hand on
@@ -74,12 +77,12 @@ test('answers with citations whose page-2 chip opens the PDF at page 2 (FR-12, F
   expect(file.headers()['content-type']).toBe('application/pdf')
   expect(file.headers()['content-disposition']).toMatch(/^inline/)
 
-  // The conversation is saved: it is still there, with its chips, after a reload.
+  // The conversation is saved: it is still there, with its citations, after a reload.
   await page.reload()
   await page.getByRole('button', { name: strings.conversationsButton }).click()
-  const drawer = page.getByRole('dialog', { name: strings.conversationsLabel })
-  await drawer.getByRole('button', { name: /fattura/i }).first().click()
-  await expect(chip).toBeVisible()
+  const convDrawer = page.getByRole('dialog', { name: strings.conversationsLabel })
+  await convDrawer.getByRole('button', { name: /fattura/i }).first().click()
+  await expect(page2Chip).toBeVisible()
 })
 
 test('deletes a document after confirmation (FR-8)', async ({ page }) => {

@@ -8,9 +8,7 @@ import {
   type CSSProperties,
   type FormEvent,
   type KeyboardEvent,
-  type MouseEvent,
   type ReactNode,
-  type Ref,
 } from 'react'
 import {
   api,
@@ -20,17 +18,19 @@ import {
   type ConversationSummary,
   type Highlights,
   type Message,
-  type Span,
 } from './api'
 import ConfirmDialog from './ConfirmDialog'
 import ConversationDrawer from './ConversationDrawer'
 import type { HealthState } from './localStatus'
+import SourceCards from './SourceCards'
+import SourceDrawer from './SourceDrawer'
 import { strings } from './strings.it'
 import SuggestedQuestions from './SuggestedQuestions'
 import type { DocumentsState } from './useDocuments'
 
 const MAX_QUESTION_LENGTH = 2000
 const MAX_VISIBLE_DOC_CHIPS = 4
+const INLINE_MARKER_RE = /\[(\d+)\]/g
 
 export interface ChatViewProps {
   documentsState?: DocumentsState
@@ -49,22 +49,11 @@ interface SourceKey {
   n: number
 }
 
-/** The picked source if it is still in the thread, else the first source of the latest answer. */
-function findSource(
-  messages: Message[],
-  picked: SourceKey | null,
-): (SourceKey & { citation: Citation }) | null {
-  if (picked) {
-    const citation = messages
-      .find((m) => m.id === picked.messageId)
-      ?.citations.find((c) => c.n === picked.n)
-    if (citation) return { ...picked, citation }
-  }
-  for (const m of [...messages].reverse()) {
-    const first = m.citations[0]
-    if (first) return { messageId: m.id, n: first.n, citation: first }
-  }
-  return null
+function findPickedSource(messages: Message[], picked: SourceKey | null): Citation | null {
+  if (!picked) return null
+  return (
+    messages.find((m) => m.id === picked.messageId)?.citations.find((c) => c.n === picked.n) ?? null
+  )
 }
 
 export default function ChatView({ documentsState, health, onOpenDocuments }: ChatViewProps) {
@@ -84,9 +73,9 @@ export default function ChatView({ documentsState, health, onOpenDocuments }: Ch
   const composerHintId = useId()
   const composerStatusId = useId()
   const threadEnd = useRef<HTMLDivElement>(null)
-  const sourcePanel = useRef<HTMLElement>(null)
   const composerDockRef = useRef<HTMLDivElement>(null)
   const conversationsTriggerRef = useRef<HTMLButtonElement>(null)
+  const sourceTriggerRef = useRef<HTMLElement | null>(null)
   // Bumped by every selection, so a conversation that loads late can't override a newer choice.
   const selection = useRef(0)
 
@@ -119,10 +108,6 @@ export default function ChatView({ documentsState, health, onOpenDocuments }: Ch
     threadEnd.current?.scrollIntoView({ block: 'end' })
   }, [messages, pending])
 
-  useEffect(() => {
-    if (picked) sourcePanel.current?.scrollIntoView({ block: 'nearest' })
-  }, [picked])
-
   // Keep bottom padding in sync with the sticky composer so the last source card is never covered.
   useEffect(() => {
     const node = composerDockRef.current
@@ -136,6 +121,11 @@ export default function ChatView({ documentsState, health, onOpenDocuments }: Ch
     observer.observe(node)
     return () => observer.disconnect()
   }, [])
+
+  function openSource(key: SourceKey, trigger: HTMLElement) {
+    sourceTriggerRef.current = trigger
+    setPicked(key)
+  }
 
   async function open(id: number) {
     if (pending) return
@@ -249,6 +239,7 @@ export default function ChatView({ documentsState, health, onOpenDocuments }: Ch
       selection.current++
       setActiveId(null)
       setMessages([])
+      setPicked(null)
     }
   }
 
@@ -274,7 +265,7 @@ export default function ChatView({ documentsState, health, onOpenDocuments }: Ch
     ? documentsState.counts.processing + documentsState.counts.failed
     : 0
 
-  const source = findSource(messages, picked)
+  const activeSource = findPickedSource(messages, picked)
   const composerNotice = assistantDown
     ? strings.assistantUnavailableComposer
     : pending
@@ -310,6 +301,12 @@ export default function ChatView({ documentsState, health, onOpenDocuments }: Ch
         confirmLabel={strings.delete}
         onConfirm={() => void confirmDeleteConversation()}
         onCancel={() => setPendingDelete(null)}
+      />
+
+      <SourceDrawer
+        source={activeSource}
+        returnFocusTo={sourceTriggerRef}
+        onClose={() => setPicked(null)}
       />
 
       <div className="chat-column">
@@ -392,14 +389,19 @@ export default function ChatView({ documentsState, health, onOpenDocuments }: Ch
               </div>
             )}
             {messages.map((m) => (
-              <MessageBubble key={m.id} message={m} selected={source} onSelect={setPicked} />
+              <MessageBubble
+                key={m.id}
+                message={m}
+                selectedN={picked?.messageId === m.id ? picked.n : null}
+                onSelectSource={(n, trigger) => openSource({ messageId: m.id, n }, trigger)}
+              />
             ))}
             {pending && (
               <>
                 <MessageBubble
                   message={{ id: 0, role: 'user', content: pending.question, citations: [] }}
-                  selected={source}
-                  onSelect={setPicked}
+                  selectedN={null}
+                  onSelectSource={() => {}}
                 />
                 <div className="message assistant" aria-busy="true">
                   <div className="author visually-hidden">{strings.assistant}</div>
@@ -471,131 +473,75 @@ export default function ChatView({ documentsState, health, onOpenDocuments }: Ch
             </div>
           </div>
         </section>
-
-        {/* Replaced by SourceDrawer + inline SourceCards in ticket A4 */}
-        <SourcePanel ref={sourcePanel} source={source?.citation ?? null} />
       </div>
     </div>
   )
 }
 
-/** The cited passage, with the supporting sentences marked when the server picked any. */
-function Excerpt({ text, spans }: { text: string; spans: Span[] }) {
-  const marked: Span[] = []
-  let from = 0
-  for (const [start, end] of [...spans].sort((a, b) => a[0] - b[0])) {
-    const s = Math.max(start, from)
-    const e = Math.min(end, text.length)
-    if (s < e) marked.push([s, e])
-    from = Math.max(from, e)
-  }
-  if (marked.length === 0) return <blockquote className="source-excerpt">{text}</blockquote>
+function renderContentWithCitations(
+  content: string,
+  citations: Citation[],
+  selectedN: number | null,
+  onSelectSource: (n: number, trigger: HTMLElement) => void,
+): ReactNode {
+  if (citations.length === 0) return content
+  const byNumber = new Map(citations.map((c) => [c.n, c]))
   const parts: ReactNode[] = []
-  let at = 0
-  marked.forEach(([s, e]) => {
-    if (s > at) parts.push(text.slice(at, s))
-    parts.push(<mark key={s}>{text.slice(s, e)}</mark>)
-    at = e
-  })
-  if (at < text.length) parts.push(text.slice(at))
-  return <blockquote className="source-excerpt has-marks">{parts}</blockquote>
-}
+  let lastIndex = 0
+  let occurrence = 0
 
-function SourcePanel({ source: c, ref }: { source: Citation | null; ref: Ref<HTMLElement> }) {
-  const headingId = useId()
-  return (
-    <aside className="source" aria-labelledby={headingId} ref={ref}>
-      <h2 className="source-heading" id={headingId}>
-        {strings.sourcePanel}
-      </h2>
-      {c ? (
-        <div className="source-card">
-          {/* Only the file and page are announced when the source changes; the highlights that
-              follow change the passage and would otherwise be read out a second time. */}
-          <div aria-live="polite" className="source-where">
-            <div className="source-file">{c.document_name}</div>
-            <div className="source-page">{strings.page(c.page)}</div>
-          </div>
-          <div className="source-label">{strings.citedSource}</div>
-          <Excerpt text={c.excerpt} spans={c.spans ?? []} />
-          {c.document_exists ? (
-            <a href={api.documentFileUrl(c.document_id, c.page)} target="_blank" rel="noreferrer">
-              {strings.openFileAtPage(c.page)}
-            </a>
-          ) : (
-            <span className="muted">{strings.documentDeleted}</span>
-          )}
-        </div>
-      ) : (
-        <p className="muted">{strings.sourcePanelEmpty}</p>
-      )}
-    </aside>
-  )
+  for (const match of content.matchAll(INLINE_MARKER_RE)) {
+    const start = match.index ?? 0
+    const n = Number.parseInt(match[1], 10)
+    const citation = byNumber.get(n)
+    if (!citation) continue
+    if (start > lastIndex) parts.push(content.slice(lastIndex, start))
+    occurrence++
+    parts.push(
+      <button
+        key={`${n}-${occurrence}`}
+        type="button"
+        className={`inline-cite ${!citation.document_exists ? 'is-deleted' : ''}`}
+        aria-label={strings.openCitationLabel(citation.n, citation.document_name, citation.page)}
+        aria-current={selectedN === n ? 'true' : undefined}
+        onClick={(event) => onSelectSource(n, event.currentTarget)}
+      >
+        [{n}]
+      </button>,
+    )
+    lastIndex = start + match[0].length
+  }
+
+  if (lastIndex === 0) return content
+  if (lastIndex < content.length) parts.push(content.slice(lastIndex))
+  return parts
 }
 
 interface BubbleProps {
   message: Message
-  selected: SourceKey | null
-  onSelect: (key: SourceKey) => void
+  selectedN: number | null
+  onSelectSource: (n: number, trigger: HTMLElement) => void
 }
 
-function MessageBubble({ message, selected, onSelect }: BubbleProps) {
+function MessageBubble({ message, selectedN, onSelectSource }: BubbleProps) {
   return (
     <div className={`message ${message.role}`}>
       <div className="author visually-hidden">
         {message.role === 'user' ? strings.you : strings.assistant}
       </div>
-      <p className="content">{message.content}</p>
-      {message.citations.length > 0 && (
-        <div className="citations">
-          <span className="visually-hidden">{strings.sources}:</span>
-          {message.citations.map((c) => (
-            <CitationChip
-              key={c.n}
-              citation={c}
-              current={selected?.messageId === message.id && selected.n === c.n}
-              onSelect={() => onSelect({ messageId: message.id, n: c.n })}
-            />
-          ))}
-        </div>
+      <p className="content">
+        {message.role === 'assistant'
+          ? renderContentWithCitations(message.content, message.citations, selectedN, onSelectSource)
+          : message.content}
+      </p>
+      {message.role === 'assistant' && message.citations.length > 0 && (
+        <SourceCards
+          messageId={message.id}
+          citations={message.citations}
+          selectedN={selectedN}
+          onSelect={onSelectSource}
+        />
       )}
     </div>
-  )
-}
-
-interface ChipProps {
-  citation: Citation
-  current: boolean
-  onSelect: () => void
-}
-
-/** FR-14: opens the original file at the cited page; FR-8: deleted documents keep their label.
- * A plain click shows the source in the side panel; a modified or middle click keeps the link. */
-function CitationChip({ citation: c, current, onSelect }: ChipProps) {
-  const label = `[${c.n}] ${c.document_name}, ${strings.page(c.page)}`
-  if (!c.document_exists) {
-    return (
-      <span className="chip deleted" title={c.excerpt}>
-        <s>{label}</s> — {strings.documentDeleted}
-      </span>
-    )
-  }
-  const onClick = (event: MouseEvent) => {
-    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
-    event.preventDefault()
-    onSelect()
-  }
-  return (
-    <a
-      className="chip"
-      aria-current={current ? 'true' : undefined}
-      onClick={onClick}
-      href={api.documentFileUrl(c.document_id, c.page)}
-      target="_blank"
-      rel="noreferrer"
-      title={c.excerpt}
-    >
-      {label}
-    </a>
   )
 }
