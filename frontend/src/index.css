@@ -1716,6 +1716,12 @@ label.button:has(input:focus-visible) {
   font-size: var(--text-sm);
 }
 
+.jump-to-latest-wrap {
+  display: flex;
+  justify-content: center;
+  margin-bottom: var(--space-2);
+}
+
 .composer-dock {
   position: sticky;
   bottom: 0;

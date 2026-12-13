@@ -185,6 +185,7 @@ export const strings = {
   streamingComposerHint:
     'Risposta in corso: puoi già scrivere la prossima domanda, la bozza resta salvata.',
   streamingAnswering: 'Generazione della risposta in corso…',
+  jumpToLatest: 'Torna alla risposta',
   assistantUnavailableComposer:
     'L’assistente locale non è pronto in questo momento: controlla lo stato in alto prima di inviare.',
   emptyChatTitle: 'Chiedi ai tuoi documenti',

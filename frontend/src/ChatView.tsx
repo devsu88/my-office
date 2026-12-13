@@ -82,12 +82,15 @@ export default function ChatView({
   const [pendingDelete, setPendingDelete] = useState<ConversationSummary | null>(null)
   const [stopping, setStopping] = useState(false)
   const [composerHeight, setComposerHeight] = useState(176)
+  const [scrolledUpDuringStream, setScrolledUpDuringStream] = useState(false)
 
   const drawerId = useId()
   const composerHintId = useId()
   const composerStatusId = useId()
   const threadEnd = useRef<HTMLDivElement>(null)
+  const threadErrorRef = useRef<HTMLDivElement>(null)
   const composerDockRef = useRef<HTMLDivElement>(null)
+  const pinnedToBottomRef = useRef(true)
   const conversationsTriggerRef = useRef<HTMLButtonElement>(null)
   const sourceTriggerRef = useRef<HTMLElement | null>(null)
   // Bumped by every selection, so a conversation that loads late can't override a newer choice.
@@ -219,7 +222,22 @@ export default function ChatView({
   }, [activeCollectionId, collectionsLoading])
 
   useEffect(() => {
-    if (messages.length === 0 && !pending) return
+    const onScroll = () => {
+      const end = threadEnd.current
+      const composer = composerDockRef.current
+      if (!end || !composer) return
+      const composerRect = composer.getBoundingClientRect()
+      if (composerRect.height === 0) return
+      const distanceFromBottom = end.getBoundingClientRect().bottom - composerRect.top
+      const pinned = distanceFromBottom <= 48
+      pinnedToBottomRef.current = pinned
+      setScrolledUpDuringStream(!pinned)
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+
+  function scrollThreadToBottom() {
     const end = threadEnd.current
     const composer = composerDockRef.current
     if (!end || !composer) return
@@ -229,7 +247,26 @@ export default function ChatView({
     if (overflow > 0) {
       window.scrollBy({ top: overflow })
     }
+  }
+
+  useEffect(() => {
+    if (messages.length === 0 && !pending) return
+    if (pending && !pinnedToBottomRef.current) return
+    scrollThreadToBottom()
   }, [activeId, messages.length, pending])
+
+  useEffect(() => {
+    if (!error) return
+    const errNode = threadErrorRef.current
+    const composer = composerDockRef.current
+    if (!errNode || !composer) return
+    const composerRect = composer.getBoundingClientRect()
+    if (composerRect.height === 0) return
+    const overflow = Math.ceil(errNode.getBoundingClientRect().bottom + 8 - composerRect.top)
+    if (overflow > 0) {
+      window.scrollBy({ top: overflow })
+    }
+  }, [error])
 
   // Keep bottom padding in sync with the sticky composer so the last source card is never covered.
   useEffect(() => {
@@ -377,6 +414,8 @@ export default function ChatView({
     setError(null)
     setFailedQuestion(null)
     setStopping(false)
+    pinnedToBottomRef.current = true
+    setScrolledUpDuringStream(false)
     // A conversation still loading from an earlier click must not take over this question's thread.
     selection.current++
     // Pending from the start, so the drawer stays locked while a new conversation is created.
@@ -777,7 +816,7 @@ export default function ChatView({
           </div>
 
           {error && (
-            <div className="thread-error" role="alert">
+            <div ref={threadErrorRef} className="thread-error" role="alert">
               <p className="error">{error}</p>
               {failedQuestion && (
                 <button
@@ -789,6 +828,22 @@ export default function ChatView({
                   {strings.retry}
                 </button>
               )}
+            </div>
+          )}
+
+          {pending && scrolledUpDuringStream && (
+            <div className="jump-to-latest-wrap">
+              <button
+                type="button"
+                className="button secondary-control jump-to-latest"
+                onClick={() => {
+                  pinnedToBottomRef.current = true
+                  setScrolledUpDuringStream(false)
+                  scrollThreadToBottom()
+                }}
+              >
+                {strings.jumpToLatest}
+              </button>
             </div>
           )}
 
