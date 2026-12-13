@@ -94,6 +94,7 @@ export default function ChatView({
   const selection = useRef(0)
   const scopeGenRef = useRef(0)
   const requestIdRef = useRef(0)
+  const convListSeqRef = useRef(0)
   const activeIdRef = useRef<number | null>(activeId)
   const activeRequestRef = useRef<{
     controller: AbortController
@@ -140,13 +141,18 @@ export default function ChatView({
 
   const refreshList = useCallback(
     async (expectedScopeGen = scopeGenRef.current): Promise<ConversationSummary[] | null> => {
+      const seq = ++convListSeqRef.current
       try {
         const list = await api.listConversations(activeCollectionId)
-        if (scopeGenRef.current !== expectedScopeGen) return null
+        if (scopeGenRef.current !== expectedScopeGen || convListSeqRef.current !== seq) {
+          return null
+        }
         setConversations(list)
         return list
       } catch (e) {
-        if (scopeGenRef.current === expectedScopeGen) showError(e)
+        if (scopeGenRef.current === expectedScopeGen && convListSeqRef.current === seq) {
+          showError(e)
+        }
         return null
       }
     },
@@ -190,10 +196,23 @@ export default function ChatView({
     }
     loadedCollectionRef.current = activeCollectionId
     const myScopeGen = scopeGenRef.current
+    const seq = ++convListSeqRef.current
     api
       .listConversations(activeCollectionId)
-      .then((list) => active && scopeGenRef.current === myScopeGen && setConversations(list))
-      .catch((e) => active && scopeGenRef.current === myScopeGen && showError(e))
+      .then(
+        (list) =>
+          active &&
+          scopeGenRef.current === myScopeGen &&
+          convListSeqRef.current === seq &&
+          setConversations(list),
+      )
+      .catch(
+        (e) =>
+          active &&
+          scopeGenRef.current === myScopeGen &&
+          convListSeqRef.current === seq &&
+          showError(e),
+      )
     return () => {
       active = false
     }
