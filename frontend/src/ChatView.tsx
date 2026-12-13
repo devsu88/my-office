@@ -374,7 +374,9 @@ export default function ChatView({
     let id = activeId
     if (id === null) {
       try {
-        id = (await api.createConversation(activeCollectionId)).id
+        id = (
+          await api.createConversation(activeCollectionId, { signal: controller.signal })
+        ).id
         if (!isCurrentRequest()) return
         setActiveId(id)
         if (activeRequestRef.current?.controller === controller) {
@@ -384,8 +386,10 @@ export default function ChatView({
         if (!isCurrentRequest()) return
         activeRequestRef.current = null
         setStopping(false)
-        showError(e)
-        setFailedQuestion(text)
+        if (!controller.signal.aborted) {
+          showError(e)
+          setFailedQuestion(text)
+        }
         restoreQuestion()
         setPending(null)
         return
@@ -401,6 +405,7 @@ export default function ChatView({
     }
     const asked = selection.current
     const convIdForStream = id
+    let streamedSoFar = ''
     try {
       await streamAnswer(
         convIdForStream,
@@ -408,6 +413,7 @@ export default function ChatView({
         {
           onToken: (token) => {
             if (!isCurrentRequest()) return
+            streamedSoFar += token
             setPending((p) => p && { ...p, streamed: p.streamed + token })
           },
           onFinal: (answer) => {
@@ -431,6 +437,39 @@ export default function ChatView({
           },
           onAborted: () => {
             if (!isCurrentRequest()) return
+            const partial = streamedSoFar.trim()
+            if (partial) {
+              const synthId = Date.now()
+              setMessages((m) => [
+                ...m,
+                { id: -synthId - 1, role: 'user', content: text, citations: [] },
+                {
+                  id: -synthId,
+                  role: 'assistant',
+                  kind: 'interrupted',
+                  content: partial,
+                  citations: [],
+                },
+              ])
+              setPicked(null)
+              setPending(null)
+              setStopping(false)
+              void api
+                .getConversation(convIdForStream)
+                .then((conv) => {
+                  if (
+                    scopeGenRef.current === myScopeGen &&
+                    activeIdRef.current === convIdForStream &&
+                    conv.messages.length > 0
+                  ) {
+                    setMessages(conv.messages)
+                  }
+                })
+                .catch(() => {
+                  // Keep the local interrupted turn visible even if reconciliation fails.
+                })
+              return
+            }
             restoreQuestion()
             setPending(null)
             setStopping(false)

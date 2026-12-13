@@ -163,7 +163,7 @@ export const api = {
         ? `/api/conversations?collection_id=${collectionId}`
         : '/api/conversations',
     ),
-  createConversation: (collectionId?: number) =>
+  createConversation: (collectionId?: number, options?: { signal?: AbortSignal }) =>
     request<ConversationSummary>(
       '/api/conversations',
       collectionId !== undefined
@@ -171,8 +171,9 @@ export const api = {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ collection_id: collectionId }),
+            signal: options?.signal,
           }
-        : { method: 'POST' },
+        : { method: 'POST', signal: options?.signal },
     ),
   getConversation: (id: number) => request<Conversation>(`/api/conversations/${id}`),
   deleteConversation: (id: number) =>
