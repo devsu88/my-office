@@ -29,6 +29,11 @@ function CollectionFormDialog({
   const dialogRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const previousFocusRef = useRef<HTMLElement | null>(null)
+  const onCancelRef = useRef(onCancel)
+
+  useEffect(() => {
+    onCancelRef.current = onCancel
+  }, [onCancel])
 
   useEffect(() => {
     previousFocusRef.current = document.activeElement as HTMLElement | null
@@ -39,7 +44,7 @@ function CollectionFormDialog({
       if (event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()
-        onCancel()
+        onCancelRef.current()
         return
       }
       if (dialogRef.current) trapTabKey(dialogRef.current, event)
@@ -50,7 +55,7 @@ function CollectionFormDialog({
       document.removeEventListener('keydown', onKeyDown, true)
       previousFocusRef.current?.focus()
     }
-  }, [onCancel])
+  }, [])
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()

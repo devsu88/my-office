@@ -37,6 +37,11 @@ export default function ConversationDrawer({
   const closeRef = useRef<HTMLButtonElement>(null)
   const previousFocusRef = useRef<HTMLElement | null>(null)
   const wasOpenRef = useRef(false)
+  const onCloseRef = useRef(onClose)
+
+  useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
 
   useEffect(() => {
     setInert(panelRef.current, !open)
@@ -59,14 +64,14 @@ export default function ConversationDrawer({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault()
-        onClose()
+        onCloseRef.current()
         return
       }
       if (panelRef.current) trapTabKey(panelRef.current, event)
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [open, suspendEscape, onClose])
+  }, [open, suspendEscape])
 
   return (
     <div className={`drawer-shell drawer-left ${open ? 'is-open' : ''}`} aria-hidden={!open}>

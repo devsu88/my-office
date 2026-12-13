@@ -46,6 +46,11 @@ export default function SourceDrawer({ source, returnFocusTo, onClose }: SourceD
   const panelRef = useRef<HTMLElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
   const wasOpenRef = useRef(false)
+  const onCloseRef = useRef(onClose)
+
+  useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
 
   useEffect(() => {
     setInert(panelRef.current, !open)
@@ -62,14 +67,14 @@ export default function SourceDrawer({ source, returnFocusTo, onClose }: SourceD
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault()
-        onClose()
+        onCloseRef.current()
         return
       }
       if (panelRef.current) trapTabKey(panelRef.current, event)
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [open, onClose])
+  }, [open])
 
   const format = source ? documentFormat(source.document_name) : null
   const hasSpans = Boolean(source?.spans && source.spans.length > 0)

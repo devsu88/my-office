@@ -29,6 +29,11 @@ export default function ConfirmDialog({
   const dialogRef = useRef<HTMLDivElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
   const previousFocusRef = useRef<HTMLElement | null>(null)
+  const onCancelRef = useRef(onCancel)
+
+  useEffect(() => {
+    onCancelRef.current = onCancel
+  }, [onCancel])
 
   useEffect(() => {
     if (!open) return
@@ -39,7 +44,7 @@ export default function ConfirmDialog({
       if (event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()
-        onCancel()
+        onCancelRef.current()
         return
       }
       if (dialogRef.current) trapTabKey(dialogRef.current, event)
@@ -50,7 +55,7 @@ export default function ConfirmDialog({
       document.removeEventListener('keydown', onKeyDown, true)
       previousFocusRef.current?.focus()
     }
-  }, [open, onCancel])
+  }, [open])
 
   if (!open) return null
 
