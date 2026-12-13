@@ -1,5 +1,5 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { useState } from 'react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { useEffect, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CollectionInfo, DocumentInfo } from './api'
 import ChatView from './ChatView'
@@ -212,5 +212,119 @@ describe('ChatView collection isolation (ticket B6, FR-26, §4.3)', () => {
     await act(async () => releaseStream())
     await screen.findByText('Preavviso di 90 giorni.')
     expect(generaleTab.hasAttribute('disabled')).toBe(false)
+  })
+
+  it('drops late tokens, final answer, and stale conversation list when active collection changes mid-stream (MO-03)', async () => {
+    let streamController!: ReadableStreamDefaultController<Uint8Array>
+    let releaseStaleList: () => void = () => {}
+    let listCallsA = 0
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === '/api/conversations' && init?.method === 'POST') {
+          return Response.json({
+            id: 77,
+            title: null,
+            created_at: '',
+            updated_at: '',
+            collection_id: 2,
+          })
+        }
+        if (url === '/api/conversations?collection_id=2') {
+          listCallsA++
+          if (listCallsA > 1) {
+            await new Promise<void>((resolve) => {
+              releaseStaleList = resolve
+            })
+          }
+          return Response.json([
+            { id: 77, title: 'Domanda in Contratti', created_at: '', updated_at: '', collection_id: 2 },
+          ])
+        }
+        if (url === '/api/conversations?collection_id=1') {
+          return Response.json([
+            { id: 101, title: 'Conversazione Generale', created_at: '', updated_at: '', collection_id: 1 },
+          ])
+        }
+        if (url === '/api/conversations/77/messages') {
+          const body = new ReadableStream<Uint8Array>({
+            start(c) {
+              streamController = c
+              c.enqueue(new TextEncoder().encode('event: token\ndata: "Token da Contratti"\n\n'))
+            },
+          })
+          return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })
+        }
+        return Response.json([])
+      }),
+    )
+
+    let externalSetActive!: (id: number) => void
+    function ExternalSwitchHarness() {
+      const [activeId, setActiveId] = useState<number | null>(2)
+      useEffect(() => {
+        externalSetActive = setActiveId
+      }, [])
+      const documentsState: DocumentsState = {
+        documents: DOCS,
+        counts: countDocuments(DOCS),
+        loading: false,
+        error: null,
+        refresh: vi.fn(async () => {}),
+      }
+      const collectionsState: CollectionsState = {
+        collections: COLLECTIONS,
+        activeId,
+        defaultId: 1,
+        loading: false,
+        error: null,
+        setActiveId,
+        refresh: vi.fn(async () => COLLECTIONS),
+        createCollection: vi.fn(async () => COLLECTIONS[0]),
+        renameCollection: vi.fn(async () => COLLECTIONS[0]),
+        deleteCollection: vi.fn(async () => {}),
+      }
+      return <ChatView documentsState={documentsState} collectionsState={collectionsState} />
+    }
+
+    render(<ExternalSwitchHarness />)
+    fireEvent.change(screen.getByLabelText(strings.questionLabel), { target: { value: 'Domanda A?' } })
+    fireEvent.click(screen.getByRole('button', { name: strings.send }))
+    await screen.findByText('Token da Contratti')
+
+    // Simulate external collection switch (e.g., from another view) while stream is active.
+    await act(async () => externalSetActive(1))
+    expect(screen.getByText(strings.collectionScopeCount('Generale', 1))).toBeTruthy()
+    expect(screen.queryByText(strings.streamingAnswering)).toBeNull()
+
+    // Late tokens, final answer, and stale list from collection 2 must never contaminate collection 1.
+    await act(async () => {
+      try {
+        streamController.enqueue(new TextEncoder().encode('event: token\ndata: " tardivo"\n\n'))
+        streamController.enqueue(
+          new TextEncoder().encode(
+            `event: final\ndata: ${JSON.stringify({
+              id: 88,
+              role: 'assistant',
+              kind: 'answer',
+              content: 'Risposta contaminata da Contratti.',
+              citations: [],
+            })}\n\n`,
+          ),
+        )
+        streamController.close()
+      } catch {
+        // stream already cancelled by abort
+      }
+      releaseStaleList()
+    })
+
+    expect(screen.queryByText('Risposta contaminata da Contratti.')).toBeNull()
+    expect(screen.queryByText('Token da Contratti')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: strings.conversationsButton }))
+    const drawer = screen.getByRole('dialog', { name: strings.conversationsLabel })
+    expect(await within(drawer).findByRole('button', { name: 'Conversazione Generale' })).toBeTruthy()
+    expect(within(drawer).queryByRole('button', { name: 'Domanda in Contratti' })).toBeNull()
   })
 })

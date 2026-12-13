@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import App from './App'
 import { strings } from './strings.it'
@@ -141,4 +141,73 @@ it('shows a degraded alert banner and non-green badge when a local model is down
   const badge = await screen.findByRole('button', { name: strings.statusBadgeNotReady })
   expect(badge.className).toContain('status-tone-error')
   expect(screen.getByRole('alert').textContent).toContain(strings.chatDown)
+})
+
+it('locks switching active collection from Documents view while Chat is streaming (MO-03)', async () => {
+  let releaseStream: () => void = () => {}
+  let createdConv = false
+  const cols = [
+    { id: 1, name: 'Generale', is_default: true, documents_total: 1, documents_ready: 1 },
+    { id: 2, name: 'Contratti', is_default: false, documents_total: 1, documents_ready: 1 },
+  ]
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url === '/api/collections') return Response.json(cols)
+    if (url === '/api/conversations' && init?.method === 'POST') {
+      createdConv = true
+      return Response.json({ id: 55, title: null, created_at: '', updated_at: '', collection_id: 1 })
+    }
+    if (url.startsWith('/api/conversations?collection_id=')) {
+      return Response.json(
+        createdConv
+          ? [{ id: 55, title: 'Domanda?', created_at: '', updated_at: '', collection_id: 1 }]
+          : [],
+      )
+    }
+    if (url === '/api/conversations/55/messages') {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('event: token\ndata: "Testo parziale"\n\n'))
+          releaseStream = () => {
+            const final = {
+              id: 99,
+              role: 'assistant',
+              kind: 'answer',
+              content: 'Risposta completa [1].',
+              citations: [],
+            }
+            controller.enqueue(
+              new TextEncoder().encode(`event: final\ndata: ${JSON.stringify(final)}\n\n`),
+            )
+            controller.close()
+          }
+        },
+      })
+      return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })
+    }
+    return Response.json(baseResponses[url] ?? { detail: 'not found' })
+  })
+
+  render(<App />)
+  await screen.findByText(strings.collectionScopeCount('Generale', 1))
+
+  fireEvent.change(screen.getByLabelText(strings.questionLabel), { target: { value: 'Domanda?' } })
+  fireEvent.click(screen.getByRole('button', { name: strings.send }))
+  await screen.findByText(strings.streamingAnswering)
+
+  // Switch to Documents tab and try switching collection to Contratti while streaming.
+  fireEvent.click(screen.getByRole('button', { name: strings.tabDocuments }))
+  const docsSection = screen.getByRole('region', { name: strings.tabDocuments })
+  const contrattiFilter = within(docsSection).getByRole('button', {
+    name: strings.collectionFilterOption('Contratti', 0),
+  })
+  expect(contrattiFilter.hasAttribute('disabled')).toBe(true)
+  expect(within(docsSection).getByText(strings.streamingCollectionLocked)).toBeTruthy()
+  fireEvent.click(contrattiFilter)
+
+  // Returning to Chat still shows Generale active.
+  fireEvent.click(screen.getByRole('button', { name: strings.tabChat }))
+  expect(screen.getByText(strings.collectionScopeCount('Generale', 1))).toBeTruthy()
+
+  await act(async () => releaseStream())
+  await screen.findByText('Risposta completa [1].')
 })
