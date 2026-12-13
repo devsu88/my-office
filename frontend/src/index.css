@@ -599,6 +599,11 @@ label.button:has(input:focus-visible) {
   box-shadow: var(--shadow-card);
 }
 
+.upload.is-dragging {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
 .upload-hints {
   display: grid;
   gap: 2px;

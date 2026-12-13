@@ -288,4 +288,76 @@ describe('DocumentsView (ticket A5, §4.6)', () => {
     await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
     expect(retryBtn.hasAttribute('disabled')).toBe(false)
   })
+
+  it('supports drag-and-drop upload using identical validation, errors, and collection targeting (C4, FR-28)', async () => {
+    const refreshDocs = vi.fn(async () => {})
+    const refreshCols = vi.fn(async () => [
+      { id: 1, name: 'Generale', is_default: true, documents_total: 0, documents_ready: 0 },
+      { id: 2, name: 'Contratti', is_default: false, documents_total: 0, documents_ready: 0 },
+    ])
+    const collectionsState: CollectionsState = {
+      collections: [
+        { id: 1, name: 'Generale', is_default: true, documents_total: 0, documents_ready: 0 },
+        { id: 2, name: 'Contratti', is_default: false, documents_total: 0, documents_ready: 0 },
+      ],
+      activeId: 2,
+      defaultId: 1,
+      loading: false,
+      error: null,
+      setActiveId: vi.fn(),
+      refresh: refreshCols,
+      createCollection: vi.fn(),
+      renameCollection: vi.fn(),
+      deleteCollection: vi.fn(),
+    }
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ ...DOCS[0], id: 20, collection_id: 2 }))
+      .mockResolvedValueOnce(
+        Response.json(
+          { detail: 'Tipo di file non supportato: puoi caricare PDF, .txt e .md.' },
+          { status: 415 },
+        ),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { container } = render(
+      <DocumentsView
+        documentsState={makeState([], { refresh: refreshDocs })}
+        collectionsState={collectionsState}
+      />,
+    )
+
+    const dropzone = container.querySelector('.upload') as HTMLElement
+    const hint = screen.getByText(strings.uploadDropHint)
+
+    // Nested dragEnter/dragLeave should keep dragging active until depth reaches 0.
+    fireEvent.dragEnter(dropzone)
+    expect(dropzone.getAttribute('data-dragging')).toBe('true')
+    expect(screen.getByText(strings.uploadDropActive)).toBeTruthy()
+    fireEvent.dragEnter(hint)
+    fireEvent.dragLeave(hint)
+    expect(dropzone.getAttribute('data-dragging')).toBe('true')
+
+    const validFile = new File(['contratto'], 'nuovo.txt', { type: 'text/plain' })
+    fireEvent.drop(dropzone, { dataTransfer: { files: [validFile] } })
+    expect(dropzone.getAttribute('data-dragging')).toBeNull()
+
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    const form = fetchMock.mock.calls[0][1]?.body as FormData
+    expect(form.get('collection_id')).toBe('2')
+    expect((form.get('file') as File).name).toBe('nuovo.txt')
+    await vi.waitFor(() => expect(refreshDocs).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(refreshCols).toHaveBeenCalledTimes(1))
+
+    // Unsupported file dropped surfaces the exact backend 415 detail.
+    const badFile = new File(['bad'], 'foglio.docx', { type: 'application/octet-stream' })
+    fireEvent.drop(dropzone, { dataTransfer: { files: [badFile] } })
+    expect(
+      await screen.findByText(
+        'foglio.docx: Tipo di file non supportato: puoi caricare PDF, .txt e .md.',
+      ),
+    ).toBeTruthy()
+  })
 })

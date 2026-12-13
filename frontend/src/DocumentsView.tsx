@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type ChangeEvent } from 'react'
+import { useId, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import { api, ApiError, type DocumentInfo } from './api'
 import ConfirmDialog from './ConfirmDialog'
 import {
@@ -65,6 +65,8 @@ function DocumentsViewContent({
   const [searchQuery, setSearchQuery] = useState('')
   const [pendingDelete, setPendingDelete] = useState<DocumentInfo | null>(null)
   const [showAllForActive, setShowAllForActive] = useState<number | null>(null)
+  const [isDragging, setIsDragging] = useState(false)
+  const dragDepth = useRef(0)
   const searchId = useId()
 
   const hasCollections =
@@ -116,9 +118,8 @@ function DocumentsViewContent({
     if (collectionsState) await collectionsState.refresh()
   }
 
-  async function onFiles(event: ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(event.target.files ?? [])
-    event.target.value = '' // allow choosing the same file again
+  async function uploadFiles(files: File[]) {
+    if (files.length === 0) return
     const failures: string[] = []
     for (const file of files) {
       setUploading(file.name)
@@ -131,6 +132,43 @@ function DocumentsViewContent({
     }
     setUploading(null)
     setErrors(failures)
+  }
+
+  async function onFiles(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? [])
+    event.target.value = '' // allow choosing the same file again
+    await uploadFiles(files)
+  }
+
+  function onDragEnter(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault()
+    if (uploading !== null) return
+    dragDepth.current += 1
+    setIsDragging(true)
+  }
+
+  function onDragOver(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault()
+    if (event.dataTransfer) {
+      event.dataTransfer.dropEffect = uploading !== null ? 'none' : 'copy'
+    }
+  }
+
+  function onDragLeave(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault()
+    dragDepth.current = Math.max(0, dragDepth.current - 1)
+    if (dragDepth.current === 0) {
+      setIsDragging(false)
+    }
+  }
+
+  function onDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault()
+    dragDepth.current = 0
+    setIsDragging(false)
+    if (uploading !== null) return
+    const dropped = Array.from(event.dataTransfer?.files ?? [])
+    void uploadFiles(dropped)
   }
 
   async function onMoveDocument(doc: DocumentInfo, targetCollectionId: number) {
@@ -227,7 +265,14 @@ function DocumentsViewContent({
         </div>
       )}
 
-      <div className="upload">
+      <div
+        className={`upload${isDragging ? ' is-dragging' : ''}`}
+        data-dragging={isDragging ? 'true' : undefined}
+        onDragEnter={onDragEnter}
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
+      >
         <label className="button primary">
           {strings.uploadLabel}
           <input
@@ -240,7 +285,10 @@ function DocumentsViewContent({
           />
         </label>
         <div className="upload-hints">
-          <span className="hint">{strings.uploadHint}</span>
+          <span className="hint">
+            {isDragging ? strings.uploadDropActive : strings.uploadDropHint}
+          </span>
+          <span className="hint small">{strings.uploadHint}</span>
           {activeCollection && (
             <span className="hint small">
               {strings.uploadTargetCollection(activeCollection.name)}

@@ -50,6 +50,8 @@ export const strings = {
 
   // documents
   uploadLabel: 'Carica documenti',
+  uploadDropHint: 'Trascina qui i file oppure scegli dal computer.',
+  uploadDropActive: 'Rilascia qui i file per caricarli.',
   uploadHint: 'PDF con testo, .txt o .md, fino a 50 MB ciascuno.',
   uploading: (name: string) => `Caricamento di ${name}…`,
   documentsLoading: 'Caricamento dei documenti…',
