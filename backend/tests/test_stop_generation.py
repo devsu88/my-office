@@ -326,3 +326,195 @@ def test_stop_right_after_post_message_before_stream_iterates_is_not_lost(
         next_events = parse_sse(next_resp.text)
         assert next_events[-1][0] == "final"
         assert next_events[-1][1]["content"] == "Non deve partire [1]."
+
+
+class GatedClassifierChat(ScriptedChat):
+    def __init__(self, *tokens: str) -> None:
+        super().__init__(*tokens)
+        self.entered = threading.Event()
+        self.release = threading.Event()
+        self.saw_cancel_token = False
+
+    def complete_json(self, messages, schema, timeout=None, *, cancel: CancelToken | None = None):
+        if "target" in schema.get("properties", {}):
+            self.entered.set()
+            if cancel is not None:
+                self.saw_cancel_token = True
+                cancel.add_closer(self.release.set)
+            self.release.wait(timeout=5)
+            return '{"target": "altro"}'
+        return super().complete_json(messages, schema, timeout)
+
+
+class GatedHighlightChat(ScriptedChat):
+    def __init__(self, *tokens: str) -> None:
+        super().__init__(*tokens)
+        self.entered_highlight = threading.Event()
+        self.release_highlight = threading.Event()
+        self.saw_cancel_token = False
+
+    def complete_json(self, messages, schema, timeout=None, *, cancel: CancelToken | None = None):
+        if "sentences" in schema.get("properties", {}):
+            self.entered_highlight.set()
+            if cancel is not None:
+                self.saw_cancel_token = True
+                cancel.add_closer(self.release_highlight.set)
+            self.release_highlight.wait(timeout=5)
+            return '{"sentences": [1]}'
+        return super().complete_json(messages, schema, timeout)
+
+
+def test_stop_during_classify_phase_cancels_promptly_without_calling_stream(settings, embedder):
+    chat = GatedClassifierChat("Non deve partire [1].")
+    with TestClient(create_app(settings, embedder, chat)) as client:
+        upload_and_wait(client, "doc.txt", b"Clausola penale 2%.")
+        conv_id = client.post("/api/conversations").json()["id"]
+
+        result: dict[str, object] = {}
+
+        def run_stream() -> None:
+            resp = client.post(
+                f"/api/conversations/{conv_id}/messages",
+                json={"question": "Qual è la penale?"},
+            )
+            result["events"] = parse_sse(resp.text)
+
+        thread = threading.Thread(target=run_stream)
+        thread.start()
+        assert chat.entered.wait(timeout=3)
+
+        assert client.post(f"/api/conversations/{conv_id}/stop").status_code == 204
+        thread.join(timeout=2)
+        assert not thread.is_alive()
+        assert chat.saw_cancel_token is True
+        assert result["events"] == [("stopped", None)]
+        assert chat.calls == []
+
+
+def test_stop_during_embedding_phase_cancels_promptly_without_calling_stream(settings):
+    from tests.conftest import FakeEmbedder
+
+    class GatedSearchEmbedder(FakeEmbedder):
+        def __init__(self) -> None:
+            super().__init__()
+            self.searching = threading.Event()
+            self.release = threading.Event()
+            self.saw_cancel_token = False
+            self.query_started = False
+
+        def embed(self, texts: list[str], *, cancel: CancelToken | None = None):
+            if any(t.startswith("Instruct:") for t in texts):
+                self.query_started = True
+                self.searching.set()
+                if cancel is not None:
+                    self.saw_cancel_token = True
+                    cancel.add_closer(self.release.set)
+                self.release.wait(timeout=5)
+            return super().embed(texts)
+
+    embedder = GatedSearchEmbedder()
+    chat = ScriptedChat("Non deve partire [1].")
+    with TestClient(create_app(settings, embedder, chat)) as client:
+        upload_and_wait(client, "doc.txt", b"Clausola penale 2%.")
+        conv_id = client.post("/api/conversations").json()["id"]
+
+        result: dict[str, object] = {}
+
+        def run_stream() -> None:
+            resp = client.post(
+                f"/api/conversations/{conv_id}/messages",
+                json={"question": "Qual è la penale?"},
+            )
+            result["events"] = parse_sse(resp.text)
+
+        thread = threading.Thread(target=run_stream)
+        thread.start()
+        assert embedder.searching.wait(timeout=3)
+
+        assert client.post(f"/api/conversations/{conv_id}/stop").status_code == 204
+        thread.join(timeout=2)
+        assert not thread.is_alive()
+        assert embedder.saw_cancel_token is True
+        assert result["events"] == [("stopped", None)]
+        assert chat.calls == []
+
+
+def test_stop_during_highlights_cancels_without_emitting_highlights(settings, embedder):
+    chat = GatedHighlightChat("La penale è del 2% [1].")
+    with TestClient(create_app(settings, embedder, chat)) as client:
+        upload_and_wait(client, "doc.txt", b"Prima frase. Seconda frase sulla penale.")
+        conv_id = client.post("/api/conversations").json()["id"]
+
+        result: dict[str, object] = {}
+
+        def run_stream() -> None:
+            resp = client.post(
+                f"/api/conversations/{conv_id}/messages",
+                json={"question": "Qual è la penale?"},
+            )
+            result["events"] = parse_sse(resp.text)
+
+        thread = threading.Thread(target=run_stream)
+        thread.start()
+        assert chat.entered_highlight.wait(timeout=3)
+
+        assert client.post(f"/api/conversations/{conv_id}/stop").status_code == 204
+        thread.join(timeout=2)
+        assert not thread.is_alive()
+        assert chat.saw_cancel_token is True
+        assert all(kind != "highlights" for kind, _ in result["events"])
+
+
+def test_stop_does_not_block_event_loop_and_rejects_overlapping_generation(settings, embedder):
+    class StubbornChat(ScriptedChat):
+        def __init__(self) -> None:
+            super().__init__("Token iniziale ")
+            self.entered = threading.Event()
+            self.unblock = threading.Event()
+
+        def stream(self, messages, *, cancel: CancelToken | None = None):
+            self.calls.append(messages)
+            self.entered.set()
+            yield "Token iniziale "
+            # Ignore cancel briefly (0.8s) to prove stop teardown does not block the event loop.
+            self.unblock.wait(timeout=0.8)
+
+    chat = StubbornChat()
+    with TestClient(create_app(settings, embedder, chat)) as client:
+        upload_and_wait(client, "doc.txt", b"Clausola penale 2%.")
+        conv_id = client.post("/api/conversations").json()["id"]
+
+        def run_stream() -> None:
+            client.post(
+                f"/api/conversations/{conv_id}/messages",
+                json={"question": "Domanda 1?"},
+            )
+
+        thread = threading.Thread(target=run_stream)
+        thread.start()
+        assert chat.entered.wait(timeout=3)
+
+        # Overlapping generation on the same conversation must be rejected with 409.
+        overlap = client.post(
+            f"/api/conversations/{conv_id}/messages",
+            json={"question": "Domanda sovrapposta?"},
+        )
+        assert overlap.status_code == 409
+
+        # Stopping must not block /api/health on the event loop even if producer takes 0.8s.
+        assert client.post(f"/api/conversations/{conv_id}/stop").status_code == 204
+        t0 = time.monotonic()
+        assert client.get("/api/health").status_code == 200
+        assert time.monotonic() - t0 < 0.35
+
+        chat.unblock.set()
+        thread.join(timeout=3)
+
+        # Immediately starting a new question after stop works cleanly.
+        follow = client.post(
+            f"/api/conversations/{conv_id}/messages",
+            json={"question": "Domanda dopo stop?"},
+        )
+        assert follow.status_code == 200
+        events = parse_sse(follow.text)
+        assert events[-1][0] == "final"
