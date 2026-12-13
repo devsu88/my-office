@@ -253,4 +253,39 @@ describe('DocumentsView (ticket A5, §4.6)', () => {
     }
     expect(screen.getByText('Modello di embedding non raggiungibile.')).toBeTruthy()
   })
+
+  it('shows Riprova only on failed rows, calls retry API, and guards against double clicks (C2, FR-28)', async () => {
+    const refresh = vi.fn(async () => {})
+    let releaseRetry: () => void = () => {}
+    const fetchMock = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          releaseRetry = () => resolve(Response.json({ ...DOCS[2], status: 'processing', stage: 'queued', error: null }))
+        }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<DocumentsView documentsState={makeState(DOCS, { refresh })} />)
+
+    const readyRow = screen.getByRole('row', { name: /contratto-fornitura\.pdf/ })
+    const processingRow = screen.getByRole('row', { name: /note-riunione\.md/ })
+    const failedRow = screen.getByRole('row', { name: /scansione\.pdf/ })
+
+    expect(within(readyRow).queryByRole('button', { name: strings.retry })).toBeNull()
+    expect(within(processingRow).queryByRole('button', { name: strings.retry })).toBeNull()
+
+    const retryBtn = within(failedRow).getByRole('button', { name: strings.retryDocument('scansione.pdf') })
+    fireEvent.click(retryBtn)
+    expect(retryBtn.hasAttribute('disabled')).toBe(true)
+    fireEvent.click(retryBtn)
+
+    await vi.waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith('/api/documents/3/retry', { method: 'POST' }),
+    )
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    releaseRetry()
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
+    expect(retryBtn.hasAttribute('disabled')).toBe(false)
+  })
 })

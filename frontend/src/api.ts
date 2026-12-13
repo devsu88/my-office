@@ -151,6 +151,8 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ collection_id: collectionId }),
     }),
+  retryDocument: (id: number) =>
+    request<DocumentInfo>(`/api/documents/${id}/retry`, { method: 'POST' }),
   deleteDocument: (id: number) => request<void>(`/api/documents/${id}`, { method: 'DELETE' }),
   documentFileUrl: (id: number, page?: number) =>
     `/api/documents/${id}/file${page ? `#page=${page}` : ''}`,

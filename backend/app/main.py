@@ -171,6 +171,15 @@ def create_app(
             raise HTTPException(404, "Documento non trovato")
         return doc
 
+    @app.post("/api/documents/{doc_id}/retry", status_code=202)
+    def retry_document(doc_id: int, conn: Conn) -> dict:
+        try:
+            doc = ingest.retry_document(conn, settings.files_dir, doc_id)
+        except ingest.RetryRejected as exc:
+            raise HTTPException(exc.status_code, exc.message) from None
+        worker.submit(doc["id"])
+        return doc
+
     @app.delete("/api/documents/{doc_id}", status_code=204)
     def delete_document(doc_id: int, conn: Conn) -> None:
         if not ingest.delete_document(conn, settings.files_dir, doc_id):

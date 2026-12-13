@@ -3,6 +3,7 @@
 import threading
 
 import httpx
+import sqlite_vec
 from fastapi.testclient import TestClient
 
 from app import db, ingest
@@ -100,3 +101,106 @@ def test_startup_recovery_sets_stage_error_with_interrupted_message(settings, em
     with TestClient(create_app(settings, embedder)) as client:
         [doc] = client.get("/api/documents").json()
         assert (doc["status"], doc["stage"], doc["error"]) == ("failed", "error", "interrotto")
+
+
+class SwitchableEmbedder(FakeEmbedder):
+    def __init__(self) -> None:
+        super().__init__()
+        self.fail = True
+        self.entered = threading.Event()
+        self.release: threading.Event | None = None
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        self.entered.set()
+        if self.release is not None:
+            self.release.wait(timeout=5)
+        if self.fail:
+            raise httpx.ConnectError("connection refused")
+        return super().embed(texts)
+
+
+def test_ac20_retry_failed_document_reindexes_cleanly_without_duplicates(settings):
+    embedder = SwitchableEmbedder()
+    with TestClient(create_app(settings, embedder)) as client:
+        failed = upload_and_wait(client, "riprovami.txt", b"Contratto con clausola finale.").json()
+        doc_id = failed["id"]
+        assert client.get("/api/documents").json()[0]["status"] == "failed"
+
+        # Seed a residual chunk/FTS/vec row to prove retry cleans up before re-indexing.
+        conn = db.connect(settings.db_path)
+        try:
+            with conn:
+                cur = conn.execute(
+                    "INSERT INTO chunks (document_id, page, ord, text) VALUES (?, 1, 0, 'residuo')",
+                    (doc_id,),
+                )
+                conn.execute(
+                    "INSERT INTO chunks_vec (rowid, embedding) VALUES (?, ?)",
+                    (cur.lastrowid, sqlite_vec.serialize_float32([0.0] * db.EMBED_DIM)),
+                )
+        finally:
+            conn.close()
+
+        embedder.fail = False
+        embedder.release = threading.Event()
+        embedder.entered.clear()
+
+        retry_resp = client.post(f"/api/documents/{doc_id}/retry")
+        assert retry_resp.status_code == 202
+        retried = retry_resp.json()
+        assert (retried["id"], retried["status"], retried["stage"], retried["error"]) == (
+            doc_id,
+            "processing",
+            "queued",
+            None,
+        )
+
+        # Double-click while processing/queued is rejected cleanly with 409.
+        assert embedder.entered.wait(timeout=3)
+        dup_retry = client.post(f"/api/documents/{doc_id}/retry")
+        assert dup_retry.status_code == 409
+        assert "elaborazione" in dup_retry.json()["detail"].lower()
+
+        embedder.release.set()
+        client.app.state.ingest_worker.join()
+
+        docs = client.get("/api/documents").json()
+        assert len(docs) == 1
+        assert (docs[0]["id"], docs[0]["status"], docs[0]["stage"], docs[0]["error"]) == (
+            doc_id,
+            "ready",
+            "done",
+            None,
+        )
+        assert docs[0]["indexed_at"] is not None
+
+        conn = db.connect(settings.db_path)
+        try:
+            chunk_count = conn.execute(
+                "SELECT count(*) FROM chunks WHERE document_id = ?", (doc_id,)
+            ).fetchone()[0]
+            fts_residuo = conn.execute(
+                "SELECT count(*) FROM chunks_fts WHERE chunks_fts MATCH 'residuo'"
+            ).fetchone()[0]
+            vec_count = conn.execute("SELECT count(*) FROM chunks_vec").fetchone()[0]
+        finally:
+            conn.close()
+        assert chunk_count == 1
+        assert fts_residuo == 0
+        assert vec_count == 1
+
+
+def test_retry_rejects_ready_unknown_and_missing_file(settings, embedder):
+    with TestClient(create_app(settings, embedder)) as client:
+        ready = upload_and_wait(client, "pronto.txt", b"Testo pronto.").json()
+        assert client.post(f"/api/documents/{ready['id']}/retry").status_code == 409
+        assert client.post("/api/documents/9999/retry").status_code == 404
+
+        scan = upload_and_wait(client, "scansione.pdf", make_pdf([None])).json()
+        ingest.file_path(settings.files_dir, scan["id"], scan["mime"]).unlink()
+        missing = client.post(f"/api/documents/{scan['id']}/retry")
+        assert missing.status_code == 409
+        assert "non è più disponibile" in missing.json()["detail"]
+        # Ensure status stays failed if file is missing.
+        docs = {d["id"]: d for d in client.get("/api/documents").json()}
+        assert docs[scan["id"]]["status"] == "failed"

@@ -82,6 +82,7 @@ export const strings = {
   open: 'Apri',
   openOriginal: 'Apri originale',
   openDocument: (name: string) => `Apri originale ${name}`,
+  retryDocument: (name: string) => `Riprova elaborazione di ${name}`,
   moveDocumentLabel: (name: string) => `Sposta ${name} in una raccolta`,
   uploadTargetCollection: (name: string) => `I nuovi file verranno aggiunti alla raccolta «${name}».`,
   allCollectionsFilter: (total: number) => `Tutte le raccolte (${total})`,

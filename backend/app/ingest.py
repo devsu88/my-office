@@ -44,6 +44,13 @@ class UploadRejected(Exception):
         self.message = message
 
 
+class RetryRejected(Exception):
+    def __init__(self, status_code: int, message: str) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.message = message
+
+
 class IngestError(Exception):
     """A processing failure whose message is shown to the user as is."""
 
@@ -157,10 +164,40 @@ def store_upload(
             raise UploadRejected(
                 409,
                 "Questo file è già presente tra i tuoi documenti. "
-                "Se la sua elaborazione è fallita, eliminalo e caricalo di nuovo.",
+                "Se la sua elaborazione è fallita, usa «Riprova» oppure eliminalo e caricalo "
+                "di nuovo.",
             ) from None
     finally:
         tmp.unlink(missing_ok=True)
+    return get_document(conn, doc_id)
+
+
+def retry_document(conn: sqlite3.Connection, files_dir: Path, doc_id: int) -> dict:
+    """Re-queue a `failed` document atomically, clearing residual chunks without duplicating."""
+    doc = get_document(conn, doc_id)
+    if doc is None:
+        raise RetryRejected(404, "Documento non trovato")
+    if doc["status"] == "ready":
+        raise RetryRejected(409, "Questo documento è già pronto.")
+    if doc["status"] == "processing":
+        raise RetryRejected(409, "Questo documento è già in elaborazione.")
+    if not file_path(files_dir, doc_id, doc["mime"]).is_file():
+        raise RetryRejected(409, "Il file originale non è più disponibile su questo computer.")
+    with conn:
+        updated = conn.execute(
+            "UPDATE documents SET status = 'processing', stage = 'queued', "
+            "error = NULL, pages = NULL, indexed_at = NULL "
+            "WHERE id = ? AND status = 'failed'",
+            (doc_id,),
+        ).rowcount
+        if updated == 0:
+            current = get_document(conn, doc_id)
+            if current is None:
+                raise RetryRejected(404, "Documento non trovato")
+            if current["status"] == "ready":
+                raise RetryRejected(409, "Questo documento è già pronto.")
+            raise RetryRejected(409, "Questo documento è già in elaborazione.")
+        conn.execute("DELETE FROM chunks WHERE document_id = ?", (doc_id,))
     return get_document(conn, doc_id)
 
 

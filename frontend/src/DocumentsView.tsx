@@ -60,6 +60,7 @@ function DocumentsViewContent({
   const { documents, loading, error: listError, refresh } = documentsState
   const [uploading, setUploading] = useState<string | null>(null)
   const [movingId, setMovingId] = useState<number | null>(null)
+  const [retryingId, setRetryingId] = useState<number | null>(null)
   const [errors, setErrors] = useState<string[]>([])
   const [searchQuery, setSearchQuery] = useState('')
   const [pendingDelete, setPendingDelete] = useState<DocumentInfo | null>(null)
@@ -142,6 +143,20 @@ function DocumentsViewContent({
       setErrors([e instanceof ApiError ? e.message : strings.genericError])
     } finally {
       setMovingId(null)
+    }
+  }
+
+  async function onRetryDocument(doc: DocumentInfo) {
+    if (retryingId === doc.id) return
+    setRetryingId(doc.id)
+    setErrors([])
+    try {
+      await api.retryDocument(doc.id)
+    } catch (e) {
+      setErrors([e instanceof ApiError ? e.message : strings.genericError])
+    } finally {
+      await syncAll()
+      setRetryingId(null)
     }
   }
 
@@ -379,6 +394,17 @@ function DocumentsViewContent({
                       </td>
                       <td className="doc-actions-cell">
                         <div className="doc-actions">
+                          {doc.status === 'failed' && (
+                            <button
+                              type="button"
+                              className="button"
+                              disabled={retryingId === doc.id}
+                              onClick={() => void onRetryDocument(doc)}
+                              aria-label={strings.retryDocument(doc.name)}
+                            >
+                              {strings.retry}
+                            </button>
+                          )}
                           <a
                             className="button"
                             href={api.documentFileUrl(doc.id)}
