@@ -6,7 +6,7 @@ import sqlite3
 import pytest
 import sqlite_vec
 
-from app import collections, db
+from app import collections, conversations, db
 
 # Exact pre-Slice-B schema (main commit 5c8a681, user_version = 0).
 PRE_SLICE_B_SCHEMA = f"""
@@ -222,5 +222,43 @@ def test_fresh_database_has_non_deletable_default_collection_and_case_insensitiv
         # Direct DB constraint also enforces case-insensitive uniqueness.
         with pytest.raises(sqlite3.IntegrityError):
             conn.execute("INSERT INTO collections (name, is_default) VALUES ('CONTRATTI', 0)")
+    finally:
+        conn.close()
+
+
+def test_partial_migration_with_nullable_collection_id_nulls_is_backfilled_and_idempotent(tmp_path):
+    db_path = tmp_path / "partial.db"
+    conn = db.connect(db_path)
+    try:
+        conn.executescript(PRE_SLICE_B_SCHEMA)
+        with conn:
+            conn.execute(
+                "INSERT INTO documents (id, name, sha256, mime, status) "
+                "VALUES (1, 'contratto.pdf', 'sha-1', 'application/pdf', 'ready')"
+            )
+            conn.execute("INSERT INTO conversations (id, title) VALUES (5, 'Domanda parziale')")
+            # Partial upgrade already added nullable collection_id columns without backfilling
+            # or setting user_version.
+            conn.execute("ALTER TABLE documents ADD COLUMN collection_id INTEGER")
+            conn.execute("ALTER TABLE conversations ADD COLUMN collection_id INTEGER")
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 0
+
+        db.init_schema(conn)
+        db.init_schema(conn)
+
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert (
+            conn.execute("SELECT COUNT(*) FROM documents WHERE collection_id IS NULL").fetchone()[0]
+            == 0
+        )
+        assert (
+            conn.execute(
+                "SELECT COUNT(*) FROM conversations WHERE collection_id IS NULL"
+            ).fetchone()[0]
+            == 0
+        )
+        assert conversations.collection_id_of(conn, 5) == 1
+        assert [c["id"] for c in conversations.list_all(conn, collection_id=1)] == [5]
     finally:
         conn.close()
