@@ -81,15 +81,18 @@ function DocumentsViewContent({
   streaming: boolean
 }) {
   const { documents, loading, error: listError, refresh } = documentsState
-  const [uploading, setUploading] = useState<string | null>(null)
-  const [movingId, setMovingId] = useState<number | null>(null)
-  const [retryingId, setRetryingId] = useState<number | null>(null)
-  const [errors, setErrors] = useState<string[]>([])
+  const [uploading, setUploading] = useState<{
+    fileName: string
+    collectionName: string | null
+  } | null>(null)
+  const [busyDocs, setBusyDocs] = useState<Record<number, 'moving' | 'retrying' | 'deleting'>>({})
+  const [errors, setErrors] = useState<Array<{ id: number; text: string }>>([])
   const [searchQuery, setSearchQuery] = useState('')
   const [pendingDelete, setPendingDelete] = useState<DocumentInfo | null>(null)
   const [showAllForActive, setShowAllForActive] = useState<number | null>(null)
   const [isDragging, setIsDragging] = useState(false)
   const dragDepth = useRef(0)
+  const nextErrorIdRef = useRef(0)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const uploadInputRef = useRef<HTMLInputElement>(null)
   const searchId = useId()
@@ -158,15 +161,35 @@ function DocumentsViewContent({
     if (collectionsState) await collectionsState.refresh()
   }
 
+  function makeError(text: string): { id: number; text: string } {
+    nextErrorIdRef.current += 1
+    return { id: nextErrorIdRef.current, text }
+  }
+
+  function setDocBusy(docId: number, op: 'moving' | 'retrying' | 'deleting' | null) {
+    setBusyDocs((prev) => {
+      if (op === null) {
+        const next = { ...prev }
+        delete next[docId]
+        return next
+      }
+      return { ...prev, [docId]: op }
+    })
+  }
+
   async function uploadFiles(files: File[]) {
     if (files.length === 0 || collectionsUnavailable) return
-    const failures: string[] = []
+    const targetCollectionId = activeCollectionId
+    const targetCollectionName = activeCollection?.name ?? null
+    const failures: Array<{ id: number; text: string }> = []
     for (const file of files) {
-      setUploading(file.name)
+      setUploading({ fileName: file.name, collectionName: targetCollectionName })
       try {
-        await api.uploadDocument(file, activeCollectionId)
+        await api.uploadDocument(file, targetCollectionId)
       } catch (e) {
-        failures.push(`${file.name}: ${e instanceof ApiError ? e.message : strings.genericError}`)
+        failures.push(
+          makeError(`${file.name}: ${e instanceof ApiError ? e.message : strings.genericError}`),
+        )
       }
       await syncAll()
     }
@@ -212,46 +235,52 @@ function DocumentsViewContent({
   }
 
   async function onMoveDocument(doc: DocumentInfo, targetCollectionId: number) {
-    setMovingId(doc.id)
+    if (busyDocs[doc.id]) return
+    setDocBusy(doc.id, 'moving')
     setErrors([])
     try {
       await api.moveDocument(doc.id, targetCollectionId)
       await syncAll()
     } catch (e) {
-      setErrors([e instanceof ApiError ? e.message : strings.genericError])
+      setErrors([makeError(e instanceof ApiError ? e.message : strings.genericError)])
     } finally {
-      setMovingId(null)
+      setDocBusy(doc.id, null)
     }
   }
 
   async function onRetryDocument(doc: DocumentInfo) {
-    if (retryingId === doc.id) return
-    setRetryingId(doc.id)
+    if (busyDocs[doc.id]) return
+    setDocBusy(doc.id, 'retrying')
     setErrors([])
     try {
       await api.retryDocument(doc.id)
     } catch (e) {
-      setErrors([e instanceof ApiError ? e.message : strings.genericError])
+      setErrors([makeError(e instanceof ApiError ? e.message : strings.genericError)])
     } finally {
       await syncAll()
-      setRetryingId(null)
+      setDocBusy(doc.id, null)
     }
   }
 
   async function confirmDelete() {
-    if (!pendingDelete) return
+    if (!pendingDelete || busyDocs[pendingDelete.id]) return
     const target = pendingDelete
     setPendingDelete(null)
+    setDocBusy(target.id, 'deleting')
     try {
       await api.deleteDocument(target.id)
       uploadInputRef.current?.focus()
     } catch (e) {
-      setErrors([e instanceof ApiError ? e.message : strings.genericError])
+      setErrors([makeError(e instanceof ApiError ? e.message : strings.genericError)])
+    } finally {
+      await syncAll()
+      setDocBusy(target.id, null)
     }
-    await syncAll()
   }
 
-  const shownErrors = listError && documents.length > 0 ? [listError, ...errors] : errors
+  const shownErrors =
+    listError && documents.length > 0 ? [{ id: 0, text: listError }, ...errors] : errors
+  const displayedTargetCollectionName = uploading ? uploading.collectionName : activeCollection?.name
 
   return (
     <section className="documents" aria-labelledby="documents-title">
@@ -370,9 +399,9 @@ function DocumentsViewContent({
           {collectionsUnavailable ? (
             <span className="hint small">{strings.uploadBlockedCollections}</span>
           ) : (
-            activeCollection && (
+            displayedTargetCollectionName && (
               <span className="hint small">
-                {strings.uploadTargetCollection(activeCollection.name)}
+                {strings.uploadTargetCollection(displayedTargetCollectionName)}
               </span>
             )
           )}
@@ -380,10 +409,10 @@ function DocumentsViewContent({
       </div>
 
       <div className="upload-feedback" aria-live="polite">
-        {uploading && <p className="muted">{strings.uploading(uploading)}</p>}
+        {uploading && <p className="muted">{strings.uploading(uploading.fileName)}</p>}
         {shownErrors.map((e) => (
-          <p key={e} className="error" role="alert">
-            {e}
+          <p key={e.id} className="error" role="alert">
+            {e.text}
           </p>
         ))}
       </div>
@@ -510,7 +539,7 @@ function DocumentsViewContent({
                             className="collection-select"
                             aria-label={strings.moveDocumentLabel(doc.name)}
                             value={docCollectionId}
-                            disabled={movingId === doc.id}
+                            disabled={Boolean(busyDocs[doc.id])}
                             onChange={(e) =>
                               void onMoveDocument(doc, Number.parseInt(e.target.value, 10))
                             }
@@ -532,7 +561,7 @@ function DocumentsViewContent({
                             <button
                               type="button"
                               className="button"
-                              disabled={retryingId === doc.id}
+                              disabled={Boolean(busyDocs[doc.id])}
                               onClick={() => void onRetryDocument(doc)}
                               aria-label={strings.retryDocument(doc.name)}
                             >
@@ -551,6 +580,7 @@ function DocumentsViewContent({
                           <button
                             type="button"
                             className="button danger"
+                            disabled={Boolean(busyDocs[doc.id])}
                             onClick={() => setPendingDelete(doc)}
                             aria-label={strings.deleteDocument(doc.name)}
                           >
