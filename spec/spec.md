@@ -64,14 +64,16 @@ React + Vite + TypeScript, llama.cpp `llama-server` built with CUDA.
 - **FR-13** No-answer handling: if retrieval returns no chunks, or the model emits the no-answer
   sentinel (`NESSUNA_RISPOSTA`), or the answer has no valid citation, the reply is exactly "Non
   ho trovato la risposta nei tuoi documenti." and has no citations.
-- **FR-14** A plain click on a citation shows its source in a side panel: file name, page, and the
-  cited passage, which is the whole chunk that was given to the model as source `[n]` (no single
-  sentence is picked, because the model does not say which one it used). The panel also offers
-  a link that opens the original file: PDFs open in a new tab at the cited page (`#page=N`),
-  `.txt`/`.md` files open as plain text. A modified click (Ctrl, Cmd, Shift, Alt) or a middle
-  click on the chip follows the chip's own link to the same file. With no source picked, the
-  panel shows the first source of the latest answer; a new answer or another conversation drops
-  the pick.
+- **FR-14** Clicking an inline citation chip `[n]` or a numbered source card under an answer opens
+  an accessible source drawer (right drawer on desktop, full screen on mobile, closed by default)
+  showing the file name, page, the cited passage (the retrieved chunk, rendered in a system serif
+  font with FR-22 supporting sentences marked in `<mark>`), and an explicit link opening the
+  original file at the cited page (`#page=N` for PDFs in a new tab; `.txt`/`.md` as plain text).
+  The drawer traps focus when open, is `inert` when closed, closes via button / `Esc` / scrim, and
+  returns focus to the trigger. Citations of deleted documents (`document_exists: false`) still
+  open the drawer so their historical excerpt remains readable, with an explicit "Documento
+  eliminato" label and no link to the file. Changing the selected source announces only file name
+  and page to screen readers.
 
 - **FR-23** Off-topic messages, questions about the assistant, and greetings. Retrieval always runs
   and the model decides the category in the same generation that answers questions (a follow-up
@@ -158,8 +160,10 @@ React + Vite + TypeScript, llama.cpp `llama-server` built with CUDA.
 
 - **FR-15** Every question/answer pair is persisted (with citations) in a conversation. A
   conversation's title is the first question, truncated to 60 characters.
-- **FR-16** The sidebar lists conversations, most recently updated first. The user can open one,
-  continue it, start a new one or delete one.
+- **FR-16** An accessible conversation drawer lists saved conversations, most recently updated
+  first. The user can open one, continue it, start a new one or delete one after an in-UI
+  confirmation dialog (never `window.confirm`). Switching, creating or deleting conversations is
+  blocked with a clear reason while an answer is streaming.
 - **FR-17** Follow-up questions:
   - Generation gets the last 3 turns of history.
   - The retrieval query is the current question, concatenated with the previous user question when
@@ -179,7 +183,37 @@ React + Vite + TypeScript, llama.cpp `llama-server` built with CUDA.
 - **FR-20** The binary and model paths come from environment variables (`LLAMA_SERVER`,
   `MODELS_DIR`). The data dir defaults to `~/.local/share/my-office` (`DATA_DIR`).
 - **FR-21** `GET /api/health` reports whether the backend, the chat model and the embedding model
-  are reachable. When a model is down, the UI shows an Italian banner instead of failing silently.
+  are reachable. The header shows a persistent local-status badge and plain-language status panel
+  derived from health and document counts: healthy green only when backend and models are up and
+  no document is processing or failed; degraded states always change text and color honestly
+  (never green by inertia). In Slice B, `GET /api/status` adds measured model names, document
+  counts, `last_indexed_at`, and app version.
+
+## 5b. Hybrid interface, collections and resilience (Slices A–C)
+
+- **FR-25 (Slice A)** Single-column chat layout (max ~760 px) with a persistent scope bar above
+  the thread ("Tutti i documenti · N pronti" in Slice A), active ready document chips, an explicit
+  note whenever non-ready documents are excluded from answers, a sticky composer whose height never
+  covers the last source card, static curated suggested questions shown only with at least one
+  `ready` document, onboarding/empty states (zero documents, only processing, only failed, loading
+  and error states with retry), and a responsive Documents view with file-name search (`aria-live`
+  count) and in-UI delete confirmation (no `window.confirm`).
+- **FR-26 (Slice B)** Document collections: every document and conversation belongs to exactly one
+  collection, migrating existing rows to a non-deletable default collection (`Generale`). CRUD via
+  `/api/collections` (409 on duplicate name; deleting a collection atomically moves its documents
+  and conversations to `Generale`). Hybrid search (FTS5 + sqlite-vec) and `library.reply` are
+  strictly scoped to `ready` documents in the conversation's collection. The UI shows a
+  `CollectionSelector` only once end-to-end search filtering is active.
+- **FR-27 (Slice B)** Explicit message `kind` persisted on assistant messages (`answer | no_answer |
+  off_topic | library | greeting | info | interrupted`), additive and nullable for pre-migration
+  history. The UI renders `no_answer` calmly with a rephrasing hint based strictly on `kind` (never
+  string comparison), keeping `answer.NO_ANSWER` unchanged for FR-13 and eval scripts.
+- **FR-28 (Slice C)** Real ingestion `stage` (`queued | reading | indexing | done | error`, no
+  fabricated percentages); `POST /api/documents/{id}/retry` (202 from `failed` only, atomic, no
+  duplicate chunks); real generation stop (`AbortController` + server-side stream cancellation,
+  saving partial non-empty answers as `kind: "interrupted"` with `citations: []` and excluding
+  them from subsequent `context()` history); drag-and-drop upload sharing the exact validation and
+  specific error reporting of file-picker upload.
 
 ## 6. Non-functional
 
@@ -198,6 +232,11 @@ React + Vite + TypeScript, llama.cpp `llama-server` built with CUDA.
   token appears within 5 s for a 6-chunk context.
 - **NFR-6 Cost of highlights (soft target, measured manually).** The extra call of FR-22 adds
   at most 2 s after the final text on the RTX 2070 for an answer with up to 3 citations.
+- **NFR-7 Accessibility, mobile and local-only runtime.** WCAG 2.2 AA contrast (≥ 4.5:1 text,
+  ≥ 3.0:1 control borders) in both light and dark themes (`prefers-color-scheme`), complete
+  keyboard navigation with focus trap / `inert` / focus return on drawers and dialogs,
+  `prefers-reduced-motion` support, 200% zoom usability, 390 px mobile viewport without horizontal
+  scroll or composer overlap, and verified zero external network requests at runtime.
 
 ## 7. Acceptance criteria
 
@@ -216,10 +255,15 @@ Each item is checked by an automated test (T) using fakes, or manually with real
 | AC-9 | Startup is refused when a llama-server URL is not loopback. The file endpoint rejects unknown ids | T |
 | AC-10 | `uv run pytest`, `ruff check`, and `npm run lint && npm run build` all pass with no models present | T |
 | AC-11 | On 5–10 sample Italian documents, at least 8 of 10 golden questions are answered correctly with the right page, and every out-of-scope question gets one of the fixed replies (no-answer, off-topic, assistant, greeting) with no citations (questions about the library are measured by AC-15) | M (eval script) |
-| AC-12 | A plain click on a citation shows the cited passage in the side panel without opening a tab; the panel link opens the original PDF at the cited page | T (Playwright: click shows the panel and opens no tab, link to `#page=N`, PDF served inline) + M (the viewer opens at that page) |
+| AC-12 | Clicking an inline citation or source card opens the source drawer without opening a tab; the drawer link opens the original PDF at the cited page | T (Playwright: click opens the drawer and opens no tab, link to `#page=N`, PDF served inline) + M (the viewer opens at that page) |
 | AC-13 | On the golden set, with the expected supporting sentence labelled for each case, the model pick (FR-22) marks the expected sentence in at least 80% of cases and no less often than the lexical reference | M (measurement script, real models; the result goes in the commit) + T (splitter, parsing, event order and persistence with fake models) |
 | AC-14 | On the golden set's out-of-scope messages, the model picks the expected category in at least 80% of the runs, greetings in at least 90%, and questions to the assistant in at least 80% also with a CV among the documents, counting only phrasings that no prompt names, with no on-topic question (including second-person ones such as "Puoi dirmi…") sent to the assistant reply and at most 10% of the short reactions to a refusal ("non ci sono?", "sicuro?") sent to it (the measurement also lists any single reaction sent there in more than half of its runs), and no run gives a free-text answer or a citation; on-topic questions do not get worse than before the change: `scripts/eval.py` still 10/10 answered and every out-of-scope message refused with a fixed reply, follow-ups cited at least 19 of 20, and an on-topic question asked after a greeting, after an off-topic question, or with a greeting in front is answered with a citation | M (eval and measurement scripts, real models; the numbers go in the commit) + T (routing of each sentinel with fake models) |
 | AC-15 | On the golden set's questions about the library, the library reply (FR-24) comes back in at least 80% of the runs, counting phrasings that the classifier prompt does not name separately (reported, same threshold), also with a CV among the documents; no question about the documents' content (including "cosa trattano i documenti?") and no other out-of-scope message gets it; AC-14 still holds | M (measurement script, real models; the numbers go in the commit) + T (reply text from the documents table, routing, history, retrieval error) |
+| AC-16 | (Slice A) Light and dark palette tokens satisfy WCAG 2.2 AA contrasts; local-status badge reflects every health × document-count combination honestly (never green when degraded); views remain mounted (`hidden`) across tab switches; zero `window.confirm` calls remain; zero external network requests occur at runtime; 390 px mobile has no horizontal scroll and the sticky composer never covers the last source card | T (Vitest + Playwright) + M (manual visual/keyboard/zoom/reduced-motion check) |
+| AC-17 | (Slice B) Additive DB migration preserves existing documents, chunks, FTS/vec indexes, conversations and citations under `Generale`; restarting is idempotent; deleting a collection moves documents and conversations to `Generale` without data loss | T (pytest migration & CRUD tests) |
+| AC-18 | (Slice B) Hybrid search and answers isolate collections strictly: asking the same question in two collections returns citations only from `ready` documents in the active collection, even with closer distractors in another collection | T (pytest isolation test + Playwright multi-collection e2e) |
+| AC-19 | (Slice B) Every message `kind` produced by the backend is covered by contract tests; UI renders `no_answer` from `kind` without string matching; `GET /api/status` reports measured counts, `last_indexed_at`, app version and model names | T (pytest + Vitest) |
+| AC-20 | (Slice C) Ingestion updates `stage` through real ordered transitions without percentages; retrying a `failed` document re-indexes cleanly without duplicating chunks; stopping generation cancels server streaming and excludes `interrupted` turns from subsequent context; drag-and-drop matches file-picker validation | T (pytest + Vitest) + M (real-model eval check with user consent) |
 
 ## 8. Decisions (resolved with the user)
 
@@ -234,3 +278,21 @@ Each item is checked by an automated test (T) using fakes, or manually with real
   Ubuntu 20.04's glibc.
 - **D4 — Library reply.** The reply to a question about the library lists each document's name and
   page count (2026-11-22).
+- **D5 — Hybrid interface direction (2026-12-13).** Single-column essential chat + Archive-style
+  source drawer (excerpt + explicit open-original link, no in-app pdf.js) + plain-language
+  local-status badge/panel. Warm ivory light theme and deep navy dark theme (`prefers-color-scheme`)
+  using the existing self-hosted IBM Plex Sans (400/500/600; weight 600 for headings) and Mono
+  fonts, zero new runtime/dev dependencies.
+- **D6 — `NO_ANSWER` text compatibility (2026-12-13).** Keep `answer.NO_ANSWER` verbatim in the
+  backend (FR-13, `scripts/eval.py`); in Slice B4 the UI renders a dedicated calm no-answer card
+  keyed on `message.kind === "no_answer"` with the Italian rephrasing hint.
+- **D7 — Extended status endpoint (2026-12-13).** Keep `GET /api/health` unchanged and add
+  `GET /api/status` in Slice B5. Model names come from optional `CHAT_MODEL` / `EMBED_MODEL` env
+  vars with fallback to live `/v1/models` on the local `llama-server` (or `null` when unavailable).
+- **D8 — Default collection and date anchoring (2026-12-13).** Default collection is named
+  `Generale` (non-deletable). `SYSTEM_PROMPT` is not changed for current-date anchoring before
+  real-model evaluation in Slice C5.
+- **D9 — Stop generation server semantics (2026-12-13).** In Slice C3, stopping mid-generation
+  cancels the upstream `llama-server` stream; if at least one token was streamed, the partial text
+  is persisted with `kind: "interrupted"` and `citations: []`, labeled "Risposta interrotta" in
+  UI, and excluded from `conversations.context()`. Stopping before the first token saves nothing.

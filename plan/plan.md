@@ -844,6 +844,75 @@ retrieval happened to bring the cover pages.
 - **Done when:** the tests pass, AC-15 and AC-14 hold on the measurement, `eval.py` passes and
   `scripts/verify.sh` passes; then verifier and review.
 
+### J. `feat/interfaccia-ibrida`: essential hybrid interface (FR-14, FR-16, FR-21, FR-25…28, NFR-7, AC-12, AC-16…20)
+
+Approved with the user on 2026-12-13 (branch `feat/interfaccia-ibrida`, based on `main` `5c8a681`,
+without mixing the separate `feat/docker-compose` branch). Zero new frontend or backend dependencies
+(frontend stays `react`/`react-dom` only, existing self-hosted IBM Plex fonts, inline SVG icons).
+Three sequential slices; each closes with `scripts/verify.sh`, a fresh `verifier` run, manual
+checks and a slice report before starting the next.
+
+- **Slice A — Hybrid restyle on existing backend contracts (A0→A6):**
+  - **A0 (Design tokens):** replace graphite/orange tokens in `frontend/src/index.css` with the
+    warm-ivory light / deep-navy dark palette (adjusting dark `--border-strong` from `#5B718C` to
+    `#5F7692` so contrast on `--surface-2` reaches 3.11:1 ≥ 3.0:1 AA; headings use weight `600`,
+    matching the bundled woff2 weights); add `frontend/src/theme.test.ts` verifying AA contrasts
+    and zero external URLs in CSS.
+  - **A1 (App shell, shared documents, local badge):** lift document state + 2 s processing poll
+    into `useDocuments` shared by `App`, `ChatView` and `DocumentsView`; add persistent header
+    (brand, payoff, Chat/Documenti tabs, `LocalStatusBadge` + plain-language status panel derived
+    from `/api/health` and document counts, no references to `scripts/serve-models.sh`); keep both
+    views mounted (`hidden`).
+  - **A2 (Single-column chat & conversation drawer):** 760 px centered thread, persistent scope bar
+    ("Tutti i documenti · N pronti", ready document chips, "+ N altri", explicit note for non-ready
+    documents), accessible `ConversationDrawer` (focus trap, `inert`, Esc/scrim, focus return),
+    reusable `ConfirmDialog` replacing `window.confirm`, sticky composer with guaranteed thread
+    bottom padding so the last source card is never covered, streaming lock on conversation switch.
+  - **A3 (Suggested questions):** static curated Italian questions in `SuggestedQuestions`, shown
+    only when ≥ 1 document is `ready` (never while loading or with only `processing`/`failed`),
+    submitting through the same `ask()` path.
+  - **A4 (Inline citations, source cards, source drawer):** render valid `[n]` markers in assistant
+    replies as clickable chips, add numbered `SourceCards` under each cited reply, replace the
+    permanent third column with `SourceDrawer` (520 px desktop / fullscreen mobile, serif `Excerpt`
+    with `<mark>` spans, explicit "Apri originale a pagina N" link, focus trap / `inert` / Esc /
+    scrim / focus return, `aria-live` announcing file and page only, deleted documents readable
+    without broken link); update all 15 tests in `ChatView.sources.test.tsx` without losing coverage.
+  - **A5 (Onboarding & Documents view):** `OnboardingEmptyState` (zero documents, only processing,
+    only failed, loading/error with retry) and responsive `DocumentsView` (desktop table / mobile
+    cards, format, pages, Italian date, file-name search with `aria-live` count, specific
+    409/413/415/scanned-PDF errors, `ConfirmDialog` with zero `window.confirm` left).
+  - **A6 (Accessibility, mobile, zero-egress, slice close):** Playwright e2e covering onboarding →
+    upload → question → citation → drawer → open original → reload → delete → historical citation,
+    runtime zero-external-requests assertion, 390×844 mobile layout and composer non-overlap check;
+    `scripts/verify.sh` + fresh `verifier` + Slice A report.
+- **Slice B — Real collections, message `kind`, extended status (B1→B6):**
+  - **B1:** `PRAGMA user_version` additive idempotent migration (`collections`, `Generale` default,
+    `collection_id` on `documents` and `conversations`) with pre-Slice-B fixture migration tests.
+  - **B2:** `/api/collections` CRUD, `collection_id` on upload/`PATCH /api/documents/{id}` and
+    conversations, `library.reply` scoped to collection; deleting a collection moves documents and
+    conversations to `Generale`.
+  - **B3:** FTS5 and sqlite-vec search strictly filtered to `ready` documents in the active
+    collection, verified with cross-collection distractor isolation tests before any UI selector.
+  - **B4:** additive `messages.kind` end-to-end (`answer | no_answer | off_topic | library |
+    greeting | info | interrupted`), backend contract tests, calm UI `no_answer` card keyed on
+    `kind` (keeping `answer.NO_ANSWER` verbatim), nullable pre-migration history fallback.
+  - **B5:** `GET /api/status`, `documents.indexed_at`, optional `CHAT_MODEL`/`EMBED_MODEL` config
+    with live `/v1/models` fallback, app version, full status panel.
+  - **B6:** `CollectionSelector` (arrow-key navigation, create/rename/delete), per-collection
+    conversations/chips/suggestions/documents filter + move, streaming lock on collection switch,
+    multi-collection e2e, `scripts/verify.sh` + `verifier` + Slice B report.
+- **Slice C — Real stages, retry, stop generation, drag & drop, release polish (C1→C5):**
+  - **C1:** real `documents.stage` (`queued | reading | indexing | done | error`) from worker; no
+    fabricated percentages.
+  - **C2:** atomic `POST /api/documents/{id}/retry` (202 from `failed` only) + UI "Riprova".
+  - **C3:** `AbortController` in `streamAnswer` + server-side stream cancellation saving non-empty
+    partial replies as `kind: "interrupted"` (`citations: []`, excluded from `context()`, labeled
+    "Risposta interrotta"); update `REVIEW.md` for this explicit exception.
+  - **C4:** drag-and-drop upload sharing file-picker validation/errors; ingestion cancellation
+    explicitly out of scope without worker cooperation.
+  - **C5:** copy polish, short user guide, final checklist, real-model eval (with user consent),
+    `scripts/verify.sh`, `verifier`, diff review against `REVIEW.md`, final report.
+
 ### At the end: licence and CI
 
 - **Licence (done, `docs/license`):** MIT, chosen by the user, copyright "devsu88" (the git author),
