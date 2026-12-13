@@ -13,18 +13,28 @@ NO_DOCUMENTS = "Non hai ancora caricato documenti consultabili."
 _OPENING = re.compile(r"Hai caricato \d+ document[oi]:\n")
 
 
-def reply(conn: sqlite3.Connection, collection_id: int | None = None) -> Answer:
+class _AllCollections:
+    pass
+
+
+ALL_COLLECTIONS = _AllCollections()
+CollectionScope = int | _AllCollections
+
+
+def reply(conn: sqlite3.Connection, collection_id: CollectionScope = ALL_COLLECTIONS) -> Answer:
     """The `ready` documents (in the active collection when specified), by name, with pages."""
-    if collection_id is None:
+    if collection_id is ALL_COLLECTIONS:
         cursor = conn.execute(
             "SELECT name, pages FROM documents WHERE status = 'ready' ORDER BY id"
         )
-    else:
+    elif isinstance(collection_id, int) and not isinstance(collection_id, bool):
         cursor = conn.execute(
             "SELECT name, pages FROM documents WHERE status = 'ready' AND collection_id = ? "
             "ORDER BY id",
             (collection_id,),
         )
+    else:
+        raise ValueError("collection_id must be an integer or ALL_COLLECTIONS, never None")
     rows = sorted(
         cursor,
         key=lambda row: _sort_key(row[0]),  # SQLite's lower() folds ASCII only

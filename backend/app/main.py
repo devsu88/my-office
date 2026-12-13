@@ -332,6 +332,9 @@ def create_app(
             producer_conn = db.connect(settings.db_path)
             try:
                 conv_collection = conversations.collection_id_of(producer_conn, conv_id)
+                if conv_collection is None:
+                    _push(("error", CONVERSATION_DELETED_ERROR))
+                    return
                 history, previous = conversations.context(producer_conn, conv_id)
                 with ThreadPoolExecutor(max_workers=1) as pool:
                     asked = pool.submit(

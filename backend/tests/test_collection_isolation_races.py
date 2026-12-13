@@ -34,7 +34,7 @@ def test_deleted_conversation_before_scope_resolution_emits_error_and_zero_token
         col_a, _col_b = _setup_two_collections(client)
         conv_a = client.post("/api/conversations", json={"collection_id": col_a}).json()["id"]
 
-        # Simulate conversation deletion between post_message validation and _produce() scope lookup.
+        # Simulate conversation deletion between post_message and _produce() scope lookup.
         original_exists = conversations.exists
         calls = 0
 
@@ -97,7 +97,9 @@ def test_search_and_library_reject_none_collection_scope_and_require_explicit_al
             library.reply(conn, collection_id=None)
 
         # Explicit global scope works when intentionally requested.
-        assert search.search(conn, embedder, "contratto", collection_id=search.ALL_COLLECTIONS) == []
+        assert (
+            search.search(conn, embedder, "contratto", collection_id=search.ALL_COLLECTIONS) == []
+        )
         assert library.reply(conn, collection_id=library.ALL_COLLECTIONS).kind == "library"
     finally:
         conn.close()

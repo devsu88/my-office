@@ -31,6 +31,24 @@ class Hit:
     score: float
 
 
+# Explicit sentinel for global (unscoped) search; passing None is rejected to prevent accidental
+# collection-isolation leaks when a conversation or collection lookup returns None (MO-02).
+class _AllCollections:
+    pass
+
+
+ALL_COLLECTIONS = _AllCollections()
+CollectionScope = int | _AllCollections
+
+
+def _validate_scope(collection_id: object) -> CollectionScope:
+    if collection_id is ALL_COLLECTIONS:
+        return ALL_COLLECTIONS
+    if isinstance(collection_id, int) and not isinstance(collection_id, bool):
+        return collection_id
+    raise ValueError("collection_id must be an integer or ALL_COLLECTIONS, never None")
+
+
 def query_text(question: str) -> str:
     return f"Instruct: {QUERY_INSTRUCTION}\nQuery:{question}"
 
@@ -42,12 +60,13 @@ def fts_query(question: str) -> str | None:
 
 
 def keyword_search(
-    conn: sqlite3.Connection, question: str, collection_id: int | None = None
+    conn: sqlite3.Connection, question: str, collection_id: CollectionScope = ALL_COLLECTIONS
 ) -> list[int]:
+    scope = _validate_scope(collection_id)
     match = fts_query(question)
     if match is None:
         return []
-    if collection_id is None:
+    if scope is ALL_COLLECTIONS:
         rows = conn.execute(
             "SELECT chunks_fts.rowid "
             "FROM chunks_fts "
@@ -65,7 +84,7 @@ def keyword_search(
             "JOIN documents d ON d.id = c.document_id "
             "WHERE chunks_fts MATCH ? AND d.status = 'ready' AND d.collection_id = ? "
             "ORDER BY chunks_fts.rank LIMIT ?",
-            (match, collection_id, TOP_K_EACH),
+            (match, scope, TOP_K_EACH),
         )
     return [row[0] for row in rows]
 
@@ -74,15 +93,16 @@ def vector_search(
     conn: sqlite3.Connection,
     embedder: Embedder,
     question: str,
-    collection_id: int | None = None,
+    collection_id: CollectionScope = ALL_COLLECTIONS,
 ) -> list[int]:
+    scope = _validate_scope(collection_id)
     [vector] = embedder.embed([query_text(question)])
     query_blob = sqlite_vec.serialize_float32(vector)
     # sqlite-vec's vec0 MATCH applies `k = ?` before arbitrary WHERE filters, which would drop
     # matches in a small collection when another collection holds closer distractors. Joining
     # through chunks/documents and ordering by vec_distance_L2 computes exact distances strictly
     # inside the eligible `ready` documents.
-    if collection_id is None:
+    if scope is ALL_COLLECTIONS:
         rows = conn.execute(
             "SELECT c.id "
             "FROM chunks c "
@@ -100,7 +120,7 @@ def vector_search(
             "JOIN chunks_vec v ON v.rowid = c.id "
             "WHERE d.status = 'ready' AND d.collection_id = ? "
             "ORDER BY vec_distance_L2(v.embedding, ?) LIMIT ?",
-            (collection_id, query_blob, TOP_K_EACH),
+            (scope, query_blob, TOP_K_EACH),
         )
     return [row[0] for row in rows]
 
@@ -121,7 +141,7 @@ def search(
     question: str,
     limit: int = CONTEXT_CHUNKS,
     previous: str | None = None,
-    collection_id: int | None = None,
+    collection_id: CollectionScope = ALL_COLLECTIONS,
 ) -> list[Hit]:
     """Hybrid search scoped to `ready` documents (and `collection_id` when specified, FR-26).
 
@@ -129,16 +149,17 @@ def search(
     questions as one text, so "E in agosto?" follows the old subject; the keyword search also runs
     on the new question alone, so that "E quelli di Pi?" keeps its own rare word even when the old
     question has more of them ("OpenCode"), at a low weight."""
+    scope = _validate_scope(collection_id)
     if not question.strip():
         return []
     joined = f"{previous} {question}" if previous else question
     rankings = [
-        keyword_search(conn, joined, collection_id=collection_id),
-        vector_search(conn, embedder, joined, collection_id=collection_id),
+        keyword_search(conn, joined, collection_id=scope),
+        vector_search(conn, embedder, joined, collection_id=scope),
     ]
     weights = [1.0, 1.0]
     if previous:
-        rankings.append(keyword_search(conn, question, collection_id=collection_id))
+        rankings.append(keyword_search(conn, question, collection_id=scope))
         weights.append(ALONE_WEIGHT)
     fused = reciprocal_rank_fusion(rankings, weights=weights)[:limit]
     if not fused:
@@ -146,9 +167,9 @@ def search(
     placeholders = ",".join("?" * len(fused))
     params: list[object] = [chunk_id for chunk_id, _ in fused]
     scope_clause = ""
-    if collection_id is not None:
+    if scope is not ALL_COLLECTIONS:
         scope_clause = " AND d.collection_id = ?"
-        params.append(collection_id)
+        params.append(scope)
     rows = conn.execute(
         "SELECT c.id, c.document_id, d.name, c.page, c.text "
         f"FROM chunks c JOIN documents d ON d.id = c.document_id "
