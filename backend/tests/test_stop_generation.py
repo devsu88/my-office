@@ -1,5 +1,6 @@
 """Real generation stop: upstream cancel, interrupted turn persistence & context exclusion (C3)."""
 
+import asyncio
 import json
 import threading
 import time
@@ -268,3 +269,60 @@ def test_stop_unknown_or_idle_conversation(client):
     assert client.post("/api/conversations/9999/stop").status_code == 404
     conv_id = client.post("/api/conversations").json()["id"]
     assert client.post(f"/api/conversations/{conv_id}/stop").status_code == 204
+
+
+def test_stop_right_after_post_message_before_stream_iterates_is_not_lost(
+    settings, embedder, monkeypatch
+):
+    from app import main
+
+    real_streaming_response = main.StreamingResponse
+    response_created = threading.Event()
+    allow_iterate = threading.Event()
+
+    class GatedStreamingResponse(real_streaming_response):
+        async def stream_response(self, send) -> None:
+            response_created.set()
+            await asyncio.to_thread(allow_iterate.wait, 5)
+            await super().stream_response(send)
+
+    monkeypatch.setattr(main, "StreamingResponse", GatedStreamingResponse)
+    chat = ScriptedChat("Non deve partire [1].")
+    with TestClient(create_app(settings, embedder, chat)) as client:
+        upload_and_wait(client, "doc.txt", b"Contratto di prova.")
+        conv_id = client.post("/api/conversations").json()["id"]
+        embed_calls_after_upload = len(embedder.calls)
+
+        result: dict[str, object] = {}
+
+        def run_stream() -> None:
+            resp = client.post(
+                f"/api/conversations/{conv_id}/messages",
+                json={"question": "Domanda interrotta prima dello stream?"},
+            )
+            result["events"] = parse_sse(resp.text)
+
+        thread = threading.Thread(target=run_stream)
+        thread.start()
+        assert response_created.wait(timeout=3)
+
+        # Repeated /stop calls before the stream body starts iterating must still cancel it.
+        assert client.post(f"/api/conversations/{conv_id}/stop").status_code == 204
+        assert client.post(f"/api/conversations/{conv_id}/stop").status_code == 204
+        allow_iterate.set()
+        thread.join(timeout=5)
+        assert not thread.is_alive()
+
+        assert result["events"] == [("stopped", None)]
+        assert chat.calls == []
+        assert len(embedder.calls) == embed_calls_after_upload
+        assert client.get(f"/api/conversations/{conv_id}").json()["messages"] == []
+
+        # Subsequent question must not inherit any stale cancellation.
+        next_resp = client.post(
+            f"/api/conversations/{conv_id}/messages",
+            json={"question": "Domanda successiva?"},
+        )
+        next_events = parse_sse(next_resp.text)
+        assert next_events[-1][0] == "final"
+        assert next_events[-1][1]["content"] == "Non deve partire [1]."
