@@ -112,6 +112,18 @@ export default function ChatView({
   const hasCollections =
     collectionsState !== undefined && collectionsState.collections.length > 0
   const collectionsLoading = collectionsState?.loading === true
+  const collectionsUnavailable =
+    collectionsState !== undefined &&
+    (collectionsState.loading ||
+      collectionsState.error !== null ||
+      collectionsState.collections.length === 0)
+  const collectionsError =
+    collectionsState === undefined
+      ? null
+      : (collectionsState.error ??
+        (!collectionsState.loading && collectionsState.collections.length === 0
+          ? strings.collectionsLoadError
+          : null))
   const activeCollectionId = hasCollections
     ? (collectionsState.activeId ?? collectionsState.defaultId)
     : undefined
@@ -342,7 +354,7 @@ export default function ChatView({
 
   async function submitQuestion(rawText: string) {
     const text = rawText.trim()
-    if (!text || pending || assistantDown || composerBlockedByDocs) return
+    if (!text || pending || assistantDown || composerBlockedByDocs || collectionsUnavailable) return
     setError(null)
     setFailedQuestion(null)
     setStopping(false)
@@ -494,15 +506,20 @@ export default function ChatView({
   const activeSource = findPickedSource(messages, picked)
   const composerNotice = assistantDown
     ? strings.assistantUnavailableComposer
-    : composerBlockedByDocs
-      ? docsBlockingReason
-      : pending
-        ? strings.streamingComposerHint
-        : null
+    : collectionsUnavailable
+      ? collectionsLoading && !collectionsError
+        ? strings.collectionsLoading
+        : strings.collectionsBlockedComposer
+      : composerBlockedByDocs
+        ? docsBlockingReason
+        : pending
+          ? strings.streamingComposerHint
+          : null
   const describedBy = [composerHintId, composerNotice ? composerStatusId : null]
     .filter(Boolean)
     .join(' ')
   const showOnboarding =
+    !collectionsUnavailable &&
     scopedDocumentsState !== undefined &&
     messages.length === 0 &&
     !pending &&
@@ -547,6 +564,25 @@ export default function ChatView({
 
       <div className="chat-column">
         <div className="scope-bar">
+          {collectionsState && collectionsLoading && !hasCollections && (
+            <p className="muted small scope-state-note" role="status">
+              {strings.collectionsLoading}
+            </p>
+          )}
+
+          {collectionsState && collectionsError && (
+            <div className="scope-error" role="alert">
+              <p className="error small">{collectionsError}</p>
+              <button
+                type="button"
+                className="button"
+                onClick={() => void collectionsState.refresh()}
+              >
+                {strings.retry}
+              </button>
+            </div>
+          )}
+
           {hasCollections && collectionsState && (
             <CollectionSelector
               collectionsState={collectionsState}
@@ -558,14 +594,18 @@ export default function ChatView({
           <div className="scope-bar-top">
             <div className="scope-info">
               <span className="scope-label">
-                {scopedDocumentsState
-                  ? activeCollection
+                {collectionsState === undefined
+                  ? scopedDocumentsState
+                    ? strings.scopeAllDocuments(scopedDocumentsState.counts.ready)
+                    : strings.tabChat
+                  : activeCollection && scopedDocumentsState
                     ? strings.collectionScopeCount(
                         activeCollection.name,
                         scopedDocumentsState.counts.ready,
                       )
-                    : strings.scopeAllDocuments(scopedDocumentsState.counts.ready)
-                  : strings.tabChat}
+                    : activeCollection
+                      ? activeCollection.name
+                      : strings.collectionsLabel}
               </span>
             </div>
 
@@ -636,11 +676,12 @@ export default function ChatView({
                   <h2 className="empty-chat-title">{strings.emptyChatTitle}</h2>
                   <p className="muted">{strings.emptyThread}</p>
                   {scopedDocumentsState &&
+                    !collectionsUnavailable &&
                     !scopedDocumentsState.loading &&
                     scopedDocumentsState.counts.ready > 0 && (
                       <SuggestedQuestions
                         questions={starterQuestions}
-                        disabled={!!pending || assistantDown}
+                        disabled={!!pending || assistantDown || collectionsUnavailable}
                         onSelect={(q) => void submitQuestion(q)}
                       />
                     )}
@@ -711,7 +752,7 @@ export default function ChatView({
                 placeholder={strings.questionPlaceholder}
                 rows={2}
                 maxLength={MAX_QUESTION_LENGTH}
-                disabled={noReadyDocuments}
+                disabled={noReadyDocuments || collectionsUnavailable}
                 aria-describedby={describedBy}
               />
               <div className="ask-actions">
@@ -728,7 +769,13 @@ export default function ChatView({
                 <button
                   type="submit"
                   className="button primary"
-                  disabled={!question.trim() || !!pending || assistantDown || composerBlockedByDocs}
+                  disabled={
+                    !question.trim() ||
+                    !!pending ||
+                    assistantDown ||
+                    composerBlockedByDocs ||
+                    collectionsUnavailable
+                  }
                   aria-describedby={composerNotice ? composerStatusId : undefined}
                 >
                   {strings.send}

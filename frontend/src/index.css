@@ -1305,6 +1305,27 @@ label.button:has(input:focus-visible) {
   font-size: var(--text-sm);
 }
 
+.scope-state-note {
+  margin: 0;
+}
+
+.scope-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-3);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--error);
+  background: var(--error-soft);
+}
+
+.scope-error .error {
+  margin: 0;
+}
+
 .conversation-list {
   list-style: none;
   min-width: 0;

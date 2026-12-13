@@ -95,6 +95,20 @@ function DocumentsViewContent({
 
   const hasCollections =
     collectionsState !== undefined && collectionsState.collections.length > 0
+  const collectionsLoading = collectionsState?.loading === true
+  const collectionsUnavailable =
+    collectionsState !== undefined &&
+    (collectionsState.loading ||
+      collectionsState.error !== null ||
+      collectionsState.collections.length === 0)
+  const collectionsError =
+    collectionsState === undefined
+      ? null
+      : (collectionsState.error ??
+        (!collectionsState.loading && collectionsState.collections.length === 0
+          ? strings.collectionsLoadError
+          : null))
+  const uploadBlocked = uploading !== null || collectionsUnavailable
   const activeCollectionId = hasCollections
     ? (collectionsState.activeId ?? collectionsState.defaultId)
     : undefined
@@ -143,7 +157,7 @@ function DocumentsViewContent({
   }
 
   async function uploadFiles(files: File[]) {
-    if (files.length === 0) return
+    if (files.length === 0 || collectionsUnavailable) return
     const failures: string[] = []
     for (const file of files) {
       setUploading(file.name)
@@ -166,7 +180,7 @@ function DocumentsViewContent({
 
   function onDragEnter(event: DragEvent<HTMLDivElement>) {
     event.preventDefault()
-    if (uploading !== null) return
+    if (uploadBlocked) return
     dragDepth.current += 1
     setIsDragging(true)
   }
@@ -174,7 +188,7 @@ function DocumentsViewContent({
   function onDragOver(event: DragEvent<HTMLDivElement>) {
     event.preventDefault()
     if (event.dataTransfer) {
-      event.dataTransfer.dropEffect = uploading !== null ? 'none' : 'copy'
+      event.dataTransfer.dropEffect = uploadBlocked ? 'none' : 'copy'
     }
   }
 
@@ -190,7 +204,7 @@ function DocumentsViewContent({
     event.preventDefault()
     dragDepth.current = 0
     setIsDragging(false)
-    if (uploading !== null) return
+    if (uploadBlocked) return
     const dropped = Array.from(event.dataTransfer?.files ?? [])
     void uploadFiles(dropped)
   }
@@ -258,6 +272,25 @@ function DocumentsViewContent({
         </p>
       </div>
 
+      {collectionsState && collectionsLoading && !hasCollections && (
+        <p className="muted small scope-state-note" role="status">
+          {strings.collectionsLoading}
+        </p>
+      )}
+
+      {collectionsState && collectionsError && (
+        <div className="scope-error" role="alert">
+          <p className="error small">{collectionsError}</p>
+          <button
+            type="button"
+            className="button"
+            onClick={() => void collectionsState.refresh()}
+          >
+            {strings.retry}
+          </button>
+        </div>
+      )}
+
       {hasCollections && collectionsState && (
         <div className="documents-filter-section">
           <div
@@ -320,7 +353,7 @@ function DocumentsViewContent({
             multiple
             accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown"
             onChange={onFiles}
-            disabled={uploading !== null}
+            disabled={uploadBlocked}
             className="visually-hidden"
           />
         </label>
@@ -329,10 +362,14 @@ function DocumentsViewContent({
             {isDragging ? strings.uploadDropActive : strings.uploadDropHint}
           </span>
           <span className="hint small">{strings.uploadHint}</span>
-          {activeCollection && (
-            <span className="hint small">
-              {strings.uploadTargetCollection(activeCollection.name)}
-            </span>
+          {collectionsUnavailable ? (
+            <span className="hint small">{strings.uploadBlockedCollections}</span>
+          ) : (
+            activeCollection && (
+              <span className="hint small">
+                {strings.uploadTargetCollection(activeCollection.name)}
+              </span>
+            )
           )}
         </div>
       </div>

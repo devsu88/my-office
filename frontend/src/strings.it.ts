@@ -94,6 +94,12 @@ export const strings = {
 
   // collections (FR-26, Slice B6)
   collectionsLabel: 'Raccolte documentali',
+  collectionsLoading: 'Caricamento delle raccolte…',
+  collectionsLoadError:
+    'Impossibile caricare le raccolte. Riprova prima di inviare domande o caricare documenti.',
+  collectionsBlockedComposer:
+    'Ambito raccolta non disponibile: riprova a caricare le raccolte prima di inviare una domanda.',
+  uploadBlockedCollections: 'Caricamento bloccato finché le raccolte non sono disponibili.',
   newCollection: '+ Nuova raccolta',
   newCollectionTitle: 'Crea una nuova raccolta',
   renameCollection: 'Rinomina raccolta',

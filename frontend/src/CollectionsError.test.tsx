@@ -121,7 +121,9 @@ describe('Collections loading & error handling (MO-05)', () => {
       // Documents view must also show an alert/retry and block upload + drop.
       fireEvent.click(screen.getByRole('button', { name: strings.tabDocuments }))
       const docsSection = screen.getByRole('region', { name: strings.tabDocuments })
-      expect(within(docsSection).getByRole('alert').textContent).toMatch(/raccolt|contattare/i)
+      expect(within(docsSection).getByRole('alert').textContent).toMatch(
+        /Errore interno|raccolt|contattare/i,
+      )
       const fileInput = within(docsSection).getByLabelText(strings.uploadLabel)
       expect(fileInput.hasAttribute('disabled')).toBe(true)
 

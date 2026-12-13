@@ -27,9 +27,16 @@ export function useCollections(onLibraryChanged?: () => Promise<void>): Collecti
   const [error, setError] = useState<string | null>(null)
 
   const refresh = useCallback(async (): Promise<CollectionInfo[] | null> => {
+    setCollections((prev) => {
+      if (prev.length === 0) setLoading(true)
+      return prev
+    })
     try {
       const list = await api.listCollections()
-      if (!Array.isArray(list)) return null
+      if (!Array.isArray(list) || list.length === 0) {
+        setError(strings.collectionsLoadError)
+        return null
+      }
       setCollections(list)
       setError(null)
       setActiveId((current) =>
@@ -49,7 +56,11 @@ export function useCollections(onLibraryChanged?: () => Promise<void>): Collecti
     api
       .listCollections()
       .then((list) => {
-        if (!active || !Array.isArray(list)) return
+        if (!active) return
+        if (!Array.isArray(list) || list.length === 0) {
+          setError(strings.collectionsLoadError)
+          return
+        }
         setCollections(list)
         setError(null)
         setActiveId((current) =>
