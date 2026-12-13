@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type SystemStatus } from './api'
 import ChatView from './ChatView'
 import DocumentsView from './DocumentsView'
@@ -16,14 +16,19 @@ export default function App() {
   const [health, setHealth] = useState<HealthState>(null)
   const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null)
   const [streaming, setStreaming] = useState(false)
+  const healthSeqRef = useRef(0)
+  const statusSeqRef = useRef(0)
   const documentsState = useDocuments()
   const collectionsState = useCollections(documentsState.refresh)
 
   const refreshStatus = useCallback(() => {
+    const seq = ++statusSeqRef.current
     void api
       .status()
       .then((s) => {
-        if (s && typeof s.version === 'string' && s.documents) setSystemStatus(s)
+        if (seq === statusSeqRef.current && s && typeof s.version === 'string' && s.documents) {
+          setSystemStatus(s)
+        }
       })
       .catch(() => {
         // Degraded/unreachable state is already reported by health polling.
@@ -33,21 +38,31 @@ export default function App() {
   useEffect(() => {
     let active = true
     const check = () => {
+      const hSeq = ++healthSeqRef.current
+      const sSeq = ++statusSeqRef.current
       void api
         .health()
-        .then((h) => active && setHealth(h))
+        .then((h) => active && hSeq === healthSeqRef.current && setHealth(h))
         .catch(() => {
-          if (!active) return
+          if (!active || hSeq !== healthSeqRef.current) return
           setHealth('unreachable')
           setSystemStatus(null)
         })
       void api
         .status()
         .then((s) => {
-          if (active && s && typeof s.version === 'string' && s.documents) setSystemStatus(s)
+          if (
+            active &&
+            sSeq === statusSeqRef.current &&
+            s &&
+            typeof s.version === 'string' &&
+            s.documents
+          ) {
+            setSystemStatus(s)
+          }
         })
         .catch(() => {
-          if (active) setSystemStatus(null)
+          if (active && sSeq === statusSeqRef.current) setSystemStatus(null)
         })
     }
     check()

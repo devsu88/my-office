@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, ApiError, type DocumentInfo } from './api'
 import { strings } from './strings.it'
 
@@ -36,34 +36,39 @@ export function useDocuments(): DocumentsState {
   const [documents, setDocuments] = useState<DocumentInfo[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const seqRef = useRef(0)
 
   const refresh = useCallback(async () => {
+    const seq = ++seqRef.current
     try {
       const list = await api.listDocuments()
+      if (seq !== seqRef.current) return
       setDocuments(list)
       setError(null)
     } catch (e) {
+      if (seq !== seqRef.current) return
       setError(e instanceof ApiError ? e.message : strings.genericError)
     } finally {
-      setLoading(false)
+      if (seq === seqRef.current) setLoading(false)
     }
   }, [])
 
   useEffect(() => {
     let active = true
+    const seq = ++seqRef.current
     api
       .listDocuments()
       .then((list) => {
-        if (!active) return
+        if (!active || seq !== seqRef.current) return
         setDocuments(list)
         setError(null)
       })
       .catch((e) => {
-        if (!active) return
+        if (!active || seq !== seqRef.current) return
         setError(e instanceof ApiError ? e.message : strings.genericError)
       })
       .finally(() => {
-        if (active) setLoading(false)
+        if (active && seq === seqRef.current) setLoading(false)
       })
     return () => {
       active = false

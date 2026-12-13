@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError, type CollectionInfo } from './api'
 import { strings } from './strings.it'
 
@@ -25,14 +25,17 @@ export function useCollections(onLibraryChanged?: () => Promise<void>): Collecti
   const [activeId, setActiveId] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const seqRef = useRef(0)
 
   const refresh = useCallback(async (): Promise<CollectionInfo[] | null> => {
+    const seq = ++seqRef.current
     setCollections((prev) => {
       if (prev.length === 0) setLoading(true)
       return prev
     })
     try {
       const list = await api.listCollections()
+      if (seq !== seqRef.current) return null
       if (!Array.isArray(list) || list.length === 0) {
         setError(strings.collectionsLoadError)
         return null
@@ -44,19 +47,21 @@ export function useCollections(onLibraryChanged?: () => Promise<void>): Collecti
       )
       return list
     } catch (e) {
+      if (seq !== seqRef.current) return null
       setError(e instanceof ApiError ? e.message : strings.genericError)
       return null
     } finally {
-      setLoading(false)
+      if (seq === seqRef.current) setLoading(false)
     }
   }, [])
 
   useEffect(() => {
     let active = true
+    const seq = ++seqRef.current
     api
       .listCollections()
       .then((list) => {
-        if (!active) return
+        if (!active || seq !== seqRef.current) return
         if (!Array.isArray(list) || list.length === 0) {
           setError(strings.collectionsLoadError)
           return
@@ -68,10 +73,12 @@ export function useCollections(onLibraryChanged?: () => Promise<void>): Collecti
         )
       })
       .catch((e) => {
-        if (active) setError(e instanceof ApiError ? e.message : strings.genericError)
+        if (active && seq === seqRef.current) {
+          setError(e instanceof ApiError ? e.message : strings.genericError)
+        }
       })
       .finally(() => {
-        if (active) setLoading(false)
+        if (active && seq === seqRef.current) setLoading(false)
       })
     return () => {
       active = false
