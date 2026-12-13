@@ -4,6 +4,7 @@ import json
 import sqlite3
 from dataclasses import asdict
 
+from app import collections
 from app.answer import ASSISTANT_INFO, GREETING, OFF_TOPIC, Answer, strip_markers
 from app.library import is_library_reply
 
@@ -12,20 +13,39 @@ HISTORY_TURNS = 3
 CHIT_CHAT_REPLIES = (GREETING, OFF_TOPIC, ASSISTANT_INFO)
 CONTEXT_SCAN = 60  # messages read back before chit-chat turns are dropped from the context
 NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
-CONVERSATION_COLUMNS = "id, title, created_at, updated_at"
+CONVERSATION_COLUMNS = "id, title, created_at, updated_at, collection_id"
 
 
-def create(conn: sqlite3.Connection) -> dict:
+def create(conn: sqlite3.Connection, collection_id: int | None = None) -> dict:
+    target = collections.default_id(conn) if collection_id is None else collection_id
+    if not collections.exists(conn, target):
+        raise collections.CollectionError(404, collections.NOT_FOUND_ERROR)
     with conn:
-        conv_id = conn.execute("INSERT INTO conversations DEFAULT VALUES").lastrowid
+        conv_id = conn.execute(
+            "INSERT INTO conversations (collection_id) VALUES (?)", (target,)
+        ).lastrowid
     return _get_row(conn, conv_id)
 
 
-def list_all(conn: sqlite3.Connection) -> list[dict]:
-    rows = conn.execute(
-        f"SELECT {CONVERSATION_COLUMNS} FROM conversations ORDER BY updated_at DESC, id DESC"
-    )
+def list_all(conn: sqlite3.Connection, collection_id: int | None = None) -> list[dict]:
+    if collection_id is None:
+        rows = conn.execute(
+            f"SELECT {CONVERSATION_COLUMNS} FROM conversations ORDER BY updated_at DESC, id DESC"
+        )
+    else:
+        rows = conn.execute(
+            f"SELECT {CONVERSATION_COLUMNS} FROM conversations "
+            "WHERE collection_id = ? ORDER BY updated_at DESC, id DESC",
+            (collection_id,),
+        )
     return [dict(row) for row in rows]
+
+
+def collection_id_of(conn: sqlite3.Connection, conv_id: int) -> int | None:
+    row = conn.execute(
+        "SELECT collection_id FROM conversations WHERE id = ?", (conv_id,)
+    ).fetchone()
+    return int(row["collection_id"]) if row else None
 
 
 def exists(conn: sqlite3.Connection, conv_id: int) -> bool:

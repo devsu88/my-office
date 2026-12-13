@@ -13,10 +13,20 @@ NO_DOCUMENTS = "Non hai ancora caricato documenti consultabili."
 _OPENING = re.compile(r"Hai caricato \d+ document[oi]:\n")
 
 
-def reply(conn: sqlite3.Connection) -> Answer:
-    """The `ready` documents (the only ones that can be searched), by name, with their pages."""
+def reply(conn: sqlite3.Connection, collection_id: int | None = None) -> Answer:
+    """The `ready` documents (in the active collection when specified), by name, with pages."""
+    if collection_id is None:
+        cursor = conn.execute(
+            "SELECT name, pages FROM documents WHERE status = 'ready' ORDER BY id"
+        )
+    else:
+        cursor = conn.execute(
+            "SELECT name, pages FROM documents WHERE status = 'ready' AND collection_id = ? "
+            "ORDER BY id",
+            (collection_id,),
+        )
     rows = sorted(
-        conn.execute("SELECT name, pages FROM documents WHERE status = 'ready' ORDER BY id"),
+        cursor,
         key=lambda row: _sort_key(row[0]),  # SQLite's lower() folds ASCII only
     )
     if not rows:

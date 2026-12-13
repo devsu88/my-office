@@ -7,12 +7,22 @@ from contextlib import asynccontextmanager
 from typing import Annotated
 
 import httpx
-from fastapi import Depends, FastAPI, HTTPException, UploadFile
+from fastapi import Body, Depends, FastAPI, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StringConstraints
 
-from app import addressee, answer, conversations, db, highlight, ingest, library, search
+from app import (
+    addressee,
+    answer,
+    collections,
+    conversations,
+    db,
+    highlight,
+    ingest,
+    library,
+    search,
+)
 from app.config import Settings
 from app.llm import ChatModel, Embedder, LlamaChat, LlamaEmbedder, model_error_message
 
@@ -28,6 +38,18 @@ class QuestionIn(BaseModel):
     question: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)
     ]
+
+
+class CollectionIn(BaseModel):
+    name: str
+
+
+class DocumentUpdateIn(BaseModel):
+    collection_id: int
+
+
+class ConversationCreateIn(BaseModel):
+    collection_id: int | None = None
 
 
 def sse(event: str, data: object) -> str:
@@ -73,19 +95,62 @@ def create_app(
     def health() -> dict:
         return {"status": "ok", "chat": chat.healthy(), "embeddings": embedder.healthy()}
 
+    # --- collections (FR-26) --------------------------------------------------------------------
+
+    @app.get("/api/collections")
+    def list_collections(conn: Conn) -> list[dict]:
+        return collections.list_all(conn)
+
+    @app.post("/api/collections", status_code=201)
+    def create_collection(body: CollectionIn, conn: Conn) -> dict:
+        try:
+            return collections.create(conn, body.name)
+        except collections.CollectionError as exc:
+            raise HTTPException(exc.status_code, exc.message) from None
+
+    @app.patch("/api/collections/{col_id}")
+    def rename_collection(col_id: int, body: CollectionIn, conn: Conn) -> dict:
+        try:
+            return collections.rename(conn, col_id, body.name)
+        except collections.CollectionError as exc:
+            raise HTTPException(exc.status_code, exc.message) from None
+
+    @app.delete("/api/collections/{col_id}", status_code=204)
+    def delete_collection(col_id: int, conn: Conn) -> None:
+        try:
+            collections.delete(conn, col_id)
+        except collections.CollectionError as exc:
+            raise HTTPException(exc.status_code, exc.message) from None
+
     # --- documents ------------------------------------------------------------------------------
 
     @app.get("/api/documents")
-    def list_documents(conn: Conn) -> list[dict]:
-        return ingest.list_documents(conn)
+    def list_documents(conn: Conn, collection_id: int | None = None) -> list[dict]:
+        return ingest.list_documents(conn, collection_id=collection_id)
 
     @app.post("/api/documents", status_code=202)
-    def upload_document(file: UploadFile, conn: Conn) -> dict:
+    def upload_document(
+        file: UploadFile,
+        conn: Conn,
+        collection_id: Annotated[int | None, Form()] = None,
+    ) -> dict:
         try:
-            doc = ingest.store_upload(conn, settings.files_dir, file.filename, file.file)
+            doc = ingest.store_upload(
+                conn, settings.files_dir, file.filename, file.file, collection_id=collection_id
+            )
         except ingest.UploadRejected as exc:
             raise HTTPException(exc.status_code, exc.message) from None
         worker.submit(doc["id"])
+        return doc
+
+    @app.patch("/api/documents/{doc_id}")
+    def update_document(doc_id: int, body: DocumentUpdateIn, conn: Conn) -> dict:
+        try:
+            doc = ingest.move_document(conn, doc_id, body.collection_id)
+        except collections.CollectionError as exc:
+            raise HTTPException(exc.status_code, exc.message) from None
+        if doc is None:
+            raise HTTPException(404, "Documento non trovato")
         return doc
 
     @app.delete("/api/documents/{doc_id}", status_code=204)
@@ -114,12 +179,18 @@ def create_app(
     # --- conversations --------------------------------------------------------------------------
 
     @app.get("/api/conversations")
-    def list_conversations(conn: Conn) -> list[dict]:
-        return conversations.list_all(conn)
+    def list_conversations(conn: Conn, collection_id: int | None = None) -> list[dict]:
+        return conversations.list_all(conn, collection_id=collection_id)
 
     @app.post("/api/conversations", status_code=201)
-    def create_conversation(conn: Conn) -> dict:
-        return conversations.create(conn)
+    def create_conversation(
+        conn: Conn,
+        body: Annotated[ConversationCreateIn | None, Body()] = None,
+    ) -> dict:
+        try:
+            return conversations.create(conn, collection_id=body.collection_id if body else None)
+        except collections.CollectionError as exc:
+            raise HTTPException(exc.status_code, exc.message) from None
 
     @app.get("/api/conversations/{conv_id}")
     def get_conversation(conv_id: int, conn: Conn) -> dict:
@@ -175,7 +246,8 @@ def create_app(
         if category == "assistente":
             events = iter([("final", answer.ASSISTANT_INFO_REPLY)])
         elif category == "archivio":
-            events = iter([("final", library.reply(conn))])
+            conv_collection = conversations.collection_id_of(conn, conv_id)
+            events = iter([("final", library.reply(conn, collection_id=conv_collection))])
         elif search_error is not None:
             log.warning("Embedding request failed while searching: %r", search_error)
             yield sse("error", model_error_message(search_error, "embedding"))

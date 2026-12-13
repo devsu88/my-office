@@ -14,7 +14,7 @@ import httpx
 import sqlite_vec
 from pypdf import PdfReader
 
-from app import db
+from app import collections, db
 from app.llm import Embedder, model_error_message
 
 log = logging.getLogger(__name__)
@@ -32,7 +32,7 @@ NO_TEXT_ERROR = "Nessun testo trovato"
 INTERRUPTED_ERROR = "interrotto"
 GENERIC_ERROR = "Errore durante l'elaborazione del file"
 
-DOCUMENT_COLUMNS = "id, name, mime, status, error, pages, created_at"
+DOCUMENT_COLUMNS = "id, name, mime, status, error, pages, created_at, collection_id"
 
 
 class UploadRejected(Exception):
@@ -68,15 +68,40 @@ def get_document(conn: sqlite3.Connection, doc_id: int) -> dict | None:
     return dict(row) if row else None
 
 
-def list_documents(conn: sqlite3.Connection) -> list[dict]:
-    rows = conn.execute(f"SELECT {DOCUMENT_COLUMNS} FROM documents ORDER BY id DESC")
+def list_documents(conn: sqlite3.Connection, collection_id: int | None = None) -> list[dict]:
+    if collection_id is None:
+        rows = conn.execute(f"SELECT {DOCUMENT_COLUMNS} FROM documents ORDER BY id DESC")
+    else:
+        rows = conn.execute(
+            f"SELECT {DOCUMENT_COLUMNS} FROM documents WHERE collection_id = ? ORDER BY id DESC",
+            (collection_id,),
+        )
     return [dict(row) for row in rows]
 
 
+def move_document(conn: sqlite3.Connection, doc_id: int, collection_id: int) -> dict | None:
+    if not collections.exists(conn, collection_id):
+        raise collections.CollectionError(404, collections.NOT_FOUND_ERROR)
+    with conn:
+        updated = conn.execute(
+            "UPDATE documents SET collection_id = ? WHERE id = ?",
+            (collection_id, doc_id),
+        ).rowcount
+    return get_document(conn, doc_id) if updated else None
+
+
 def store_upload(
-    conn: sqlite3.Connection, files_dir: Path, filename: str | None, stream: BinaryIO
+    conn: sqlite3.Connection,
+    files_dir: Path,
+    filename: str | None,
+    stream: BinaryIO,
+    collection_id: int | None = None,
 ) -> dict:
     """Validate and store an upload as a `processing` document. Nothing is kept on rejection."""
+    target_collection = collections.default_id(conn) if collection_id is None else collection_id
+    if not collections.exists(conn, target_collection):
+        raise UploadRejected(404, collections.NOT_FOUND_ERROR)
+
     name = display_name(filename)
     mime = SUPPORTED_TYPES.get(Path(name).suffix.lower())
     if mime is None:
@@ -98,9 +123,9 @@ def store_upload(
         try:
             with conn:
                 cursor = conn.execute(
-                    "INSERT INTO documents (name, sha256, mime, status) "
-                    "VALUES (?, ?, ?, 'processing')",
-                    (name, digest.hexdigest(), mime),
+                    "INSERT INTO documents (name, sha256, mime, status, collection_id) "
+                    "VALUES (?, ?, ?, 'processing', ?)",
+                    (name, digest.hexdigest(), mime, target_collection),
                 )
                 doc_id = cursor.lastrowid
                 tmp.rename(file_path(files_dir, doc_id, mime))
