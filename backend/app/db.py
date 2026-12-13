@@ -4,7 +4,7 @@ from pathlib import Path
 import sqlite_vec
 
 EMBED_DIM = 1024
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 DEFAULT_COLLECTION_ID = 1
 DEFAULT_COLLECTION_NAME = "Generale"
 DOCUMENT_STAGES = ("queued", "reading", "indexing", "done", "error")
@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS documents (
     pages         INTEGER,
     created_at    TEXT NOT NULL DEFAULT (datetime('now')),
     indexed_at    TEXT,
+    ingest_attempt INTEGER NOT NULL DEFAULT 0,
     collection_id INTEGER NOT NULL DEFAULT {DEFAULT_COLLECTION_ID} REFERENCES collections(id)
 );
 
@@ -187,6 +188,16 @@ def _migrate_v4_document_stage(conn: sqlite3.Connection) -> None:
         conn.execute("PRAGMA user_version = 4")
 
 
+def _migrate_v5_ingest_attempt(conn: sqlite3.Connection) -> None:
+    """MO-12: monotonic attempt token so stale workers never overwrite newer document state."""
+    with conn:
+        if "ingest_attempt" not in _table_columns(conn, "documents"):
+            conn.execute(
+                "ALTER TABLE documents ADD COLUMN ingest_attempt INTEGER NOT NULL DEFAULT 0"
+            )
+        conn.execute("PRAGMA user_version = 5")
+
+
 def connect(path: Path) -> sqlite3.Connection:
     # check_same_thread=False: FastAPI may open a request's connection and use it on different
     # threadpool threads; each connection is still used by one request or task at a time.
@@ -211,3 +222,5 @@ def init_schema(conn: sqlite3.Connection) -> None:
         _migrate_v3_indexed_at(conn)
     if version < 4:
         _migrate_v4_document_stage(conn)
+    if version < 5:
+        _migrate_v5_ingest_attempt(conn)

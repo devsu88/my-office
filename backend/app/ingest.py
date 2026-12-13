@@ -196,6 +196,7 @@ def retry_document(conn: sqlite3.Connection, files_dir: Path, doc_id: int) -> di
     with conn:
         updated = conn.execute(
             "UPDATE documents SET status = 'processing', stage = 'queued', "
+            "ingest_attempt = ingest_attempt + 1, "
             "error = NULL, pages = NULL, indexed_at = NULL "
             "WHERE id = ? AND status = 'failed'",
             (doc_id,),
@@ -226,7 +227,8 @@ def recover(conn: sqlite3.Connection, files_dir: Path) -> None:
     """At startup: documents left `processing` by a previous run failed; drop partial uploads."""
     with conn:
         conn.execute(
-            "UPDATE documents SET status = 'failed', stage = 'error', error = ? "
+            "UPDATE documents SET status = 'failed', stage = 'error', error = ?, "
+            "ingest_attempt = ingest_attempt + 1 "
             "WHERE status = 'processing'",
             (INTERRUPTED_ERROR,),
         )
@@ -373,30 +375,45 @@ def process_document(db_path: Path, files_dir: Path, doc_id: int, embedder: Embe
         conn.close()
 
 
-def _set_stage(conn: sqlite3.Connection, doc_id: int, stage: str) -> None:
+def _set_stage(conn: sqlite3.Connection, doc_id: int, stage: str, attempt: int) -> bool:
     with conn:
-        conn.execute(
-            "UPDATE documents SET stage = ? WHERE id = ? AND status = 'processing'",
-            (stage, doc_id),
-        )
+        updated = conn.execute(
+            "UPDATE documents SET stage = ? WHERE id = ? AND status = 'processing' "
+            "AND ingest_attempt = ?",
+            (stage, doc_id, attempt),
+        ).rowcount
+    return updated > 0
 
 
 def _process(conn: sqlite3.Connection, files_dir: Path, doc_id: int, embedder: Embedder) -> None:
-    doc = get_document(conn, doc_id)
-    if doc is None or doc["status"] != "processing":
+    with conn:
+        claimed = conn.execute(
+            "UPDATE documents SET stage = 'reading', ingest_attempt = ingest_attempt + 1 "
+            "WHERE id = ? AND status = 'processing' "
+            "RETURNING ingest_attempt, mime",
+            (doc_id,),
+        ).fetchone()
+    if claimed is None:
         return  # deleted meanwhile, or already handled
+    attempt = int(claimed["ingest_attempt"])
+    mime = claimed["mime"]
     try:
-        _set_stage(conn, doc_id, "reading")
-        pages, page_count = extract_pages(file_path(files_dir, doc_id, doc["mime"]), doc["mime"])
+        pages, page_count = extract_pages(file_path(files_dir, doc_id, mime), mime)
         chunks = [(page, chunk) for page, text in pages for chunk in chunk_text(text)]
         if not chunks:
-            is_pdf = doc["mime"] == "application/pdf"
+            is_pdf = mime == "application/pdf"
             raise IngestError(NO_TEXT_PDF_ERROR if is_pdf else NO_TEXT_ERROR)
-        _set_stage(conn, doc_id, "indexing")
+        if not _set_stage(conn, doc_id, "indexing", attempt):
+            return
         vectors = embed_all(embedder, [chunk for _, chunk in chunks])
         with conn:
-            if get_document(conn, doc_id) is None:
-                return  # deleted while embedding
+            still_current = conn.execute(
+                "SELECT 1 FROM documents WHERE id = ? AND status = 'processing' "
+                "AND ingest_attempt = ?",
+                (doc_id, attempt),
+            ).fetchone()
+            if still_current is None:
+                return  # deleted, recovered, or superseded while embedding
             conn.execute("DELETE FROM chunks WHERE document_id = ?", (doc_id,))
             for ord_, ((page, chunk), vector) in enumerate(zip(chunks, vectors, strict=True)):
                 cursor = conn.execute(
@@ -409,8 +426,9 @@ def _process(conn: sqlite3.Connection, files_dir: Path, doc_id: int, embedder: E
                 )
             conn.execute(
                 "UPDATE documents SET status = 'ready', stage = 'done', error = NULL, pages = ?, "
-                "indexed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
-                (page_count, doc_id),
+                "indexed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') "
+                "WHERE id = ? AND status = 'processing' AND ingest_attempt = ?",
+                (page_count, doc_id, attempt),
             )
         return
     except IngestError as exc:
@@ -423,6 +441,7 @@ def _process(conn: sqlite3.Connection, files_dir: Path, doc_id: int, embedder: E
         error = GENERIC_ERROR
     with conn:
         conn.execute(
-            "UPDATE documents SET status = 'failed', stage = 'error', error = ? WHERE id = ?",
-            (error, doc_id),
+            "UPDATE documents SET status = 'failed', stage = 'error', error = ? "
+            "WHERE id = ? AND status = 'processing' AND ingest_attempt = ?",
+            (error, doc_id, attempt),
         )
