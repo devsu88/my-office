@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { SystemStatus } from './api'
+import { trapTabKey } from './focusTrap'
 import { deriveLocalStatus, type HealthState } from './localStatus'
 import { strings } from './strings.it'
 import type { DocumentCounts } from './useDocuments'
@@ -36,6 +37,7 @@ export default function LocalStatusBadge({
   const triggerRef = useRef<HTMLButtonElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
+  const panelRef = useRef<HTMLElement>(null)
 
   const status = deriveLocalStatus(health, counts, documentsError)
 
@@ -53,7 +55,9 @@ export default function LocalStatusBadge({
         event.preventDefault()
         setOpen(false)
         triggerRef.current?.focus()
+        return
       }
+      if (panelRef.current) trapTabKey(panelRef.current, event)
     }
     const onPointerDown = (event: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
@@ -103,8 +107,10 @@ export default function LocalStatusBadge({
           <div className="status-scrim" onClick={closeAndRestoreFocus} aria-hidden="true" />
           <section
             id={panelId}
+            ref={panelRef}
             className="status-panel"
             role="dialog"
+            aria-modal="true"
             aria-labelledby={titleId}
           >
             <div className="status-panel-header">

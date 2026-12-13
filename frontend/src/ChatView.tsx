@@ -87,6 +87,8 @@ export default function ChatView({
   const drawerId = useId()
   const composerHintId = useId()
   const composerStatusId = useId()
+  const tabPanelId = useId()
+  const tabIdPrefix = useId()
   const threadEnd = useRef<HTMLDivElement>(null)
   const threadErrorRef = useRef<HTMLDivElement>(null)
   const composerDockRef = useRef<HTMLDivElement>(null)
@@ -689,6 +691,8 @@ export default function ChatView({
               collectionsState={collectionsState}
               readyCountByCollection={readyCountByCollection}
               streaming={!!pending}
+              panelId={tabPanelId}
+              tabIdPrefix={tabIdPrefix}
             />
           )}
 
@@ -763,7 +767,15 @@ export default function ChatView({
           )}
         </div>
 
-        <section className="thread" aria-label={strings.tabChat}>
+        <div
+          id={tabPanelId}
+          role={hasCollections ? 'tabpanel' : undefined}
+          aria-labelledby={
+            hasCollections && activeCollection ? `${tabIdPrefix}-${activeCollection.id}` : undefined
+          }
+          className="chat-tabpanel"
+        >
+          <section className="thread" aria-label={strings.tabChat}>
           <div className="messages">
             {showOnboarding && scopedDocumentsState ? (
               <OnboardingEmptyState
@@ -909,6 +921,7 @@ export default function ChatView({
             </div>
           </div>
         </section>
+        </div>
       </div>
     </div>
   )

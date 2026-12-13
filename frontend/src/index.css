@@ -342,6 +342,8 @@ a:hover {
   right: 0;
   top: calc(100% + var(--space-2));
   width: min(380px, calc(100vw - 24px));
+  max-height: min(80vh, calc(100dvh - 88px));
+  overflow-y: auto;
   padding: var(--space-4);
   border-radius: var(--radius-card);
   border: 1px solid var(--border-strong);
@@ -1077,6 +1079,8 @@ label.button:has(input:focus-visible) {
   position: relative;
   z-index: 61;
   width: min(440px, 100%);
+  max-height: calc(100dvh - var(--space-8));
+  overflow-y: auto;
   padding: var(--space-6);
   border-radius: var(--radius-card);
   border: 1px solid var(--border-strong);
@@ -1366,6 +1370,13 @@ label.button:has(input:focus-visible) {
 .conversation-list li.active .conversation-title {
   font-weight: 600;
   color: var(--primary);
+}
+
+.chat-tabpanel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
 .thread {

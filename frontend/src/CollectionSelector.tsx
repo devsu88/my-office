@@ -126,6 +126,8 @@ export interface CollectionSelectorProps {
   collectionsState: CollectionsState
   readyCountByCollection: ReadonlyMap<number, number>
   streaming: boolean
+  panelId?: string
+  tabIdPrefix?: string
 }
 
 /**
@@ -136,6 +138,8 @@ export default function CollectionSelector({
   collectionsState,
   readyCountByCollection,
   streaming,
+  panelId,
+  tabIdPrefix,
 }: CollectionSelectorProps) {
   const { collections, activeId, setActiveId, createCollection, renameCollection, deleteCollection } =
     collectionsState
@@ -203,6 +207,7 @@ export default function CollectionSelector({
             return (
               <button
                 key={col.id}
+                id={tabIdPrefix ? `${tabIdPrefix}-${col.id}` : undefined}
                 ref={(el) => {
                   if (el) {
                     tabRefs.current.set(col.id, el)
@@ -216,9 +221,11 @@ export default function CollectionSelector({
                 role="tab"
                 className="collection-tab"
                 aria-selected={isSelected}
+                aria-controls={panelId}
+                aria-disabled={streaming ? 'true' : undefined}
                 aria-label={strings.collectionTabAria(col.name, readyCount)}
                 tabIndex={isSelected ? 0 : -1}
-                disabled={streaming}
+                disabled={streaming && !isSelected}
                 onClick={() => !streaming && setActiveId(col.id)}
                 onKeyDown={(e) => onTabKeyDown(idx, e)}
               >
