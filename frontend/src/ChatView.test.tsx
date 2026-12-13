@@ -257,3 +257,156 @@ it('scrolls down via window.scrollBy when a new answer extends behind the sticky
   expect(scrollSpy).toHaveBeenCalledWith({ top: 118 })
   scrollSpy.mockRestore()
 })
+
+it('does not force-scroll while user scrolled up during streaming and offers a jump-to-bottom control (MO-13)', async () => {
+  const scrollSpy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
+  let streamController!: ReadableStreamDefaultController<Uint8Array>
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/conversations' && init?.method === 'POST') {
+        return Response.json({ id: 1, title: null, created_at: '', updated_at: '' })
+      }
+      if (url === '/api/conversations') {
+        return Response.json([])
+      }
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          streamController = c
+          c.enqueue(new TextEncoder().encode('event: token\ndata: "Primo blocco"\n\n'))
+        },
+      })
+      return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })
+    }),
+  )
+
+  render(<ChatView />)
+  const composer = document.querySelector<HTMLElement>('.composer-dock')!
+  const endMarker = document.querySelector<HTMLElement>('.messages > div:last-child')!
+  vi.spyOn(composer, 'getBoundingClientRect').mockReturnValue({
+    top: 580,
+    bottom: 720,
+    left: 0,
+    right: 760,
+    width: 760,
+    height: 140,
+    x: 0,
+    y: 580,
+    toJSON: () => ({}),
+  } as DOMRect)
+  let endBottom = 690
+  vi.spyOn(endMarker, 'getBoundingClientRect').mockImplementation(
+    () =>
+      ({
+        top: endBottom - 1,
+        bottom: endBottom,
+        left: 0,
+        right: 760,
+        width: 760,
+        height: 1,
+        x: 0,
+        y: endBottom - 1,
+        toJSON: () => ({}),
+      }) as DOMRect,
+  )
+
+  fireEvent.change(screen.getByLabelText(strings.questionLabel), {
+    target: { value: 'Risposta lunga?' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: strings.send }))
+  await screen.findByText('Primo blocco')
+
+  // Simulate user scrolling up so threadEnd is well below the composer viewport.
+  endBottom = 900
+  fireEvent.scroll(window)
+  scrollSpy.mockClear()
+
+  await act(async () => {
+    streamController.enqueue(new TextEncoder().encode('event: token\ndata: " secondo blocco"\n\n'))
+  })
+  await screen.findByText(/secondo blocco/)
+  expect(scrollSpy).not.toHaveBeenCalled()
+
+  const jumpBtn = screen.getByRole('button', { name: 'Torna alla risposta' })
+  fireEvent.click(jumpBtn)
+  expect(scrollSpy).toHaveBeenCalledWith({ top: 328 })
+
+  await act(async () => {
+    streamController.close()
+  })
+  scrollSpy.mockRestore()
+})
+
+it('scrolls thread error alert into view above the sticky composer (MO-13)', async () => {
+  const scrollSpy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/conversations' && init?.method === 'POST') {
+        return Response.json({ id: 1, title: null, created_at: '', updated_at: '' })
+      }
+      if (url === '/api/conversations') {
+        return Response.json([])
+      }
+      return new Response('event: error\ndata: "Errore modello"\n\n', {
+        headers: { 'Content-Type': 'text/event-stream' },
+      })
+    }),
+  )
+
+  render(<ChatView />)
+  const composer = document.querySelector<HTMLElement>('.composer-dock')!
+  vi.spyOn(composer, 'getBoundingClientRect').mockReturnValue({
+    top: 580,
+    bottom: 720,
+    left: 0,
+    right: 760,
+    width: 760,
+    height: 140,
+    x: 0,
+    y: 580,
+    toJSON: () => ({}),
+  } as DOMRect)
+  const originalRect = HTMLElement.prototype.getBoundingClientRect
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    if (this.classList.contains('thread-error')) {
+      return {
+        top: 600,
+        bottom: 650,
+        left: 0,
+        right: 760,
+        width: 760,
+        height: 50,
+        x: 0,
+        y: 600,
+        toJSON: () => ({}),
+      } as DOMRect
+    }
+    if (this === composer) {
+      return {
+        top: 580,
+        bottom: 720,
+        left: 0,
+        right: 760,
+        width: 760,
+        height: 140,
+        x: 0,
+        y: 580,
+        toJSON: () => ({}),
+      } as DOMRect
+    }
+    return originalRect.call(this)
+  })
+
+  fireEvent.change(screen.getByLabelText(strings.questionLabel), {
+    target: { value: 'Domanda con errore?' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: strings.send }))
+  await screen.findByRole('alert')
+
+  expect(scrollSpy).toHaveBeenCalledWith({ top: 78 })
+  vi.restoreAllMocks()
+})
