@@ -42,6 +42,7 @@ export interface ChatViewProps {
   collectionsState?: CollectionsState
   health?: HealthState
   onOpenDocuments?: () => void
+  onStreamingChange?: (streaming: boolean) => void
 }
 
 interface Pending {
@@ -67,6 +68,7 @@ export default function ChatView({
   collectionsState,
   health,
   onOpenDocuments,
+  onStreamingChange,
 }: ChatViewProps) {
   const [conversations, setConversations] = useState<ConversationSummary[]>([])
   const [activeId, setActiveId] = useState<number | null>(null)
@@ -90,11 +92,22 @@ export default function ChatView({
   const sourceTriggerRef = useRef<HTMLElement | null>(null)
   // Bumped by every selection, so a conversation that loads late can't override a newer choice.
   const selection = useRef(0)
+  const scopeGenRef = useRef(0)
+  const requestIdRef = useRef(0)
+  const activeIdRef = useRef<number | null>(activeId)
   const activeRequestRef = useRef<{
     controller: AbortController
     convId: number | null
     fallbackTimer: number | null
   } | null>(null)
+
+  useEffect(() => {
+    activeIdRef.current = activeId
+  }, [activeId])
+
+  useEffect(() => {
+    onStreamingChange?.(pending !== null)
+  }, [pending, onStreamingChange])
 
   const hasCollections =
     collectionsState !== undefined && collectionsState.collections.length > 0
@@ -113,16 +126,20 @@ export default function ChatView({
   const showError = (e: unknown) =>
     setError(e instanceof ApiError ? e.message : strings.genericError)
 
-  const refreshList = useCallback(async (): Promise<ConversationSummary[] | null> => {
-    try {
-      const list = await api.listConversations(activeCollectionId)
-      setConversations(list)
-      return list
-    } catch (e) {
-      showError(e)
-      return null
-    }
-  }, [activeCollectionId])
+  const refreshList = useCallback(
+    async (expectedScopeGen = scopeGenRef.current): Promise<ConversationSummary[] | null> => {
+      try {
+        const list = await api.listConversations(activeCollectionId)
+        if (scopeGenRef.current !== expectedScopeGen) return null
+        setConversations(list)
+        return list
+      } catch (e) {
+        if (scopeGenRef.current === expectedScopeGen) showError(e)
+        return null
+      }
+    },
+    [activeCollectionId],
+  )
 
   const [trackedCollectionId, setTrackedCollectionId] = useState(activeCollectionId)
   if (trackedCollectionId !== activeCollectionId) {
@@ -132,6 +149,8 @@ export default function ChatView({
     if (trackedCollectionId !== undefined) {
       setActiveId(null)
       setMessages([])
+      setPending(null)
+      setStopping(false)
       setPicked(null)
       setError(null)
       setFailedQuestion(null)
@@ -149,12 +168,20 @@ export default function ChatView({
       loadedCollectionRef.current !== activeCollectionId
     ) {
       selection.current++
+      scopeGenRef.current++
+      const req = activeRequestRef.current
+      if (req) {
+        if (req.fallbackTimer !== null) window.clearTimeout(req.fallbackTimer)
+        req.controller.abort()
+        activeRequestRef.current = null
+      }
     }
     loadedCollectionRef.current = activeCollectionId
+    const myScopeGen = scopeGenRef.current
     api
       .listConversations(activeCollectionId)
-      .then((list) => active && setConversations(list))
-      .catch((e) => active && showError(e))
+      .then((list) => active && scopeGenRef.current === myScopeGen && setConversations(list))
+      .catch((e) => active && scopeGenRef.current === myScopeGen && showError(e))
     return () => {
       active = false
     }
@@ -325,6 +352,10 @@ export default function ChatView({
     setQuestion((current) => (current.trim() === text ? '' : current))
     setPending({ question: text, streamed: '' })
     const controller = new AbortController()
+    const myScopeGen = scopeGenRef.current
+    const myRequestId = ++requestIdRef.current
+    const isCurrentRequest = () =>
+      scopeGenRef.current === myScopeGen && requestIdRef.current === myRequestId
     activeRequestRef.current = { controller, convId: activeId, fallbackTimer: null }
     // Put the question back for a retry, unless the user has typed a new one meanwhile.
     const restoreQuestion = () => setQuestion((current) => (current.trim() ? current : text))
@@ -332,11 +363,13 @@ export default function ChatView({
     if (id === null) {
       try {
         id = (await api.createConversation(activeCollectionId)).id
+        if (!isCurrentRequest()) return
         setActiveId(id)
         if (activeRequestRef.current?.controller === controller) {
           activeRequestRef.current.convId = id
         }
       } catch (e) {
+        if (!isCurrentRequest()) return
         activeRequestRef.current = null
         setStopping(false)
         showError(e)
@@ -346,6 +379,7 @@ export default function ChatView({
         return
       }
     }
+    if (!isCurrentRequest()) return
     if (controller.signal.aborted) {
       activeRequestRef.current = null
       setStopping(false)
@@ -354,13 +388,18 @@ export default function ChatView({
       return
     }
     const asked = selection.current
+    const convIdForStream = id
     try {
       await streamAnswer(
-        id,
+        convIdForStream,
         text,
         {
-          onToken: (token) => setPending((p) => p && { ...p, streamed: p.streamed + token }),
+          onToken: (token) => {
+            if (!isCurrentRequest()) return
+            setPending((p) => p && { ...p, streamed: p.streamed + token })
+          },
           onFinal: (answer) => {
+            if (!isCurrentRequest()) return
             // The final text replaces the streamed one (invalid markers removed, or no-answer reply).
             setMessages((m) => [
               ...m,
@@ -370,15 +409,22 @@ export default function ChatView({
             setPicked(null)
             setPending(null)
             setStopping(false)
-            void refreshList() // the title is saved with the answer: no need to wait for highlights
+            void refreshList(myScopeGen) // the title is saved with the answer: no need to wait for highlights
           },
-          onHighlights: markSupportingSentences,
+          onHighlights: (highlights) => {
+            if (scopeGenRef.current !== myScopeGen || activeIdRef.current !== convIdForStream) {
+              return
+            }
+            markSupportingSentences(highlights)
+          },
           onAborted: () => {
+            if (!isCurrentRequest()) return
             restoreQuestion()
             setPending(null)
             setStopping(false)
           },
           onError: (message) => {
+            if (!isCurrentRequest()) return
             setError(message)
             setFailedQuestion(text)
             restoreQuestion() // the turn was not saved: let the user retry
@@ -389,6 +435,7 @@ export default function ChatView({
         { signal: controller.signal },
       )
     } catch (e) {
+      if (!isCurrentRequest()) return
       // A bug in a handler: network and server failures arrive through onError instead.
       console.error(e)
       showError(e)
@@ -401,8 +448,14 @@ export default function ChatView({
         activeRequestRef.current = null
       }
     }
-    const list = await refreshList()
-    if (list && selection.current === asked && !list.some((c) => c.id === id)) {
+    if (scopeGenRef.current !== myScopeGen) return
+    const list = await refreshList(myScopeGen)
+    if (
+      list &&
+      scopeGenRef.current === myScopeGen &&
+      selection.current === asked &&
+      !list.some((c) => c.id === convIdForStream)
+    ) {
       // Deleted meanwhile (e.g. from another tab), and the user has not opened another one since:
       // the next question starts a new conversation.
       selection.current++

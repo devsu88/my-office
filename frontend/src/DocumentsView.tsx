@@ -13,6 +13,7 @@ import { countDocuments, useDocuments, type DocumentsState } from './useDocument
 interface DocumentsViewProps {
   documentsState?: DocumentsState
   collectionsState?: CollectionsState
+  streaming?: boolean
 }
 
 function formatMime(mime: string): string {
@@ -36,26 +37,48 @@ function formatDate(raw: string): string {
   }).format(date)
 }
 
-export default function DocumentsView({ documentsState, collectionsState }: DocumentsViewProps) {
+export default function DocumentsView({
+  documentsState,
+  collectionsState,
+  streaming = false,
+}: DocumentsViewProps) {
   if (documentsState) {
     return (
-      <DocumentsViewContent documentsState={documentsState} collectionsState={collectionsState} />
+      <DocumentsViewContent
+        documentsState={documentsState}
+        collectionsState={collectionsState}
+        streaming={streaming}
+      />
     )
   }
-  return <StandaloneDocumentsView collectionsState={collectionsState} />
+  return <StandaloneDocumentsView collectionsState={collectionsState} streaming={streaming} />
 }
 
-function StandaloneDocumentsView({ collectionsState }: { collectionsState?: CollectionsState }) {
+function StandaloneDocumentsView({
+  collectionsState,
+  streaming,
+}: {
+  collectionsState?: CollectionsState
+  streaming: boolean
+}) {
   const state = useDocuments()
-  return <DocumentsViewContent documentsState={state} collectionsState={collectionsState} />
+  return (
+    <DocumentsViewContent
+      documentsState={state}
+      collectionsState={collectionsState}
+      streaming={streaming}
+    />
+  )
 }
 
 function DocumentsViewContent({
   documentsState,
   collectionsState,
+  streaming,
 }: {
   documentsState: DocumentsState
   collectionsState?: CollectionsState
+  streaming: boolean
 }) {
   const { documents, loading, error: listError, refresh } = documentsState
   const [uploading, setUploading] = useState<string | null>(null)
@@ -68,6 +91,7 @@ function DocumentsViewContent({
   const [isDragging, setIsDragging] = useState(false)
   const dragDepth = useRef(0)
   const searchId = useId()
+  const lockHintId = useId()
 
   const hasCollections =
     collectionsState !== undefined && collectionsState.collections.length > 0
@@ -235,33 +259,49 @@ function DocumentsViewContent({
       </div>
 
       {hasCollections && collectionsState && (
-        <div className="documents-filter-bar" role="group" aria-label={strings.collectionsLabel}>
-          <button
-            type="button"
-            className="filter-pill"
-            aria-pressed={filterMode === 'all'}
-            onClick={() => setShowAllForActive(activeCollectionId ?? null)}
+        <div className="documents-filter-section">
+          <div
+            className="documents-filter-bar"
+            role="group"
+            aria-label={strings.collectionsLabel}
+            aria-describedby={streaming ? lockHintId : undefined}
           >
-            {strings.allCollectionsFilter(documents.length)}
-          </button>
-          {collectionsState.collections.map((col) => {
-            const selected = filterMode === 'active' && col.id === activeCollectionId
-            const total = countsByCollection.get(col.id) ?? col.documents_total
-            return (
-              <button
-                key={col.id}
-                type="button"
-                className="filter-pill"
-                aria-pressed={selected}
-                onClick={() => {
-                  collectionsState.setActiveId(col.id)
-                  setShowAllForActive(null)
-                }}
-              >
-                {strings.collectionFilterOption(col.name, total)}
-              </button>
-            )
-          })}
+            <button
+              type="button"
+              className="filter-pill"
+              aria-pressed={filterMode === 'all'}
+              onClick={() => setShowAllForActive(activeCollectionId ?? null)}
+            >
+              {strings.allCollectionsFilter(documents.length)}
+            </button>
+            {collectionsState.collections.map((col) => {
+              const selected = filterMode === 'active' && col.id === activeCollectionId
+              const total = countsByCollection.get(col.id) ?? col.documents_total
+              const switchLocked = streaming && col.id !== activeCollectionId
+              return (
+                <button
+                  key={col.id}
+                  type="button"
+                  className="filter-pill"
+                  aria-pressed={selected}
+                  disabled={switchLocked}
+                  aria-describedby={switchLocked ? lockHintId : undefined}
+                  onClick={() => {
+                    if (streaming) return
+                    collectionsState.setActiveId(col.id)
+                    setShowAllForActive(null)
+                  }}
+                >
+                  {strings.collectionFilterOption(col.name, total)}
+                </button>
+              )
+            })}
+          </div>
+          {streaming && (
+            <p id={lockHintId} className="hint small collection-lock-hint">
+              {strings.streamingCollectionLocked}
+            </p>
+          )}
         </div>
       )}
 

@@ -15,6 +15,7 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('chat')
   const [health, setHealth] = useState<HealthState>(null)
   const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null)
+  const [streaming, setStreaming] = useState(false)
   const documentsState = useDocuments()
   const collectionsState = useCollections(documentsState.refresh)
 
@@ -132,10 +133,15 @@ export default function App() {
             collectionsState={collectionsState}
             health={health}
             onOpenDocuments={() => setTab('documents')}
+            onStreamingChange={setStreaming}
           />
         </div>
         <div hidden={tab !== 'documents'}>
-          <DocumentsView documentsState={documentsState} collectionsState={collectionsState} />
+          <DocumentsView
+            documentsState={documentsState}
+            collectionsState={collectionsState}
+            streaming={streaming}
+          />
         </div>
       </main>
     </div>
