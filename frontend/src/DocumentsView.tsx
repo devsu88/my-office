@@ -1,5 +1,6 @@
 import { useId, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import { api, ApiError, type DocumentInfo } from './api'
+import { CollectionFormDialog } from './CollectionSelector'
 import ConfirmDialog from './ConfirmDialog'
 import {
   documentStageLabel,
@@ -89,6 +90,7 @@ function DocumentsViewContent({
   const [errors, setErrors] = useState<Array<{ id: number; text: string }>>([])
   const [searchQuery, setSearchQuery] = useState('')
   const [pendingDelete, setPendingDelete] = useState<DocumentInfo | null>(null)
+  const [collectionDialog, setCollectionDialog] = useState<'create' | 'rename' | null>(null)
   const [showAllForActive, setShowAllForActive] = useState<number | null>(null)
   const [isDragging, setIsDragging] = useState(false)
   const [prevStages, setPrevStages] = useState<Map<number, string> | null>(null)
@@ -404,7 +406,52 @@ function DocumentsViewContent({
               {strings.streamingCollectionLocked}
             </p>
           )}
+          <div className="documents-collection-actions">
+            <button
+              type="button"
+              className="button collection-action-btn"
+              disabled={streaming}
+              onClick={() => setCollectionDialog('create')}
+            >
+              {strings.newCollection}
+            </button>
+            {activeCollection && (
+              <button
+                type="button"
+                className="button collection-action-btn"
+                disabled={streaming}
+                onClick={() => setCollectionDialog('rename')}
+              >
+                {strings.renameCollection}
+              </button>
+            )}
+          </div>
         </div>
+      )}
+
+      {collectionDialog === 'create' && collectionsState && (
+        <CollectionFormDialog
+          title={strings.newCollectionTitle}
+          initialName=""
+          submitLabel={strings.createCollectionSubmit}
+          onSubmit={async (name) => {
+            await collectionsState.createCollection(name)
+            setShowAllForActive(null)
+          }}
+          onCancel={() => setCollectionDialog(null)}
+        />
+      )}
+
+      {collectionDialog === 'rename' && collectionsState && activeCollection && (
+        <CollectionFormDialog
+          title={strings.renameCollectionTitle}
+          initialName={activeCollection.name}
+          submitLabel={strings.renameCollectionSubmit}
+          onSubmit={async (name) => {
+            await collectionsState.renameCollection(activeCollection.id, name)
+          }}
+          onCancel={() => setCollectionDialog(null)}
+        />
       )}
 
       <div

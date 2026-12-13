@@ -523,6 +523,7 @@ describe('DocumentsView (ticket A5, §4.6)', () => {
     })
     fireEvent.click(within(createDialog).getByRole('button', { name: strings.createCollectionSubmit }))
     await vi.waitFor(() => expect(createCollection).toHaveBeenCalledWith('Fatture'))
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
     // Rename active collection (Contratti)
     fireEvent.click(screen.getByRole('button', { name: strings.renameCollection }))
@@ -532,6 +533,7 @@ describe('DocumentsView (ticket A5, §4.6)', () => {
     })
     fireEvent.click(within(renameDialog).getByRole('button', { name: strings.renameCollectionSubmit }))
     await vi.waitFor(() => expect(renameCollection).toHaveBeenCalledWith(2, 'Contratti 2026'))
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
     // Locked while streaming
     rerender(

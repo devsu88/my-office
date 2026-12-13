@@ -112,6 +112,8 @@ export const strings = {
   collectionNamePlaceholder: 'Es. Contratti, Fatture 2026, Verbali…',
   save: 'Salva',
   create: 'Crea',
+  createCollectionSubmit: 'Crea',
+  renameCollectionSubmit: 'Salva',
   collectionScopeCount: (name: string, ready: number) =>
     ready === 1 ? `${name} · 1 pronto` : `${name} · ${ready} pronti`,
   collectionTabAria: (name: string, ready: number) =>

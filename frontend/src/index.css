@@ -397,6 +397,22 @@ a:hover {
   font-size: var(--text-sm);
 }
 
+.status-model {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.status-model-label {
+  font-weight: 500;
+}
+
+.status-model-tech {
+  font-size: var(--text-xs);
+  color: var(--muted);
+  word-break: break-all;
+}
+
 .status-value.status-tone-ok {
   color: var(--green);
 }
@@ -557,6 +573,13 @@ label.button:has(input:focus-visible) {
 }
 
 .documents-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.documents-collection-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);

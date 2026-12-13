@@ -18,6 +18,13 @@ function formatTimestamp(raw: string): string {
   }).format(date)
 }
 
+function formatModelLabel(raw: string): string {
+  const withoutExt = raw.replace(/\.gguf$/i, '')
+  const withoutQuant = withoutExt.replace(/-(?:I?Q\d+(?:_[A-Z0-9]+)*|B?F16)$/i, '')
+  const cleaned = withoutQuant.replace(/[-_]+/g, ' ').trim()
+  return cleaned || withoutExt || raw
+}
+
 interface LocalStatusBadgeProps {
   health: HealthState
   counts: DocumentCounts
@@ -174,8 +181,17 @@ export default function LocalStatusBadge({
 
                   <div className="status-row">
                     <dt>{strings.statusRowModel}</dt>
-                    <dd className="mono">
-                      {systemStatus.chat_model ?? strings.statusModelUnavailable}
+                    <dd>
+                      {systemStatus.chat_model ? (
+                        <div className="status-model">
+                          <span className="status-model-label">
+                            {formatModelLabel(systemStatus.chat_model)}
+                          </span>
+                          <span className="status-model-tech mono">{systemStatus.chat_model}</span>
+                        </div>
+                      ) : (
+                        <span className="mono">{strings.statusModelUnavailable}</span>
+                      )}
                     </dd>
                   </div>
 

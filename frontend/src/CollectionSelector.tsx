@@ -14,7 +14,7 @@ interface CollectionFormDialogProps {
   onCancel: () => void
 }
 
-function CollectionFormDialog({
+export function CollectionFormDialog({
   title,
   initialName,
   submitLabel,

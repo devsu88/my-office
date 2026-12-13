@@ -11,9 +11,12 @@ export function suggestedQuestionsForCollection(
 ): readonly string[] {
   if (!collection) return strings.suggestedQuestions
   if (collection.is_default) return strings.suggestedQuestions
-  const name = collection.name.toLowerCase()
-  if (/contratt|fornit|legal|accord/.test(name)) return strings.suggestedQuestionsContracts
-  if (/fattur|contab|spes|preventiv|pagament/.test(name)) return strings.suggestedQuestionsInvoices
-  if (/riunion|verbal|progett|cda|appunt/.test(name)) return strings.suggestedQuestionsMeetings
+  const name = collection.name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+  if (/\b(?:contratt|fornit|legal|accord)/.test(name)) return strings.suggestedQuestionsContracts
+  if (/\b(?:fattur|contab|spes|preventiv|pagament)/.test(name)) return strings.suggestedQuestionsInvoices
+  if (/\b(?:riunion|verbal|progett|cda\b|appunt)/.test(name)) return strings.suggestedQuestionsMeetings
   return []
 }
