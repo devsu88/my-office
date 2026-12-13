@@ -1,5 +1,7 @@
+import contextlib
 import json
-from collections.abc import Iterator
+import threading
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Literal, Protocol
 
@@ -7,6 +9,42 @@ import httpx
 
 HEALTH_TIMEOUT = 2.0
 JSON_TIMEOUT = httpx.Timeout(15, connect=5)  # a pick is a few tokens: a slow call is a failure
+
+
+class CancelToken:
+    """Thread-safe cancellation token that closes registered upstream resources at once."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._cancelled = False
+        self._closers: list[Callable[[], None]] = []
+
+    @property
+    def cancelled(self) -> bool:
+        with self._lock:
+            return self._cancelled
+
+    def add_closer(self, fn: Callable[[], None]) -> None:
+        run_now = False
+        with self._lock:
+            if self._cancelled:
+                run_now = True
+            else:
+                self._closers.append(fn)
+        if run_now:
+            with contextlib.suppress(Exception):
+                fn()
+
+    def cancel(self) -> None:
+        with self._lock:
+            if self._cancelled:
+                return
+            self._cancelled = True
+            closers = list(self._closers)
+            self._closers.clear()
+        for fn in closers:
+            with contextlib.suppress(Exception):
+                fn()
 
 
 def model_error_message(error: httpx.HTTPError, model: Literal["chat", "embedding"]) -> str:
@@ -83,7 +121,9 @@ class LlamaChat(_LlamaServer):
     def from_url(cls, base_url: str) -> "LlamaChat":
         return cls(httpx.Client(base_url=base_url, timeout=httpx.Timeout(120, connect=5)))
 
-    def stream(self, messages: list[dict]) -> Iterator[str]:
+    def stream(self, messages: list[dict], *, cancel: CancelToken | None = None) -> Iterator[str]:
+        if cancel is not None and cancel.cancelled:
+            return
         body = {
             "messages": messages,
             "stream": True,
@@ -91,17 +131,28 @@ class LlamaChat(_LlamaServer):
             # Qwen3.5 thinks by default; the server also runs with --reasoning-budget 0.
             "chat_template_kwargs": {"enable_thinking": False},
         }
-        with self._client.stream("POST", "/v1/chat/completions", json=body) as response:
-            response.raise_for_status()
-            for line in response.iter_lines():
-                if not line.startswith("data: "):
-                    continue
-                data = line.removeprefix("data: ")
-                if data == "[DONE]":
-                    break
-                for choice in json.loads(data).get("choices", []):
-                    if content := choice.get("delta", {}).get("content"):
-                        yield content
+        try:
+            with self._client.stream("POST", "/v1/chat/completions", json=body) as response:
+                if cancel is not None:
+                    cancel.add_closer(response.close)
+                    if cancel.cancelled:
+                        return
+                response.raise_for_status()
+                for line in response.iter_lines():
+                    if cancel is not None and cancel.cancelled:
+                        return
+                    if not line.startswith("data: "):
+                        continue
+                    data = line.removeprefix("data: ")
+                    if data == "[DONE]":
+                        break
+                    for choice in json.loads(data).get("choices", []):
+                        if content := choice.get("delta", {}).get("content"):
+                            yield content
+        except httpx.HTTPError:
+            if cancel is not None and cancel.cancelled:
+                return
+            raise
 
     def complete_json(
         self, messages: list[dict], schema: dict, timeout: float | None = None

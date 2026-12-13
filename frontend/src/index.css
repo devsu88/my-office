@@ -1445,6 +1445,22 @@ label.button:has(input:focus-visible) {
   box-shadow: none;
 }
 
+.message.assistant.is-interrupted {
+  background: var(--surface-2);
+  border-left-color: var(--warn-fg);
+}
+
+.interrupted-eyebrow {
+  margin: 0 0 var(--space-2);
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
 .no-answer-eyebrow {
   margin: 0 0 var(--space-2);
   font-size: var(--text-xs);
@@ -1717,6 +1733,19 @@ label.button:has(input:focus-visible) {
 
 .ask textarea:focus-visible {
   outline: none;
+}
+
+.ask-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.stop-button {
+  border-color: var(--border-strong);
 }
 
 .composer-meta {

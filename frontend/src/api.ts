@@ -177,27 +177,29 @@ export const api = {
   getConversation: (id: number) => request<Conversation>(`/api/conversations/${id}`),
   deleteConversation: (id: number) =>
     request<void>(`/api/conversations/${id}`, { method: 'DELETE' }),
+  stopGeneration: (id: number) =>
+    request<void>(`/api/conversations/${id}/stop`, { method: 'POST' }),
 }
 
 export interface AnswerHandlers {
   onToken: (token: string) => void
   onFinal: (message: Message) => void
   onHighlights?: (highlights: Highlights) => void
+  onAborted?: () => void
   onError: (message: string) => void
 }
 
 /**
- * Ask a question and read the SSE answer (`token`*, then one `final` or `error`; after `final` the
- * server may still send one `highlights`). `fetch` + a stream reader, because EventSource cannot
- * POST. At most one of onFinal/onError is called: exactly one, unless a handler throws. Then the
- * promise rejects with that error (a bug in the caller, never reported through onError) and the
- * stream is cancelled. onFinal is called as soon as `final` arrives; the stream is then read on
- * until `highlights` or its end, and a connection lost by then is not an error: the turn is saved.
+ * Ask a question and read the SSE answer (`token`*, then one `final`, `error`, or `stopped`; after
+ * `final` the server may still send one `highlights`). `fetch` + a stream reader, because
+ * EventSource cannot POST. At most one of onFinal/onError/onAborted is called: unless a handler
+ * throws, then the promise rejects with that error and the stream is cancelled.
  */
 export async function streamAnswer(
   conversationId: number,
   question: string,
   handlers: AnswerHandlers,
+  options?: { signal?: AbortSignal },
 ): Promise<void> {
   let response: Response
   try {
@@ -205,8 +207,13 @@ export async function streamAnswer(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ question }),
+      signal: options?.signal,
     })
   } catch {
+    if (options?.signal?.aborted) {
+      handlers.onAborted?.()
+      return
+    }
     handlers.onError(strings.networkError)
     return
   }
@@ -218,6 +225,7 @@ export async function streamAnswer(
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
   let buffer = ''
   let answered = false
+  let aborted = false
   let failure: string | null = null
   try {
     read: for (;;) {
@@ -227,7 +235,7 @@ export async function streamAnswer(
       try {
         chunk = await reader.read()
       } catch {
-        break // connection dropped
+        break // connection dropped or aborted
       }
       if (chunk.done) break
       buffer += chunk.value
@@ -242,6 +250,9 @@ export async function streamAnswer(
         } else if (event?.name === 'highlights' && answered) {
           handlers.onHighlights?.(event.data as Highlights)
           break read
+        } else if (event?.name === 'stopped' && !answered) {
+          aborted = true
+          break read
         } else if (event?.name === 'error' && !answered) {
           failure = event.data as string
           break read
@@ -252,7 +263,10 @@ export async function streamAnswer(
     // Stops the server's work if a handler threw; harmless after the last event.
     reader.cancel().catch(() => {})
   }
-  if (!answered) handlers.onError(failure ?? strings.streamInterrupted)
+  if (!answered) {
+    if (aborted || options?.signal?.aborted) handlers.onAborted?.()
+    else handlers.onError(failure ?? strings.streamInterrupted)
+  }
 }
 
 function parseEvent(block: string): { name: string; data: unknown } | null {

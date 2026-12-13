@@ -905,9 +905,10 @@ checks and a slice report before starting the next.
   - **C1:** real `documents.stage` (`queued | reading | indexing | done | error`) from worker; no
     fabricated percentages.
   - **C2:** atomic `POST /api/documents/{id}/retry` (202 from `failed` only) + UI "Riprova".
-  - **C3:** `AbortController` in `streamAnswer` + server-side stream cancellation saving non-empty
-    partial replies as `kind: "interrupted"` (`citations: []`, excluded from `context()`, labeled
-    "Risposta interrotta"); update `REVIEW.md` for this explicit exception.
+  - **C3:** `AbortController` in `streamAnswer` + `POST /api/conversations/{id}/stop` and
+    server-side stream cancellation saving non-empty partial replies as `kind: "interrupted"`
+    (`citations: []`, excluded from `context()`, labeled "Risposta interrotta"); update `REVIEW.md`
+    for this explicit exception.
   - **C4:** drag-and-drop upload sharing file-picker validation/errors; ingestion cancellation
     explicitly out of scope without worker cooperation.
   - **C5:** copy polish, short user guide, final checklist, real-model eval (with user consent),

@@ -140,3 +140,35 @@ it('a connection lost after the final answer is not an interrupted answer', asyn
   expect(handlers.onHighlights).not.toHaveBeenCalled()
   expect(handlers.onError).not.toHaveBeenCalled()
 })
+
+it('calls onAborted and never onError when stopped via server event or AbortSignal (C3)', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => sseResponse(['stopped', null])))
+  const handlers = {
+    onToken: vi.fn(),
+    onFinal: vi.fn(),
+    onAborted: vi.fn(),
+    onError: vi.fn(),
+  }
+  await streamAnswer(1, 'Domanda?', handlers)
+  expect(handlers.onAborted).toHaveBeenCalledTimes(1)
+  expect(handlers.onError).not.toHaveBeenCalled()
+
+  const controller = new AbortController()
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_url: string, init?: RequestInit) => {
+      controller.abort()
+      if (init?.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+      return sseResponse()
+    }),
+  )
+  const handlers2 = {
+    onToken: vi.fn(),
+    onFinal: vi.fn(),
+    onAborted: vi.fn(),
+    onError: vi.fn(),
+  }
+  await streamAnswer(1, 'Domanda?', handlers2, { signal: controller.signal })
+  expect(handlers2.onAborted).toHaveBeenCalledTimes(1)
+  expect(handlers2.onError).not.toHaveBeenCalled()
+})

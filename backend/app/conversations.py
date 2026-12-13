@@ -11,6 +11,7 @@ from app.library import is_library_reply
 TITLE_MAX = 60
 HISTORY_TURNS = 3
 CHIT_CHAT_KINDS = frozenset({"greeting", "off_topic", "info", "library"})
+EXCLUDED_CONTEXT_KINDS = CHIT_CHAT_KINDS | frozenset({"interrupted"})
 CHIT_CHAT_REPLIES = (GREETING, OFF_TOPIC, ASSISTANT_INFO)
 CONTEXT_SCAN = 60  # messages read back before chit-chat turns are dropped from the context
 NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
@@ -85,7 +86,7 @@ def _is_excluded_from_context(row) -> bool:
         return False
     kind = row["kind"]
     if kind is not None:
-        return kind in CHIT_CHAT_KINDS
+        return kind in EXCLUDED_CONTEXT_KINDS
     # Pre-Slice-B messages have kind = NULL: fall back to text matching only for that legacy data.
     return row["content"] in CHIT_CHAT_REPLIES or is_library_reply(row["content"])
 

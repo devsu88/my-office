@@ -1,6 +1,9 @@
+import asyncio
+import contextlib
 import json
 import logging
 import sqlite3
+import threading
 from collections.abc import AsyncIterator, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
@@ -24,7 +27,7 @@ from app import (
     search,
 )
 from app.config import Settings
-from app.llm import ChatModel, Embedder, LlamaChat, LlamaEmbedder, model_error_message
+from app.llm import CancelToken, ChatModel, Embedder, LlamaChat, LlamaEmbedder, model_error_message
 
 log = logging.getLogger(__name__)
 
@@ -81,6 +84,8 @@ def create_app(
 
     app = FastAPI(title="my-office", lifespan=lifespan)
     app.state.ingest_worker = worker
+    active_streams: dict[int, set[CancelToken]] = {}
+    active_streams_lock = threading.Lock()
 
     def get_db() -> Iterator[sqlite3.Connection]:
         conn = db.connect(settings.db_path)
@@ -231,92 +236,186 @@ def create_app(
         if not conversations.delete(conn, conv_id):
             raise HTTPException(404, "Conversazione non trovata")
 
+    @app.post("/api/conversations/{conv_id}/stop", status_code=204)
+    def stop_generation(conv_id: int, conn: Conn) -> None:
+        """C3 / FR-28: cancel any active generation stream on this conversation."""
+        if not conversations.exists(conn, conv_id):
+            raise HTTPException(404, "Conversazione non trovata")
+        with active_streams_lock:
+            tokens = list(active_streams.get(conv_id, ()))
+        for token in tokens:
+            token.cancel()
+
     @app.post("/api/conversations/{conv_id}/messages")
     def post_message(conv_id: int, body: QuestionIn, conn: Conn) -> StreamingResponse:
-        """Answer over SSE: `token`* then one `final` (the stored assistant message) or `error`.
-        The turn is persisted only when the answer completes."""
+        """Answer over SSE: `token`* then one `final` (the stored assistant message), `error`,
+        or `stopped`. Completed turns and non-empty interrupted replies are persisted."""
         if not conversations.exists(conn, conv_id):
             raise HTTPException(404, "Conversazione non trovata")
         return StreamingResponse(
             _answer_stream(conv_id, body.question), media_type="text/event-stream"
         )
 
-    def _answer_stream(conv_id: int, question: str) -> Iterator[str]:
-        conn = db.connect(settings.db_path)  # own connection: outlives the request handler
-        try:
-            yield from _answer_events(conn, conv_id, question)
-        except Exception:
-            # Always end with `error` so the client never waits on a half-finished stream.
-            log.exception("Answer stream failed for conversation %s", conv_id)
-            yield sse("error", UNEXPECTED_ERROR)
-        finally:
-            conn.close()
-
-    def _answer_events(conn: sqlite3.Connection, conv_id: int, question: str) -> Iterator[str]:
-        conv_collection = conversations.collection_id_of(conn, conv_id)
-        history, previous = conversations.context(conn, conv_id)
-        # FR-23, FR-24: whether the question is for the assistant or about the library is
-        # decided while the search runs.
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            asked = pool.submit(
-                addressee.classify,
-                chat,
-                question,
-                conversations.last_question(conn, conv_id),
-                conversations.last_reply(conn, conv_id),
-            )
-            hits, search_error = [], None
-            try:
-                hits = search.search(
-                    conn,
-                    embedder,
-                    question,
-                    previous=previous,
-                    collection_id=conv_collection,
-                )
-            except httpx.HTTPError as exc:
-                search_error = exc
-            category = asked.result()
-        if category == "assistente":
-            events = iter([("final", answer.ASSISTANT_INFO_REPLY)])
-        elif category == "archivio":
-            events = iter([("final", library.reply(conn, collection_id=conv_collection))])
-        elif search_error is not None:
-            log.warning("Embedding request failed while searching: %r", search_error)
-            yield sse("error", model_error_message(search_error, "embedding"))
-            return
-        else:
-            events = answer.answer_events(question, hits, chat, history)
-        result = saved = None
-        for kind, payload in events:
-            if kind == "final":
-                result = payload
-                try:
-                    payload = saved = conversations.save_turn(conn, conv_id, question, payload)
-                except sqlite3.IntegrityError:
-                    # Deleted while the answer streamed (another tab, or the API): the foreign
-                    # key refuses the turn. Any other integrity failure stays unexpected.
-                    if conversations.exists(conn, conv_id):
-                        raise
-                    yield sse("error", CONVERSATION_DELETED_ERROR)
-                    return
-            yield sse(kind, payload)
-        if saved is not None:
-            yield from _highlight_events(conn, result, saved["id"])
-
-    def _highlight_events(conn: sqlite3.Connection, result: answer.Answer, message_id: int):
-        """FR-22, after `final`: one `highlights` event if any source got marked sentences. This
-        is best effort: whatever goes wrong is logged and the stream just ends."""
+    def _compute_highlights(
+        db_path, result: answer.Answer, message_id: int
+    ) -> dict[str, list[list[int]]] | None:
+        conn = db.connect(db_path)
         try:
             spans = {
                 n: [list(span) for span in found]
                 for n, found in highlight.pick_spans(result, chat).items()
             }
             if spans and conversations.set_spans(conn, message_id, spans):
-                payload = {str(n): found for n, found in spans.items()}
-                yield sse("highlights", {"message_id": message_id, "spans": payload})
+                return {str(n): found for n, found in spans.items()}
+            return None
         except Exception:
             log.exception("Supporting sentences failed for message %s", message_id)
+            return None
+        finally:
+            conn.close()
+
+    async def _answer_stream(conv_id: int, question: str) -> AsyncIterator[str]:
+        loop = asyncio.get_running_loop()
+        items: asyncio.Queue[tuple[str, object]] = asyncio.Queue()
+        cancel = CancelToken()
+
+        def _push(item: tuple[str, object]) -> None:
+            with contextlib.suppress(RuntimeError):
+                loop.call_soon_threadsafe(items.put_nowait, item)
+
+        cancel.add_closer(lambda: _push(("stopped", None)))
+        with active_streams_lock:
+            active_streams.setdefault(conv_id, set()).add(cancel)
+
+        def _produce() -> None:
+            producer_conn = db.connect(settings.db_path)
+            try:
+                conv_collection = conversations.collection_id_of(producer_conn, conv_id)
+                history, previous = conversations.context(producer_conn, conv_id)
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    asked = pool.submit(
+                        addressee.classify,
+                        chat,
+                        question,
+                        conversations.last_question(producer_conn, conv_id),
+                        conversations.last_reply(producer_conn, conv_id),
+                    )
+                    hits, search_error = [], None
+                    try:
+                        hits = search.search(
+                            producer_conn,
+                            embedder,
+                            question,
+                            previous=previous,
+                            collection_id=conv_collection,
+                        )
+                    except httpx.HTTPError as exc:
+                        search_error = exc
+                    category = asked.result()
+                if cancel.cancelled:
+                    return
+                if category == "assistente":
+                    _push(("final", answer.ASSISTANT_INFO_REPLY))
+                elif category == "archivio":
+                    _push(("final", library.reply(producer_conn, collection_id=conv_collection)))
+                elif search_error is not None:
+                    log.warning("Embedding request failed while searching: %r", search_error)
+                    _push(("error", model_error_message(search_error, "embedding")))
+                else:
+                    for kind, payload in answer.answer_events(
+                        question, hits, chat, history, cancel=cancel
+                    ):
+                        if cancel.cancelled:
+                            return
+                        _push((kind, payload))
+            except Exception:
+                if not cancel.cancelled:
+                    log.exception("Answer stream failed for conversation %s", conv_id)
+                    _push(("error", UNEXPECTED_ERROR))
+            finally:
+                producer_conn.close()
+                _push(("eof", None))
+
+        producer = threading.Thread(target=_produce, name=f"answer-stream-{conv_id}", daemon=True)
+        producer.start()
+
+        stream_conn = db.connect(settings.db_path)
+        streamed_parts: list[str] = []
+        saved_message: dict | None = None
+        error_sent = False
+
+        def _persist_interrupted_if_needed() -> dict | None:
+            nonlocal saved_message
+            if saved_message is not None or error_sent:
+                return None
+            partial = answer.finalize_interrupted("".join(streamed_parts))
+            if partial is None:
+                return None
+            try:
+                saved_message = conversations.save_turn(stream_conn, conv_id, question, partial)
+                return saved_message
+            except sqlite3.IntegrityError:
+                if conversations.exists(stream_conn, conv_id):
+                    raise
+                return None
+
+        try:
+            while True:
+                kind, payload = await items.get()
+                if cancel.cancelled or kind == "stopped":
+                    break
+                if kind == "eof":
+                    break
+                if kind == "error":
+                    error_sent = True
+                    yield sse("error", payload)
+                    return
+                if kind == "token":
+                    streamed_parts.append(str(payload))
+                    yield sse("token", payload)
+                elif kind == "final":
+                    result = payload
+                    try:
+                        saved_message = conversations.save_turn(
+                            stream_conn, conv_id, question, result
+                        )
+                    except sqlite3.IntegrityError:
+                        if conversations.exists(stream_conn, conv_id):
+                            raise
+                        error_sent = True
+                        yield sse("error", CONVERSATION_DELETED_ERROR)
+                        return
+                    yield sse("final", saved_message)
+                    if result.citations and not cancel.cancelled:
+                        spans = await asyncio.to_thread(
+                            _compute_highlights, settings.db_path, result, saved_message["id"]
+                        )
+                        if spans and not cancel.cancelled:
+                            yield sse(
+                                "highlights", {"message_id": saved_message["id"], "spans": spans}
+                            )
+                    return
+
+            if cancel.cancelled and saved_message is None and not error_sent:
+                interrupted_msg = _persist_interrupted_if_needed()
+                if interrupted_msg is not None:
+                    yield sse("final", interrupted_msg)
+                else:
+                    yield sse("stopped", None)
+        except BaseException:
+            cancel.cancel()
+            _persist_interrupted_if_needed()
+            raise
+        finally:
+            cancel.cancel()
+            with active_streams_lock:
+                tokens = active_streams.get(conv_id)
+                if tokens is not None:
+                    tokens.discard(cancel)
+                    if not tokens:
+                        active_streams.pop(conv_id, None)
+            producer.join(timeout=0.5)
+            stream_conn.close()
 
     # Last, so /api routes win. Skipped in development, where Vite serves the SPA.
     if (settings.static_dir / "index.html").is_file():

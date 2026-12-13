@@ -1,5 +1,6 @@
 """Grounded answers: prompt with numbered sources, stream, then resolve citations (FR-11…13)."""
 
+import inspect
 import logging
 import re
 from collections.abc import Iterator, Sequence
@@ -8,7 +9,7 @@ from typing import Literal
 
 import httpx
 
-from app.llm import ChatModel, model_error_message
+from app.llm import CancelToken, ChatModel, model_error_message
 from app.search import Hit
 
 log = logging.getLogger(__name__)
@@ -184,23 +185,63 @@ def finalize(raw: str, hits: list[Hit]) -> Answer:
     return Answer(text, citations)
 
 
+def finalize_interrupted(raw: str) -> Answer | None:
+    """Clean a partially streamed answer when generation was stopped by the user (C3 / FR-28).
+
+    Returns an Answer with `kind="interrupted"` and no citations, or None when nothing usable
+    was streamed yet."""
+    text = THINK_BLOCK.sub("", raw).strip()
+    for sentinel, _ in SENTINEL_REPLIES:
+        text = text.replace(sentinel, "")
+    for pattern, replacement in MARKDOWN:
+        text = pattern.sub(replacement, text)
+    text = strip_markers(text)
+    if not text:
+        return None
+    return Answer(text, [], "interrupted")
+
+
 def answer_events(
-    question: str, hits: list[Hit], chat: ChatModel, history: Sequence[dict] = ()
+    question: str,
+    hits: list[Hit],
+    chat: ChatModel,
+    history: Sequence[dict] = (),
+    *,
+    cancel: CancelToken | None = None,
 ) -> Iterator[Event]:
     """Yield `token` events while the model streams, then exactly one `final` or `error`.
 
-    The streamed tokens are raw model output; clients must replace them with the `final` text,
-    which has invalid markers removed (or is the no-answer reply)."""
+    When `cancel` is triggered mid-stream, the upstream stream is closed and no `final` is emitted.
+    """
     if not hits:
+        if cancel is not None and cancel.cancelled:
+            return
         yield "final", NO_ANSWER_REPLY
         return
+    if cancel is not None and cancel.cancelled:
+        return
     parts: list[str] = []
+    messages = build_messages(question, hits, history)
+    params = inspect.signature(chat.stream).parameters
+    raw_stream = (
+        chat.stream(messages, cancel=cancel) if "cancel" in params else chat.stream(messages)
+    )
     try:
-        for token in chat.stream(build_messages(question, hits, history)):
+        for token in raw_stream:
+            if cancel is not None and cancel.cancelled:
+                return
             parts.append(token)
             yield "token", token
     except httpx.HTTPError as exc:
+        if cancel is not None and cancel.cancelled:
+            return
         log.warning("Chat request failed: %r", exc)
         yield "error", model_error_message(exc, "chat")
+        return
+    finally:
+        close = getattr(raw_stream, "close", None)
+        if callable(close):
+            close()
+    if cancel is not None and cancel.cancelled:
         return
     yield "final", finalize("".join(parts), hits)

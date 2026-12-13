@@ -78,6 +78,7 @@ export default function ChatView({
   const [picked, setPicked] = useState<SourceKey | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [pendingDelete, setPendingDelete] = useState<ConversationSummary | null>(null)
+  const [stopping, setStopping] = useState(false)
   const [composerHeight, setComposerHeight] = useState(176)
 
   const drawerId = useId()
@@ -89,6 +90,11 @@ export default function ChatView({
   const sourceTriggerRef = useRef<HTMLElement | null>(null)
   // Bumped by every selection, so a conversation that loads late can't override a newer choice.
   const selection = useRef(0)
+  const activeRequestRef = useRef<{
+    controller: AbortController
+    convId: number | null
+    fallbackTimer: number | null
+  } | null>(null)
 
   const hasCollections =
     collectionsState !== undefined && collectionsState.collections.length > 0
@@ -170,6 +176,15 @@ export default function ChatView({
     const observer = new ResizeObserver(update)
     observer.observe(node)
     return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      const req = activeRequestRef.current
+      if (!req) return
+      if (req.fallbackTimer !== null) window.clearTimeout(req.fallbackTimer)
+      req.controller.abort()
+    }
   }, [])
 
   function openSource(key: SourceKey, trigger: HTMLElement) {
@@ -273,16 +288,35 @@ export default function ChatView({
       : null
   const composerBlockedByDocs = docsBlockingReason !== null && activeId === null && messages.length === 0
 
+  function stopGeneration() {
+    const req = activeRequestRef.current
+    if (!req || stopping) return
+    setStopping(true)
+    if (req.convId === null) {
+      req.controller.abort()
+      return
+    }
+    req.fallbackTimer = window.setTimeout(() => {
+      req.controller.abort()
+    }, 1200)
+    void api.stopGeneration(req.convId).catch(() => {
+      req.controller.abort()
+    })
+  }
+
   async function submitQuestion(rawText: string) {
     const text = rawText.trim()
     if (!text || pending || assistantDown || composerBlockedByDocs) return
     setError(null)
     setFailedQuestion(null)
+    setStopping(false)
     // A conversation still loading from an earlier click must not take over this question's thread.
     selection.current++
     // Pending from the start, so the drawer stays locked while a new conversation is created.
     setQuestion((current) => (current.trim() === text ? '' : current))
     setPending({ question: text, streamed: '' })
+    const controller = new AbortController()
+    activeRequestRef.current = { controller, convId: activeId, fallbackTimer: null }
     // Put the question back for a retry, unless the user has typed a new one meanwhile.
     const restoreQuestion = () => setQuestion((current) => (current.trim() ? current : text))
     let id = activeId
@@ -290,7 +324,12 @@ export default function ChatView({
       try {
         id = (await api.createConversation(activeCollectionId)).id
         setActiveId(id)
+        if (activeRequestRef.current?.controller === controller) {
+          activeRequestRef.current.convId = id
+        }
       } catch (e) {
+        activeRequestRef.current = null
+        setStopping(false)
         showError(e)
         setFailedQuestion(text)
         restoreQuestion()
@@ -298,34 +337,60 @@ export default function ChatView({
         return
       }
     }
+    if (controller.signal.aborted) {
+      activeRequestRef.current = null
+      setStopping(false)
+      restoreQuestion()
+      setPending(null)
+      return
+    }
     const asked = selection.current
     try {
-      await streamAnswer(id, text, {
-        onToken: (token) => setPending((p) => p && { ...p, streamed: p.streamed + token }),
-        onFinal: (answer) => {
-          // The final text replaces the streamed one (invalid markers removed, or no-answer reply).
-          setMessages((m) => [
-            ...m,
-            { id: -answer.id, role: 'user', content: text, citations: [] },
-            answer,
-          ])
-          setPicked(null)
-          setPending(null)
-          void refreshList() // the title is saved with the answer: no need to wait for highlights
+      await streamAnswer(
+        id,
+        text,
+        {
+          onToken: (token) => setPending((p) => p && { ...p, streamed: p.streamed + token }),
+          onFinal: (answer) => {
+            // The final text replaces the streamed one (invalid markers removed, or no-answer reply).
+            setMessages((m) => [
+              ...m,
+              { id: -answer.id, role: 'user', content: text, citations: [] },
+              answer,
+            ])
+            setPicked(null)
+            setPending(null)
+            setStopping(false)
+            void refreshList() // the title is saved with the answer: no need to wait for highlights
+          },
+          onHighlights: markSupportingSentences,
+          onAborted: () => {
+            restoreQuestion()
+            setPending(null)
+            setStopping(false)
+          },
+          onError: (message) => {
+            setError(message)
+            setFailedQuestion(text)
+            restoreQuestion() // the turn was not saved: let the user retry
+            setPending(null)
+            setStopping(false)
+          },
         },
-        onHighlights: markSupportingSentences,
-        onError: (message) => {
-          setError(message)
-          setFailedQuestion(text)
-          restoreQuestion() // the turn was not saved: let the user retry
-          setPending(null)
-        },
-      })
+        { signal: controller.signal },
+      )
     } catch (e) {
       // A bug in a handler: network and server failures arrive through onError instead.
       console.error(e)
       showError(e)
       setPending(null)
+      setStopping(false)
+    } finally {
+      const req = activeRequestRef.current
+      if (req?.controller === controller) {
+        if (req.fallbackTimer !== null) window.clearTimeout(req.fallbackTimer)
+        activeRequestRef.current = null
+      }
     }
     const list = await refreshList()
     if (list && selection.current === asked && !list.some((c) => c.id === id)) {
@@ -587,14 +652,26 @@ export default function ChatView({
                 disabled={noReadyDocuments}
                 aria-describedby={describedBy}
               />
-              <button
-                type="submit"
-                className="button primary"
-                disabled={!question.trim() || !!pending || assistantDown || composerBlockedByDocs}
-                aria-describedby={composerNotice ? composerStatusId : undefined}
-              >
-                {strings.send}
-              </button>
+              <div className="ask-actions">
+                {pending && (
+                  <button
+                    type="button"
+                    className="button stop-button"
+                    disabled={stopping}
+                    onClick={stopGeneration}
+                  >
+                    {stopping ? strings.stoppingGeneration : strings.stopGeneration}
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  className="button primary"
+                  disabled={!question.trim() || !!pending || assistantDown || composerBlockedByDocs}
+                  aria-describedby={composerNotice ? composerStatusId : undefined}
+                >
+                  {strings.send}
+                </button>
+              </div>
             </form>
             <div className="composer-meta">
               <p id={composerHintId} className="composer-hint">
@@ -664,16 +741,21 @@ function resolveMessageKind(message: Message): MessageKind | null {
 function MessageBubble({ message, selectedN, onSelectSource }: BubbleProps) {
   const kind = message.role === 'assistant' ? resolveMessageKind(message) : null
   const isNoAnswer = kind === 'no_answer'
-  const showSources = message.role === 'assistant' && !isNoAnswer && message.citations.length > 0
+  const isInterrupted = kind === 'interrupted'
+  const showSources =
+    message.role === 'assistant' && !isNoAnswer && !isInterrupted && message.citations.length > 0
 
   return (
-    <div className={`message ${message.role}${isNoAnswer ? ' is-no-answer' : ''}`}>
+    <div
+      className={`message ${message.role}${isNoAnswer ? ' is-no-answer' : ''}${isInterrupted ? ' is-interrupted' : ''}`}
+    >
       <div className="author visually-hidden">
         {message.role === 'user' ? strings.you : strings.assistant}
       </div>
       {isNoAnswer && <p className="no-answer-eyebrow">{strings.noAnswerEyebrow}</p>}
+      {isInterrupted && <p className="interrupted-eyebrow">{strings.interruptedLabel}</p>}
       <p className="content">
-        {message.role === 'assistant' && !isNoAnswer
+        {message.role === 'assistant' && !isNoAnswer && !isInterrupted
           ? renderContentWithCitations(message.content, message.citations, selectedN, onSelectSource)
           : message.content}
       </p>
