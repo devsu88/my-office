@@ -86,6 +86,13 @@ export const strings = {
     'L’assistente locale non è pronto in questo momento: controlla lo stato in alto prima di inviare.',
   emptyChatTitle: 'Chiedi ai tuoi documenti',
   emptyThread: 'Fai una domanda sui tuoi documenti.',
+  suggestedQuestionsLabel: 'Domande da cui iniziare',
+  suggestedQuestions: [
+    'Quali sono le condizioni di pagamento nei miei contratti?',
+    'Riassumi le scadenze importanti dei documenti',
+    'Che cosa prevede il contratto in caso di recesso?',
+    'Elenca i documenti che scadono nei prossimi mesi',
+  ],
   questionLabel: 'La tua domanda',
   questionPlaceholder: 'Scrivi una domanda sui tuoi documenti…',
   composerHint:

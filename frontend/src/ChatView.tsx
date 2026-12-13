@@ -26,6 +26,7 @@ import ConfirmDialog from './ConfirmDialog'
 import ConversationDrawer from './ConversationDrawer'
 import type { HealthState } from './localStatus'
 import { strings } from './strings.it'
+import SuggestedQuestions from './SuggestedQuestions'
 import type { DocumentsState } from './useDocuments'
 
 const MAX_QUESTION_LENGTH = 2000
@@ -381,6 +382,13 @@ export default function ChatView({ documentsState, health, onOpenDocuments }: Ch
               <div className="empty-chat">
                 <h2 className="empty-chat-title">{strings.emptyChatTitle}</h2>
                 <p className="muted">{strings.emptyThread}</p>
+                {documentsState && !documentsState.loading && documentsState.counts.ready > 0 && (
+                  <SuggestedQuestions
+                    questions={strings.suggestedQuestions}
+                    disabled={!!pending || assistantDown}
+                    onSelect={(q) => void submitQuestion(q)}
+                  />
+                )}
               </div>
             )}
             {messages.map((m) => (
