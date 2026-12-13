@@ -407,6 +407,6 @@ it('scrolls thread error alert into view above the sticky composer (MO-13)', asy
   fireEvent.click(screen.getByRole('button', { name: strings.send }))
   await screen.findByRole('alert')
 
-  expect(scrollSpy).toHaveBeenCalledWith({ top: 78 })
+  await vi.waitFor(() => expect(scrollSpy).toHaveBeenCalledWith({ top: 78 }))
   vi.restoreAllMocks()
 })
