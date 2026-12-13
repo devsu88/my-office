@@ -162,4 +162,105 @@ describe('ChatView generation stop (ticket C3, FR-28, AC-20)', () => {
     await vi.waitFor(() => expect(input.value).toBe('Domanda con fallback'))
     expect(screen.queryByRole('alert')).toBeNull()
   })
+
+  it('aborts in-flight createConversation when stopped before conversation id exists (MO-08)', async () => {
+    let createSignal: AbortSignal | undefined
+    const messageCalls: string[] = []
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === '/api/conversations' && init?.method === 'POST') {
+          createSignal = init.signal
+          return new Promise<Response>((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () => {
+              reject(new DOMException('Aborted', 'AbortError'))
+            })
+          })
+        }
+        if (url.startsWith('/api/conversations') && !init?.method) {
+          return Response.json([])
+        }
+        if (url.endsWith('/messages')) {
+          messageCalls.push(url)
+        }
+        return Response.json([])
+      }),
+    )
+
+    render(<ChatView />)
+    const input = screen.getByLabelText<HTMLTextAreaElement>(strings.questionLabel)
+    fireEvent.change(input, { target: { value: 'Domanda fermata subito' } })
+    fireEvent.click(screen.getByRole('button', { name: strings.send }))
+
+    await screen.findByText(strings.thinking)
+    fireEvent.click(screen.getByRole('button', { name: strings.stopGeneration }))
+
+    await vi.waitFor(() => expect(createSignal?.aborted).toBe(true))
+    await vi.waitFor(() => expect(input.value).toBe('Domanda fermata subito'))
+    expect(messageCalls).toHaveLength(0)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('preserves partial interrupted turn in thread when AbortController fallback fires after tokens (MO-08)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === '/api/conversations' && init?.method === 'POST') {
+          return Response.json({ id: 10, title: null, created_at: '', updated_at: '' })
+        }
+        if (url === '/api/conversations/10') {
+          return Response.json({
+            id: 10,
+            title: 'Qual è la penale?',
+            created_at: '',
+            updated_at: '',
+            messages: [
+              { id: 1, role: 'user', content: 'Qual è la penale?', citations: [] },
+              {
+                id: 2,
+                role: 'assistant',
+                kind: 'interrupted',
+                content: 'La penale prevista',
+                citations: [],
+              },
+            ],
+          })
+        }
+        if (url.startsWith('/api/conversations') && !init?.method) {
+          return Response.json([{ id: 10, title: 'Qual è la penale?', created_at: '', updated_at: '' }])
+        }
+        if (url === '/api/conversations/10/stop' && init?.method === 'POST') {
+          return new Response(null, { status: 500 })
+        }
+        if (url === '/api/conversations/10/messages') {
+          const body = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('event: token\ndata: "La penale prevista"\n\n'))
+              init?.signal?.addEventListener('abort', () => {
+                controller.error(new DOMException('Aborted', 'AbortError'))
+              })
+            },
+          })
+          return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })
+        }
+        return Response.json([])
+      }),
+    )
+
+    render(<ChatView />)
+    const input = screen.getByLabelText<HTMLTextAreaElement>(strings.questionLabel)
+    fireEvent.change(input, { target: { value: 'Qual è la penale?' } })
+    fireEvent.click(screen.getByRole('button', { name: strings.send }))
+
+    await screen.findByText(strings.streamingAnswering)
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: strings.stopGeneration }))
+    })
+
+    await screen.findByText(strings.interruptedLabel)
+    expect(screen.getByText('La penale prevista')).toBeTruthy()
+    expect(input.value).toBe('')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
 })
