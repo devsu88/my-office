@@ -203,4 +203,26 @@ describe('LocalStatusBadge (ticket A1, FR-21)', () => {
     expect(tabNotCancelled).toBe(false)
     expect(document.activeElement).toBe(closeBtn)
   })
+
+  it('displays a user-friendly model label alongside the technical .gguf filename (MO-22)', () => {
+    render(
+      <LocalStatusBadge
+        health={OK_HEALTH}
+        counts={READY_2}
+        documentsError={null}
+        systemStatus={{
+          chat_model: 'Qwen3.5-4B-Q4_K_M.gguf',
+          embedding_model: 'Qwen3-Embedding-0.6B-Q8_0.gguf',
+          documents: { ready: 2, processing: 0, failed: 0 },
+          last_indexed_at: '2026-12-13T09:00:00.000Z',
+          version: '0.1.0',
+        }}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: strings.statusBadgeHealthy }))
+    const dialog = screen.getByRole('dialog', { name: strings.statusPanelTitle })
+    expect(dialog.textContent).toContain('Qwen3.5 4B')
+    expect(dialog.textContent).toContain('Qwen3.5-4B-Q4_K_M.gguf')
+  })
 })

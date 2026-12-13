@@ -477,4 +477,75 @@ describe('DocumentsView (ticket A5, §4.6)', () => {
     })
     consoleErrorSpy.mockRestore()
   })
+
+  it('creates and renames collections directly from DocumentsView and locks actions while streaming (MO-22)', async () => {
+    const createCollection = vi.fn(async (name: string) => ({
+      id: 3,
+      name,
+      is_default: false,
+      documents_total: 0,
+      documents_ready: 0,
+    }))
+    const renameCollection = vi.fn(async (id: number, name: string) => ({
+      id,
+      name,
+      is_default: false,
+      documents_total: 1,
+      documents_ready: 1,
+    }))
+
+    const defaultCols: CollectionInfo[] = [
+      { id: 1, name: 'Generale', is_default: true, documents_total: 1, documents_ready: 1 },
+      { id: 2, name: 'Contratti', is_default: false, documents_total: 1, documents_ready: 1 },
+    ]
+    const colsState = (activeId: number, cols = defaultCols): CollectionsState => ({
+      collections: cols,
+      activeId,
+      defaultId: 1,
+      loading: false,
+      error: null,
+      setActiveId: vi.fn(),
+      refresh: vi.fn(async () => cols),
+      createCollection,
+      renameCollection,
+      deleteCollection: vi.fn(async () => {}),
+    })
+
+    const { rerender } = render(
+      <DocumentsView documentsState={makeState(DOCS)} collectionsState={colsState(2)} />,
+    )
+
+    // Create collection
+    fireEvent.click(screen.getByRole('button', { name: strings.newCollection }))
+    const createDialog = screen.getByRole('dialog', { name: strings.newCollectionTitle })
+    fireEvent.change(within(createDialog).getByLabelText(strings.collectionNameLabel), {
+      target: { value: 'Fatture' },
+    })
+    fireEvent.click(within(createDialog).getByRole('button', { name: strings.createCollectionSubmit }))
+    await vi.waitFor(() => expect(createCollection).toHaveBeenCalledWith('Fatture'))
+
+    // Rename active collection (Contratti)
+    fireEvent.click(screen.getByRole('button', { name: strings.renameCollection }))
+    const renameDialog = screen.getByRole('dialog', { name: strings.renameCollectionTitle })
+    fireEvent.change(within(renameDialog).getByLabelText(strings.collectionNameLabel), {
+      target: { value: 'Contratti 2026' },
+    })
+    fireEvent.click(within(renameDialog).getByRole('button', { name: strings.renameCollectionSubmit }))
+    await vi.waitFor(() => expect(renameCollection).toHaveBeenCalledWith(2, 'Contratti 2026'))
+
+    // Locked while streaming
+    rerender(
+      <DocumentsView
+        documentsState={makeState(DOCS)}
+        collectionsState={colsState(2)}
+        streaming={true}
+      />,
+    )
+    expect(screen.getByRole('button', { name: strings.newCollection }).hasAttribute('disabled')).toBe(
+      true,
+    )
+    expect(
+      screen.getByRole('button', { name: strings.renameCollection }).hasAttribute('disabled'),
+    ).toBe(true)
+  })
 })
