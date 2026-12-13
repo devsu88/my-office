@@ -230,6 +230,14 @@ export const strings = {
   formatTxt: 'TXT',
   formatMd: 'Markdown',
 
+  // accessibility live announcements (MO-21)
+  answerReadyAnnouncement: (citationsCount: number) =>
+    citationsCount > 0
+      ? `Risposta completata con ${citationsCount} ${citationsCount === 1 ? 'fonte citata' : 'fonti citate'}.`
+      : 'Risposta completata.',
+  answerStoppedAnnouncement: 'Generazione interrotta.',
+  documentStageAnnouncement: (name: string, label: string) => `${name}: ${label}.`,
+
   // errors
   networkError: 'Impossibile contattare il server. Riprova.',
   streamInterrupted: 'La risposta si è interrotta. Riprova.',

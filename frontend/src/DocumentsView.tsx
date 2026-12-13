@@ -91,6 +91,8 @@ function DocumentsViewContent({
   const [pendingDelete, setPendingDelete] = useState<DocumentInfo | null>(null)
   const [showAllForActive, setShowAllForActive] = useState<number | null>(null)
   const [isDragging, setIsDragging] = useState(false)
+  const [prevStages, setPrevStages] = useState<Map<number, string> | null>(null)
+  const [stageAnnouncement, setStageAnnouncement] = useState('')
   const dragDepth = useRef(0)
   const nextErrorIdRef = useRef(0)
   const searchInputRef = useRef<HTMLInputElement>(null)
@@ -155,6 +157,40 @@ function DocumentsViewContent({
   }, [collectionFiltered, searchQuery])
 
   const visibleCounts = useMemo(() => countDocuments(collectionFiltered), [collectionFiltered])
+
+  const currentStages = useMemo(() => {
+    const map = new Map<number, string>()
+    for (const d of documents) {
+      map.set(d.id, `${d.status}:${d.stage ?? ''}`)
+    }
+    return map
+  }, [documents])
+
+  if (prevStages === null) {
+    if (documents.length > 0) {
+      setPrevStages(currentStages)
+    }
+  } else {
+    let changed = currentStages.size !== prevStages.size
+    const announced: string[] = []
+    for (const d of documents) {
+      const nextKey = `${d.status}:${d.stage ?? ''}`
+      const prevKey = prevStages.get(d.id)
+      if (prevKey !== nextKey) {
+        changed = true
+        if (prevKey !== undefined) {
+          const label = d.status === 'failed' ? strings.status.failed : documentStageLabel(d)
+          announced.push(strings.documentStageAnnouncement(d.name, label))
+        }
+      }
+    }
+    if (changed) {
+      setPrevStages(currentStages)
+      if (announced.length > 0) {
+        setStageAnnouncement(announced.join(' · '))
+      }
+    }
+  }
 
   async function syncAll() {
     await refresh()
@@ -416,6 +452,9 @@ function DocumentsViewContent({
           </p>
         ))}
       </div>
+      <p className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
+        {stageAnnouncement}
+      </p>
 
       {loading && documents.length === 0 ? (
         <div className="documents-state-card" role="status" aria-live="polite">

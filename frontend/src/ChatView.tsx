@@ -83,6 +83,7 @@ export default function ChatView({
   const [stopping, setStopping] = useState(false)
   const [composerHeight, setComposerHeight] = useState(176)
   const [scrolledUpDuringStream, setScrolledUpDuringStream] = useState(false)
+  const [liveAnnouncement, setLiveAnnouncement] = useState('')
 
   const drawerId = useId()
   const composerHintId = useId()
@@ -445,6 +446,7 @@ export default function ChatView({
     setError(null)
     setFailedQuestion(null)
     setStopping(false)
+    setLiveAnnouncement('')
     pinnedToBottomRef.current = true
     setScrolledUpDuringStream(false)
     // A conversation still loading from an earlier click must not take over this question's thread.
@@ -531,6 +533,11 @@ export default function ChatView({
             setPicked(null)
             setPending(null)
             setStopping(false)
+            setLiveAnnouncement(
+              answer.kind === 'interrupted'
+                ? strings.answerStoppedAnnouncement
+                : strings.answerReadyAnnouncement(answer.citations.length),
+            )
             void refreshList(myScopeGen) // the title is saved with the answer: no need to wait for highlights
           },
           onHighlights: (highlights) => {
@@ -558,6 +565,7 @@ export default function ChatView({
               setPicked(null)
               setPending(null)
               setStopping(false)
+              setLiveAnnouncement(strings.answerStoppedAnnouncement)
               void api
                 .getConversation(convIdForStream)
                 .then((conv) => {
@@ -577,6 +585,7 @@ export default function ChatView({
             restoreQuestion()
             setPending(null)
             setStopping(false)
+            setLiveAnnouncement(strings.answerStoppedAnnouncement)
           },
           onError: (message) => {
             if (!isCurrentRequest()) return
@@ -688,6 +697,9 @@ export default function ChatView({
       className="chat-layout"
       style={{ '--composer-height': `${composerHeight}px` } as CSSProperties}
     >
+      <p className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
+        {liveAnnouncement}
+      </p>
       <ConversationDrawer
         id={drawerId}
         open={drawerOpen}
