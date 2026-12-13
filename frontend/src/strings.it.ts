@@ -5,6 +5,8 @@ export const strings = {
   tabChat: 'Chat',
   tabDocuments: 'Documenti',
   close: 'Chiudi',
+  cancel: 'Annulla',
+  retry: 'Riprova',
 
   // local status badge and panel (FR-21)
   statusPanelTitle: 'Stato del sistema locale',
@@ -61,12 +63,34 @@ export const strings = {
   // chat
   newConversation: 'Nuova conversazione',
   conversationsLabel: 'Conversazioni',
+  conversationsButton: 'Conversazioni',
+  noConversationsYet: 'Nessuna conversazione salvata.',
   untitled: 'Senza titolo',
   deleteConversation: (title: string) => `Elimina la conversazione ${title}`,
-  confirmDeleteConversation: 'Eliminare questa conversazione?',
+  deleteConversationTitle: 'Eliminare questa conversazione?',
+  confirmDeleteConversation:
+    'La conversazione e tutti i suoi messaggi verranno rimossi da questo computer.',
+  scopeAllDocuments: (ready: number) =>
+    ready === 1 ? 'Tutti i documenti · 1 pronto' : `Tutti i documenti · ${ready} pronti`,
+  moreDocuments: (n: number) => `+ ${n} altri`,
+  notReadyDocumentsNote: (n: number) =>
+    n === 1
+      ? '1 documento non è ancora pronto e non viene usato nelle risposte.'
+      : `${n} documenti non sono ancora pronti e non vengono usati nelle risposte.`,
+  streamingSwitchLocked:
+    'Attendi il completamento della risposta prima di cambiare o eliminare una conversazione.',
+  streamingComposerHint:
+    'Risposta in corso: puoi già scrivere la prossima domanda, la bozza resta salvata.',
+  streamingAnswering: 'Generazione della risposta in corso…',
+  assistantUnavailableComposer:
+    'L’assistente locale non è pronto in questo momento: controlla lo stato in alto prima di inviare.',
+  emptyChatTitle: 'Chiedi ai tuoi documenti',
   emptyThread: 'Fai una domanda sui tuoi documenti.',
   questionLabel: 'La tua domanda',
-  questionPlaceholder: 'Scrivi una domanda… (Invio per inviare)',
+  questionPlaceholder: 'Scrivi una domanda sui tuoi documenti…',
+  composerHint:
+    "Le risposte citano sempre documento e pagina. Se l'informazione non c'è, my-office te lo dice.",
+  composerLimit: (count: number, max: number) => `${count}/${max} caratteri`,
   send: 'Invia',
   you: 'Tu',
   assistant: 'my-office',

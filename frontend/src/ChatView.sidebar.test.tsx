@@ -13,6 +13,11 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+function openDrawer() {
+  const trigger = screen.getByRole('button', { name: strings.conversationsButton })
+  if (trigger.getAttribute('aria-expanded') !== 'true') fireEvent.click(trigger)
+}
+
 it('an untitled conversation is not named like the "new conversation" button', async () => {
   // A conversation has no title until its first answer is saved.
   vi.stubGlobal(
@@ -20,12 +25,13 @@ it('an untitled conversation is not named like the "new conversation" button', a
     vi.fn(async () => Response.json([{ id: 1, title: null, created_at: '', updated_at: '' }])),
   )
   render(<ChatView />)
+  openDrawer()
   await screen.findByRole('button', { name: strings.untitled })
 
   expect(screen.getAllByRole('button', { name: strings.newConversation })).toHaveLength(1)
 })
 
-it('locks the sidebar while the first question creates its conversation', async () => {
+it('locks the conversation drawer while the first question creates its conversation', async () => {
   let releaseCreate: () => void = () => {}
   vi.stubGlobal(
     'fetch',
@@ -42,13 +48,18 @@ it('locks the sidebar while the first question creates its conversation', async 
     }),
   )
   render(<ChatView />)
-  const old = await screen.findByRole('button', { name: 'Vecchia' })
+  openDrawer()
+  await screen.findByRole('button', { name: 'Vecchia' })
+  fireEvent.keyDown(document, { key: 'Escape' })
+
   fireEvent.change(screen.getByLabelText(strings.questionLabel), { target: { value: 'Domanda?' } })
   fireEvent.click(screen.getByRole('button', { name: strings.send }))
 
   // While the new conversation is being created, opening another one would send the question
   // to the new conversation with the old one's messages on screen.
   await screen.findByText(strings.thinking)
+  openDrawer()
+  const old = screen.getByRole('button', { name: 'Vecchia' })
   expect(old.hasAttribute('disabled')).toBe(true)
   expect(screen.getByRole('button', { name: strings.newConversation }).hasAttribute('disabled')).toBe(
     true,
@@ -86,6 +97,7 @@ it('a conversation still loading when a question is sent does not take over the 
     }),
   )
   render(<ChatView />)
+  openDrawer()
   fireEvent.click(await screen.findByRole('button', { name: 'Vecchia' })) // slow to load
   fireEvent.change(screen.getByLabelText(strings.questionLabel), { target: { value: 'Domanda?' } })
   fireEvent.click(screen.getByRole('button', { name: strings.send }))
@@ -94,6 +106,7 @@ it('a conversation still loading when a question is sent does not take over the 
   await act(async () => releaseOld())
 
   expect(screen.queryByText('Risposta vecchia.')).toBeNull()
+  openDrawer()
   expect(screen.getByRole('button', { name: 'Vecchia' }).getAttribute('aria-current')).toBeNull()
   expect(screen.getByRole('button', { name: strings.untitled }).getAttribute('aria-current')).toBe(
     'true',

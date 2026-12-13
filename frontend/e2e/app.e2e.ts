@@ -76,8 +76,9 @@ test('answers with citations whose page-2 chip opens the PDF at page 2 (FR-12, F
 
   // The conversation is saved: it is still there, with its chips, after a reload.
   await page.reload()
-  const sidebar = page.getByRole('complementary', { name: strings.conversationsLabel })
-  await sidebar.getByRole('button', { name: /fattura/i }).first().click()
+  await page.getByRole('button', { name: strings.conversationsButton }).click()
+  const drawer = page.getByRole('dialog', { name: strings.conversationsLabel })
+  await drawer.getByRole('button', { name: /fattura/i }).first().click()
   await expect(chip).toBeVisible()
 })
 

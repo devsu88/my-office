@@ -2,8 +2,10 @@ import {
   useCallback,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type FormEvent,
   type KeyboardEvent,
   type MouseEvent,
@@ -20,9 +22,14 @@ import {
   type Message,
   type Span,
 } from './api'
+import ConfirmDialog from './ConfirmDialog'
+import ConversationDrawer from './ConversationDrawer'
 import type { HealthState } from './localStatus'
 import { strings } from './strings.it'
 import type { DocumentsState } from './useDocuments'
+
+const MAX_QUESTION_LENGTH = 2000
+const MAX_VISIBLE_DOC_CHIPS = 4
 
 export interface ChatViewProps {
   documentsState?: DocumentsState
@@ -42,9 +49,14 @@ interface SourceKey {
 }
 
 /** The picked source if it is still in the thread, else the first source of the latest answer. */
-function findSource(messages: Message[], picked: SourceKey | null): (SourceKey & { citation: Citation }) | null {
+function findSource(
+  messages: Message[],
+  picked: SourceKey | null,
+): (SourceKey & { citation: Citation }) | null {
   if (picked) {
-    const citation = messages.find((m) => m.id === picked.messageId)?.citations.find((c) => c.n === picked.n)
+    const citation = messages
+      .find((m) => m.id === picked.messageId)
+      ?.citations.find((c) => c.n === picked.n)
     if (citation) return { ...picked, citation }
   }
   for (const m of [...messages].reverse()) {
@@ -54,20 +66,31 @@ function findSource(messages: Message[], picked: SourceKey | null): (SourceKey &
   return null
 }
 
-export default function ChatView(_props: ChatViewProps) {
+export default function ChatView({ documentsState, health, onOpenDocuments }: ChatViewProps) {
   const [conversations, setConversations] = useState<ConversationSummary[]>([])
   const [activeId, setActiveId] = useState<number | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
   const [pending, setPending] = useState<Pending | null>(null)
   const [question, setQuestion] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [failedQuestion, setFailedQuestion] = useState<string | null>(null)
   const [picked, setPicked] = useState<SourceKey | null>(null)
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [pendingDelete, setPendingDelete] = useState<ConversationSummary | null>(null)
+  const [composerHeight, setComposerHeight] = useState(176)
+
+  const drawerId = useId()
+  const composerHintId = useId()
+  const composerStatusId = useId()
   const threadEnd = useRef<HTMLDivElement>(null)
   const sourcePanel = useRef<HTMLElement>(null)
+  const composerDockRef = useRef<HTMLDivElement>(null)
+  const conversationsTriggerRef = useRef<HTMLButtonElement>(null)
   // Bumped by every selection, so a conversation that loads late can't override a newer choice.
   const selection = useRef(0)
 
-  const showError = (e: unknown) => setError(e instanceof ApiError ? e.message : strings.genericError)
+  const showError = (e: unknown) =>
+    setError(e instanceof ApiError ? e.message : strings.genericError)
 
   const refreshList = useCallback(async (): Promise<ConversationSummary[] | null> => {
     try {
@@ -95,15 +118,29 @@ export default function ChatView(_props: ChatViewProps) {
     threadEnd.current?.scrollIntoView({ block: 'end' })
   }, [messages, pending])
 
-  // On a narrow screen the panel sits under the thread: bring a newly picked source into view.
   useEffect(() => {
     if (picked) sourcePanel.current?.scrollIntoView({ block: 'nearest' })
   }, [picked])
+
+  // Keep bottom padding in sync with the sticky composer so the last source card is never covered.
+  useEffect(() => {
+    const node = composerDockRef.current
+    if (!node || typeof ResizeObserver === 'undefined') return
+    const update = () => {
+      const h = Math.ceil(node.getBoundingClientRect().height)
+      if (h > 0) setComposerHeight(h)
+    }
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
 
   async function open(id: number) {
     if (pending) return
     const current = ++selection.current
     setError(null)
+    setFailedQuestion(null)
     try {
       const conversation = await api.getConversation(id)
       if (current !== selection.current) return
@@ -122,13 +159,16 @@ export default function ChatView(_props: ChatViewProps) {
     setMessages([])
     setPicked(null)
     setError(null)
+    setFailedQuestion(null)
   }
 
-  async function remove(conversation: ConversationSummary) {
-    if (!window.confirm(strings.confirmDeleteConversation)) return
+  async function confirmDeleteConversation() {
+    if (!pendingDelete || pending) return
+    const target = pendingDelete
+    setPendingDelete(null)
     try {
-      await api.deleteConversation(conversation.id)
-      if (conversation.id === activeId) startNew()
+      await api.deleteConversation(target.id)
+      if (target.id === activeId) startNew()
     } catch (e) {
       showError(e)
     }
@@ -143,15 +183,19 @@ export default function ChatView(_props: ChatViewProps) {
     )
   }
 
-  async function ask(event?: FormEvent) {
-    event?.preventDefault()
-    const text = question.trim()
-    if (!text || pending) return
+  const assistantDown =
+    health === 'unreachable' ||
+    (health !== null && health !== undefined && (!health.chat || !health.embeddings))
+
+  async function submitQuestion(rawText: string) {
+    const text = rawText.trim()
+    if (!text || pending || assistantDown) return
     setError(null)
+    setFailedQuestion(null)
     // A conversation still loading from an earlier click must not take over this question's thread.
     selection.current++
-    // Pending from the start, so the sidebar stays locked while a new conversation is created.
-    setQuestion('')
+    // Pending from the start, so the drawer stays locked while a new conversation is created.
+    setQuestion((current) => (current.trim() === text ? '' : current))
     setPending({ question: text, streamed: '' })
     // Put the question back for a retry, unless the user has typed a new one meanwhile.
     const restoreQuestion = () => setQuestion((current) => (current.trim() ? current : text))
@@ -162,6 +206,7 @@ export default function ChatView(_props: ChatViewProps) {
         setActiveId(id)
       } catch (e) {
         showError(e)
+        setFailedQuestion(text)
         restoreQuestion()
         setPending(null)
         return
@@ -173,14 +218,19 @@ export default function ChatView(_props: ChatViewProps) {
         onToken: (token) => setPending((p) => p && { ...p, streamed: p.streamed + token }),
         onFinal: (answer) => {
           // The final text replaces the streamed one (invalid markers removed, or no-answer reply).
-          setMessages((m) => [...m, { id: -answer.id, role: 'user', content: text, citations: [] }, answer])
-          setPicked(null) // the panel follows the new answer
+          setMessages((m) => [
+            ...m,
+            { id: -answer.id, role: 'user', content: text, citations: [] },
+            answer,
+          ])
+          setPicked(null)
           setPending(null)
-          void refreshList() // the title is saved with the answer: no need to wait for the highlights
+          void refreshList() // the title is saved with the answer: no need to wait for highlights
         },
         onHighlights: markSupportingSentences,
         onError: (message) => {
           setError(message)
+          setFailedQuestion(text)
           restoreQuestion() // the turn was not saved: let the user retry
           setPending(null)
         },
@@ -201,98 +251,222 @@ export default function ChatView(_props: ChatViewProps) {
     }
   }
 
+  function ask(event?: FormEvent) {
+    event?.preventDefault()
+    void submitQuestion(question)
+  }
+
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault()
-      void ask()
+      ask()
     }
   }
 
+  const readyDocs = useMemo(
+    () => (documentsState?.documents ?? []).filter((d) => d.status === 'ready'),
+    [documentsState],
+  )
+  const visibleChips = readyDocs.slice(0, MAX_VISIBLE_DOC_CHIPS)
+  const extraDocs = Math.max(0, readyDocs.length - visibleChips.length)
+  const notReadyCount = documentsState
+    ? documentsState.counts.processing + documentsState.counts.failed
+    : 0
+
   const source = findSource(messages, picked)
+  const composerNotice = assistantDown
+    ? strings.assistantUnavailableComposer
+    : pending
+      ? strings.streamingComposerHint
+      : null
+  const describedBy = [composerHintId, composerNotice ? composerStatusId : null]
+    .filter(Boolean)
+    .join(' ')
 
   return (
-    <div className="chat">
-      <aside className="sidebar" aria-label={strings.conversationsLabel}>
-        <button type="button" className="button primary" onClick={startNew} disabled={!!pending}>
-          {strings.newConversation}
-        </button>
-        <ul className="conversation-list">
-          {conversations.map((c) => {
-            const title = c.title ?? strings.untitled
-            return (
-              <li key={c.id} className={c.id === activeId ? 'active' : undefined}>
-                <button
-                  type="button"
-                  className="conversation-title"
-                  aria-current={c.id === activeId ? 'true' : undefined}
-                  onClick={() => void open(c.id)}
-                  disabled={!!pending}
-                >
-                  {title}
-                </button>
-                <button
-                  type="button"
-                  className="icon-button"
-                  aria-label={strings.deleteConversation(title)}
-                  title={strings.delete}
-                  onClick={() => void remove(c)}
-                  disabled={!!pending}
-                >
-                  ×
-                </button>
-              </li>
-            )
-          })}
-        </ul>
-      </aside>
+    <div
+      className="chat-layout"
+      style={{ '--composer-height': `${composerHeight}px` } as CSSProperties}
+    >
+      <ConversationDrawer
+        id={drawerId}
+        open={drawerOpen}
+        conversations={conversations}
+        activeId={activeId}
+        streaming={!!pending}
+        onClose={() => setDrawerOpen(false)}
+        onSelect={(id) => void open(id)}
+        onNew={startNew}
+        onRequestDelete={setPendingDelete}
+        returnFocusTo={conversationsTriggerRef}
+        suspendEscape={pendingDelete !== null}
+      />
 
-      <section className="thread" aria-label={strings.tabChat}>
-        <div className="messages">
-          {messages.length === 0 && !pending && <p className="muted">{strings.emptyThread}</p>}
-          {messages.map((m) => (
-            <MessageBubble key={m.id} message={m} selected={source} onSelect={setPicked} />
-          ))}
-          {pending && (
-            <>
-              <MessageBubble
-                message={{ id: 0, role: 'user', content: pending.question, citations: [] }}
-                selected={source}
-                onSelect={setPicked}
-              />
-              <div className="message assistant" aria-live="polite" aria-busy="true">
-                <div className="author">{strings.assistant}</div>
-                <p className="content">{pending.streamed || strings.thinking}</p>
-              </div>
-            </>
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title={strings.deleteConversationTitle}
+        description={strings.confirmDeleteConversation}
+        confirmLabel={strings.delete}
+        onConfirm={() => void confirmDeleteConversation()}
+        onCancel={() => setPendingDelete(null)}
+      />
+
+      <div className="chat-column">
+        <div className="scope-bar">
+          <div className="scope-bar-top">
+            <div className="scope-info">
+              <span className="scope-label">
+                {documentsState
+                  ? strings.scopeAllDocuments(documentsState.counts.ready)
+                  : strings.tabChat}
+              </span>
+            </div>
+
+            <div className="scope-actions">
+              <button
+                ref={conversationsTriggerRef}
+                type="button"
+                className="button secondary-control"
+                aria-expanded={drawerOpen}
+                aria-controls={drawerId}
+                onClick={() => setDrawerOpen((was) => !was)}
+              >
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path
+                    d="M2.5 4h11M2.5 8h11M2.5 12h7"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                  />
+                </svg>
+                <span>{strings.conversationsButton}</span>
+                {conversations.length > 0 && (
+                  <span className="count-pill" aria-hidden="true">
+                    {conversations.length}
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {visibleChips.length > 0 && (
+            <div className="scope-chips" aria-label={strings.documentsCaption}>
+              {visibleChips.map((doc) => (
+                <span key={doc.id} className="doc-chip" title={doc.name}>
+                  {doc.name}
+                </span>
+              ))}
+              {extraDocs > 0 && (
+                <button
+                  type="button"
+                  className="doc-chip doc-chip-more"
+                  onClick={() => onOpenDocuments?.()}
+                >
+                  {strings.moreDocuments(extraDocs)}
+                </button>
+              )}
+            </div>
           )}
-          <div ref={threadEnd} />
+
+          {notReadyCount > 0 && (
+            <p className="scope-note" role="status">
+              {strings.notReadyDocumentsNote(notReadyCount)}
+            </p>
+          )}
         </div>
 
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-        <form className="ask" onSubmit={(e) => void ask(e)}>
-          <label htmlFor="question" className="visually-hidden">
-            {strings.questionLabel}
-          </label>
-          <textarea
-            id="question"
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            onKeyDown={onKeyDown}
-            placeholder={strings.questionPlaceholder}
-            rows={2}
-            maxLength={2000}
-          />
-          <button type="submit" className="button primary" disabled={!question.trim() || !!pending}>
-            {strings.send}
-          </button>
-        </form>
-      </section>
+        <section className="thread" aria-label={strings.tabChat}>
+          <div className="messages">
+            {messages.length === 0 && !pending && (
+              <div className="empty-chat">
+                <h2 className="empty-chat-title">{strings.emptyChatTitle}</h2>
+                <p className="muted">{strings.emptyThread}</p>
+              </div>
+            )}
+            {messages.map((m) => (
+              <MessageBubble key={m.id} message={m} selected={source} onSelect={setPicked} />
+            ))}
+            {pending && (
+              <>
+                <MessageBubble
+                  message={{ id: 0, role: 'user', content: pending.question, citations: [] }}
+                  selected={source}
+                  onSelect={setPicked}
+                />
+                <div className="message assistant" aria-busy="true">
+                  <div className="author visually-hidden">{strings.assistant}</div>
+                  <p className="streaming-status" aria-live="polite">
+                    <span className="streaming-dot" aria-hidden="true" />
+                    <span>
+                      {pending.streamed ? strings.streamingAnswering : strings.thinking}
+                    </span>
+                  </p>
+                  {pending.streamed && <p className="content">{pending.streamed}</p>}
+                </div>
+              </>
+            )}
+            <div ref={threadEnd} />
+          </div>
 
-      <SourcePanel ref={sourcePanel} source={source?.citation ?? null} />
+          {error && (
+            <div className="thread-error" role="alert">
+              <p className="error">{error}</p>
+              {failedQuestion && (
+                <button
+                  type="button"
+                  className="button"
+                  onClick={() => void submitQuestion(failedQuestion)}
+                  disabled={!!pending || assistantDown}
+                >
+                  {strings.retry}
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className="composer-dock" ref={composerDockRef}>
+            {composerNotice && (
+              <p id={composerStatusId} className="composer-notice" role="status">
+                {composerNotice}
+              </p>
+            )}
+            <form className="ask" onSubmit={ask}>
+              <label htmlFor="question" className="visually-hidden">
+                {strings.questionLabel}
+              </label>
+              <textarea
+                id="question"
+                value={question}
+                onChange={(e) => setQuestion(e.target.value)}
+                onKeyDown={onKeyDown}
+                placeholder={strings.questionPlaceholder}
+                rows={2}
+                maxLength={MAX_QUESTION_LENGTH}
+                aria-describedby={describedBy}
+              />
+              <button
+                type="submit"
+                className="button primary"
+                disabled={!question.trim() || !!pending || assistantDown}
+                aria-describedby={composerNotice ? composerStatusId : undefined}
+              >
+                {strings.send}
+              </button>
+            </form>
+            <div className="composer-meta">
+              <p id={composerHintId} className="composer-hint">
+                {strings.composerHint}
+              </p>
+              <span className="composer-counter">
+                {strings.composerLimit(question.length, MAX_QUESTION_LENGTH)}
+              </span>
+            </div>
+          </div>
+        </section>
+
+        {/* Replaced by SourceDrawer + inline SourceCards in ticket A4 */}
+        <SourcePanel ref={sourcePanel} source={source?.citation ?? null} />
+      </div>
     </div>
   )
 }
@@ -360,7 +534,9 @@ interface BubbleProps {
 function MessageBubble({ message, selected, onSelect }: BubbleProps) {
   return (
     <div className={`message ${message.role}`}>
-      <div className="author">{message.role === 'user' ? strings.you : strings.assistant}</div>
+      <div className="author visually-hidden">
+        {message.role === 'user' ? strings.you : strings.assistant}
+      </div>
       <p className="content">{message.content}</p>
       {message.citations.length > 0 && (
         <div className="citations">

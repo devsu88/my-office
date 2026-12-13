@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import App from './App'
 import { strings } from './strings.it'
@@ -79,6 +79,7 @@ function isShown(element: HTMLElement) {
 
 it('keeps the open conversation and the draft question when switching tabs', async () => {
   render(<App />)
+  fireEvent.click(screen.getByRole('button', { name: strings.conversationsButton }))
   fireEvent.click(await screen.findByRole('button', { name: 'Quanto devo pagare?' }))
   expect(isShown(await screen.findByText(ANSWER))).toBe(true)
   fireEvent.change(screen.getByLabelText(strings.questionLabel), {
@@ -106,8 +107,9 @@ it('shares one documents fetch and keeps counts consistent between badge panel a
   expect(panel.textContent).toContain(strings.statusDocumentsSummary(1, 0, 1))
 
   fireEvent.click(screen.getByRole('button', { name: strings.tabDocuments }))
-  expect(await screen.findByText('fattura.pdf')).toBeTruthy()
-  expect(screen.getByText('scansione.pdf')).toBeTruthy()
+  const docsSection = screen.getByRole('region', { name: strings.tabDocuments })
+  expect(await within(docsSection).findByText('fattura.pdf')).toBeTruthy()
+  expect(within(docsSection).getByText('scansione.pdf')).toBeTruthy()
 
   const docCalls = fetchMock.mock.calls.filter(([url]) => url === '/api/documents')
   expect(docCalls).toHaveLength(1)

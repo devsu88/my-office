@@ -40,8 +40,14 @@ const TWO_ANSWERS = [
   },
 ]
 
+function openDrawer() {
+  const trigger = screen.getByRole('button', { name: strings.conversationsButton })
+  if (trigger.getAttribute('aria-expanded') !== 'true') fireEvent.click(trigger)
+}
+
 async function openConversation() {
   render(<ChatView />)
+  openDrawer()
   fireEvent.click(await screen.findByRole('button', { name: 'Contratto' }))
   await screen.findByText('Dura 24 mesi [1].')
   return screen.getByRole('complementary', { name: strings.sourcePanel })
@@ -99,6 +105,7 @@ it('says where sources will appear while no answer has any', async () => {
     { id: 2, role: 'assistant', content: strings.thinking, citations: [] },
   ])
   render(<ChatView />)
+  openDrawer()
   fireEvent.click(await screen.findByRole('button', { name: 'Contratto' }))
   const panel = await screen.findByRole('complementary', { name: strings.sourcePanel })
 
@@ -170,6 +177,7 @@ it('opening another conversation drops the picked source, even if its ids match'
   const panel = await openConversation()
   fireEvent.click(screen.getAllByRole('link', { name: /^\[1\] contratto\.pdf/ })[0]) // message 2
 
+  openDrawer()
   fireEvent.click(screen.getByRole('button', { name: 'Altra' }))
   await screen.findByText('Altra risposta A [1].')
 
@@ -352,6 +360,8 @@ it('refreshes the conversation list when the answer arrives, not when the stream
   fireEvent.change(await screen.findByLabelText(strings.questionLabel), { target: { value: 'Quale?' } })
   fireEvent.click(screen.getByRole('button', { name: strings.send }))
 
+  await screen.findByText('Risposta nuova [1].')
+  openDrawer()
   expect(await screen.findByRole('button', { name: 'Titolo salvato' })).toBeTruthy()
   controller.close()
 })
