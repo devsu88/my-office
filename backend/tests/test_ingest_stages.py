@@ -204,3 +204,122 @@ def test_retry_rejects_ready_unknown_and_missing_file(settings, embedder):
         # Ensure status stays failed if file is missing.
         docs = {d["id"]: d for d in client.get("/api/documents").json()}
         assert docs[scan["id"]]["status"] == "failed"
+
+
+def test_stale_worker_cannot_overwrite_newer_ready_state_or_chunks(settings, embedder):
+    from io import BytesIO
+
+    settings.files_dir.mkdir(parents=True, exist_ok=True)
+    conn = db.connect(settings.db_path)
+    try:
+        db.init_schema(conn)
+        doc = ingest.store_upload(
+            conn, settings.files_dir, "gara.txt", BytesIO(b"Testo aggiornato.")
+        )
+        doc_id = doc["id"]
+    finally:
+        conn.close()
+
+    stale_entered = threading.Event()
+    stale_release = threading.Event()
+
+    class StaleFailingEmbedder(FakeEmbedder):
+        def embed(self, texts: list[str]) -> list[list[float]]:
+            stale_entered.set()
+            stale_release.wait(timeout=5)
+            raise httpx.ConnectError("stale worker timed out")
+
+    stale_thread = threading.Thread(
+        target=ingest.process_document,
+        args=(settings.db_path, settings.files_dir, doc_id, StaleFailingEmbedder()),
+    )
+    stale_thread.start()
+    assert stale_entered.wait(timeout=3)
+
+    # Simulate restart recovery + retry + newer worker finishing while stale worker is stuck.
+    conn = db.connect(settings.db_path)
+    try:
+        ingest.recover(conn, settings.files_dir)
+        ingest.retry_document(conn, settings.files_dir, doc_id)
+    finally:
+        conn.close()
+
+    ingest.process_document(settings.db_path, settings.files_dir, doc_id, embedder)
+
+    conn = db.connect(settings.db_path)
+    try:
+        fresh = ingest.get_document(conn, doc_id)
+        assert fresh is not None
+        assert (fresh["status"], fresh["stage"], fresh["error"]) == ("ready", "done", None)
+        fresh_indexed_at = fresh["indexed_at"]
+    finally:
+        conn.close()
+
+    # Now let the stale worker finish with an error: it must not overwrite `ready`.
+    stale_release.set()
+    stale_thread.join(timeout=3)
+
+    conn = db.connect(settings.db_path)
+    try:
+        after = ingest.get_document(conn, doc_id)
+        assert after is not None
+        assert (after["status"], after["stage"], after["error"]) == ("ready", "done", None)
+        assert after["indexed_at"] == fresh_indexed_at
+    finally:
+        conn.close()
+
+
+def test_stale_worker_after_recover_cannot_mark_interrupted_doc_ready(settings):
+    from io import BytesIO
+
+    settings.files_dir.mkdir(parents=True, exist_ok=True)
+    conn = db.connect(settings.db_path)
+    try:
+        db.init_schema(conn)
+        doc = ingest.store_upload(
+            conn, settings.files_dir, "restart.txt", BytesIO(b"Contenuto valido.")
+        )
+        doc_id = doc["id"]
+    finally:
+        conn.close()
+
+    entered = threading.Event()
+    release = threading.Event()
+
+    class SlowEmbedder(FakeEmbedder):
+        def embed(self, texts: list[str]) -> list[list[float]]:
+            entered.set()
+            release.wait(timeout=5)
+            return super().embed(texts)
+
+    worker = threading.Thread(
+        target=ingest.process_document,
+        args=(settings.db_path, settings.files_dir, doc_id, SlowEmbedder()),
+    )
+    worker.start()
+    assert entered.wait(timeout=3)
+
+    conn = db.connect(settings.db_path)
+    try:
+        ingest.recover(conn, settings.files_dir)
+    finally:
+        conn.close()
+
+    release.set()
+    worker.join(timeout=3)
+
+    conn = db.connect(settings.db_path)
+    try:
+        after = ingest.get_document(conn, doc_id)
+        assert after is not None
+        assert (after["status"], after["stage"], after["error"]) == (
+            "failed",
+            "error",
+            ingest.INTERRUPTED_ERROR,
+        )
+        chunk_count = conn.execute(
+            "SELECT count(*) FROM chunks WHERE document_id = ?", (doc_id,)
+        ).fetchone()[0]
+        assert chunk_count == 0
+    finally:
+        conn.close()
