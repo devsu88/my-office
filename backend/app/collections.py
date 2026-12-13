@@ -21,6 +21,11 @@ class CollectionError(Exception):
         self.message = message
 
 
+def is_fk_error(exc: sqlite3.IntegrityError) -> bool:
+    code = getattr(exc, "sqlite_errorcode", None)
+    return code == sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY or "foreign key" in str(exc).lower()
+
+
 def _clean_name(raw: str) -> str:
     name = " ".join(raw.split()).strip()
     if not name:
@@ -80,21 +85,29 @@ def create(conn: sqlite3.Connection, raw_name: str) -> dict:
             col_id = conn.execute(
                 "INSERT INTO collections (name, is_default) VALUES (?, 0)", (name,)
             ).lastrowid
+            created = get(conn, int(col_id))
     except sqlite3.IntegrityError:
         raise CollectionError(409, DUPLICATE_NAME_ERROR) from None
-    return get(conn, int(col_id))
+    if created is None:
+        raise CollectionError(404, NOT_FOUND_ERROR)
+    return created
 
 
 def rename(conn: sqlite3.Connection, collection_id: int, raw_name: str) -> dict:
     name = _clean_name(raw_name)
-    if not exists(conn, collection_id):
-        raise CollectionError(404, NOT_FOUND_ERROR)
     try:
         with conn:
-            conn.execute("UPDATE collections SET name = ? WHERE id = ?", (name, collection_id))
+            updated = conn.execute(
+                "UPDATE collections SET name = ? WHERE id = ?", (name, collection_id)
+            ).rowcount
+            if updated == 0:
+                raise CollectionError(404, NOT_FOUND_ERROR)
+            renamed = get(conn, collection_id)
     except sqlite3.IntegrityError:
         raise CollectionError(409, DUPLICATE_NAME_ERROR) from None
-    return get(conn, collection_id)
+    if renamed is None:
+        raise CollectionError(404, NOT_FOUND_ERROR)
+    return renamed
 
 
 def delete(conn: sqlite3.Connection, collection_id: int) -> None:

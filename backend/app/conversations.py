@@ -22,11 +22,19 @@ def create(conn: sqlite3.Connection, collection_id: int | None = None) -> dict:
     target = collections.default_id(conn) if collection_id is None else collection_id
     if not collections.exists(conn, target):
         raise collections.CollectionError(404, collections.NOT_FOUND_ERROR)
-    with conn:
-        conv_id = conn.execute(
-            "INSERT INTO conversations (collection_id) VALUES (?)", (target,)
-        ).lastrowid
-    return _get_row(conn, conv_id)
+    try:
+        with conn:
+            conv_id = conn.execute(
+                "INSERT INTO conversations (collection_id) VALUES (?)", (target,)
+            ).lastrowid
+            row = _get_row(conn, conv_id)
+    except sqlite3.IntegrityError as exc:
+        if collections.is_fk_error(exc):
+            raise collections.CollectionError(404, collections.NOT_FOUND_ERROR) from None
+        raise
+    if row is None:
+        raise collections.CollectionError(404, collections.NOT_FOUND_ERROR)
+    return row
 
 
 def list_all(conn: sqlite3.Connection, collection_id: int | None = None) -> list[dict]:

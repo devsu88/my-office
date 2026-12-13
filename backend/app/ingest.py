@@ -113,12 +113,17 @@ def list_documents(conn: sqlite3.Connection, collection_id: int | None = None) -
 def move_document(conn: sqlite3.Connection, doc_id: int, collection_id: int) -> dict | None:
     if not collections.exists(conn, collection_id):
         raise collections.CollectionError(404, collections.NOT_FOUND_ERROR)
-    with conn:
-        updated = conn.execute(
-            "UPDATE documents SET collection_id = ? WHERE id = ?",
-            (collection_id, doc_id),
-        ).rowcount
-    return get_document(conn, doc_id) if updated else None
+    try:
+        with conn:
+            updated = conn.execute(
+                "UPDATE documents SET collection_id = ? WHERE id = ?",
+                (collection_id, doc_id),
+            ).rowcount
+            return get_document(conn, doc_id) if updated else None
+    except sqlite3.IntegrityError as exc:
+        if collections.is_fk_error(exc):
+            raise collections.CollectionError(404, collections.NOT_FOUND_ERROR) from None
+        raise
 
 
 def store_upload(
@@ -160,7 +165,10 @@ def store_upload(
                 )
                 doc_id = cursor.lastrowid
                 tmp.rename(file_path(files_dir, doc_id, mime))
-        except sqlite3.IntegrityError:
+                doc = get_document(conn, doc_id)
+        except sqlite3.IntegrityError as exc:
+            if collections.is_fk_error(exc):
+                raise UploadRejected(404, collections.NOT_FOUND_ERROR) from None
             raise UploadRejected(
                 409,
                 "Questo file è già presente tra i tuoi documenti. "
@@ -169,7 +177,9 @@ def store_upload(
             ) from None
     finally:
         tmp.unlink(missing_ok=True)
-    return get_document(conn, doc_id)
+    if doc is None:
+        raise UploadRejected(404, collections.NOT_FOUND_ERROR)
+    return doc
 
 
 def retry_document(conn: sqlite3.Connection, files_dir: Path, doc_id: int) -> dict:
