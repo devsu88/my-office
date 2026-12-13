@@ -340,4 +340,88 @@ describe('ChatView collection isolation (ticket B6, FR-26, §4.3)', () => {
     expect(tabpanel.id).toBe(panelId)
     expect(tabpanel.getAttribute('aria-labelledby')).toBe(generaleTab.id)
   })
+
+  it('preserves separate composer drafts per collection (MO-20)', () => {
+    render(<Harness initialCollectionId={1} />)
+
+    const textarea = screen.getByLabelText(strings.questionLabel) as HTMLTextAreaElement
+    fireEvent.change(textarea, { target: { value: 'Bozza in Generale' } })
+    expect(textarea.value).toBe('Bozza in Generale')
+
+    fireEvent.click(screen.getByRole('tab', { name: strings.collectionTabAria('Contratti', 1) }))
+    expect(textarea.value).toBe('')
+
+    fireEvent.change(textarea, { target: { value: 'Bozza in Contratti' } })
+    expect(textarea.value).toBe('Bozza in Contratti')
+
+    fireEvent.click(screen.getByRole('tab', { name: strings.collectionTabAria('Generale', 1) }))
+    expect(textarea.value).toBe('Bozza in Generale')
+
+    fireEvent.click(screen.getByRole('tab', { name: strings.collectionTabAria('Contratti', 1) }))
+    expect(textarea.value).toBe('Bozza in Contratti')
+  })
+
+  it('preserves separate composer drafts per conversation within a collection (MO-20)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url === '/api/conversations?collection_id=1') {
+          return Response.json([
+            { id: 10, title: 'Prima chat', created_at: '', updated_at: '', collection_id: 1 },
+            { id: 20, title: 'Seconda chat', created_at: '', updated_at: '', collection_id: 1 },
+          ])
+        }
+        if (url === '/api/conversations/10') {
+          return Response.json({
+            id: 10,
+            title: 'Prima chat',
+            created_at: '',
+            updated_at: '',
+            collection_id: 1,
+            messages: [
+              { id: 1, role: 'user', kind: 'answer', content: 'Domanda 1', citations: [] },
+            ],
+          })
+        }
+        if (url === '/api/conversations/20') {
+          return Response.json({
+            id: 20,
+            title: 'Seconda chat',
+            created_at: '',
+            updated_at: '',
+            collection_id: 1,
+            messages: [
+              { id: 2, role: 'user', kind: 'answer', content: 'Domanda 2', citations: [] },
+            ],
+          })
+        }
+        return Response.json([])
+      }),
+    )
+
+    render(<Harness initialCollectionId={1} />)
+    const textarea = screen.getByLabelText(strings.questionLabel) as HTMLTextAreaElement
+
+    // Open conversation 10 and type a draft
+    fireEvent.click(screen.getByRole('button', { name: strings.conversationsButton }))
+    const drawer1 = screen.getByRole('dialog', { name: strings.conversationsLabel })
+    fireEvent.click(await within(drawer1).findByRole('button', { name: 'Prima chat' }))
+    await screen.findByText('Domanda 1')
+    fireEvent.change(textarea, { target: { value: 'Bozza chat 10' } })
+
+    // Open conversation 20 and type a different draft
+    fireEvent.click(screen.getByRole('button', { name: strings.conversationsButton }))
+    const drawer2 = screen.getByRole('dialog', { name: strings.conversationsLabel })
+    fireEvent.click(await within(drawer2).findByRole('button', { name: 'Seconda chat' }))
+    await screen.findByText('Domanda 2')
+    expect(textarea.value).toBe('')
+    fireEvent.change(textarea, { target: { value: 'Bozza chat 20' } })
+
+    // Switch back to conversation 10: its draft is restored
+    fireEvent.click(screen.getByRole('button', { name: strings.conversationsButton }))
+    const drawer3 = screen.getByRole('dialog', { name: strings.conversationsLabel })
+    fireEvent.click(await within(drawer3).findByRole('button', { name: 'Prima chat' }))
+    await screen.findByText('Domanda 1')
+    expect(textarea.value).toBe('Bozza chat 10')
+  })
 })
