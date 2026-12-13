@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
+import ChatView from './ChatView'
 import CollectionSelector from './CollectionSelector'
 import DocumentsView from './DocumentsView'
 import { strings } from './strings.it'
@@ -202,5 +203,175 @@ describe('Modal background inert and predictable post-action focus (MO-14)', () 
       name: strings.collectionTabAria('Generale', 1),
     })
     expect(document.activeElement).toBe(generaleTab)
+  })
+})
+
+describe('Live-region announcements (MO-21)', () => {
+  it('announces final answer completion and stop in a polite live region without announcing streaming tokens', async () => {
+    let streamController!: ReadableStreamDefaultController<Uint8Array>
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === '/api/conversations' && init?.method === 'POST') {
+          return Response.json({
+            id: 51,
+            title: null,
+            created_at: '',
+            updated_at: '',
+            collection_id: 1,
+          })
+        }
+        if (url === '/api/conversations/51/messages') {
+          const body = new ReadableStream<Uint8Array>({
+            start(c) {
+              streamController = c
+              c.enqueue(new TextEncoder().encode('event: token\ndata: "Parola "\n\n'))
+            },
+          })
+          return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })
+        }
+        if (url === '/api/conversations/51/stop') {
+          return new Response(null, { status: 204 })
+        }
+        return Response.json([])
+      }),
+    )
+
+    render(
+      <ChatView
+        documentsState={{
+          documents: DOCS,
+          counts: countDocuments(DOCS),
+          loading: false,
+          error: null,
+          refresh: vi.fn(async () => {}),
+        }}
+      />,
+    )
+
+    fireEvent.change(screen.getByLabelText(strings.questionLabel), {
+      target: { value: 'Cosa dice il contratto?' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: strings.send }))
+
+    await screen.findByText('Parola')
+
+    // Intermediate streaming tokens must NOT be announced in any polite live region.
+    const politeNodes = Array.from(document.querySelectorAll('[aria-live="polite"]'))
+    expect(politeNodes.some((el) => (el.textContent ?? '').includes('Parola'))).toBe(false)
+
+    // Final completion must produce a polite status announcement.
+    await act(async () => {
+      streamController.enqueue(
+        new TextEncoder().encode(
+          `event: final\ndata: ${JSON.stringify({
+            id: 99,
+            role: 'assistant',
+            kind: 'answer',
+            content: 'Risposta completa [1].',
+            citations: [
+              {
+                n: 1,
+                document_id: 1,
+                document_name: 'contratto.pdf',
+                page: 1,
+                excerpt: 'Estratto.',
+              },
+            ],
+          })}\n\n`,
+        ),
+      )
+      streamController.close()
+    })
+
+    await screen.findByText('contratto.pdf')
+    const statusRegions = screen.queryAllByRole('status')
+    const announcement = statusRegions.find(
+      (el) =>
+        el.getAttribute('aria-live') === 'polite' &&
+        /risposta/i.test(el.textContent ?? '') &&
+        /1/.test(el.textContent ?? ''),
+    )
+    expect(announcement).toBeTruthy()
+  })
+
+  it('announces document stage transitions in a polite live region without firing on initial render', () => {
+    const processingDoc: DocumentInfo = {
+      ...DOCS[0],
+      status: 'processing',
+      stage: 'reading',
+    }
+    const readyDoc: DocumentInfo = {
+      ...DOCS[0],
+      status: 'ready',
+      stage: 'done',
+    }
+    const failedDoc: DocumentInfo = {
+      ...DOCS[0],
+      status: 'failed',
+      stage: 'error',
+      error: 'PDF danneggiato',
+    }
+
+    const refresh = vi.fn(async () => {})
+    const { rerender } = render(
+      <DocumentsView
+        documentsState={{
+          documents: [processingDoc],
+          counts: countDocuments([processingDoc]),
+          loading: false,
+          error: null,
+          refresh,
+        }}
+      />,
+    )
+
+    // No transition announcement on initial snapshot.
+    const initialPolite = Array.from(document.querySelectorAll('[role="status"][aria-live="polite"]'))
+    expect(initialPolite.some((el) => (el.textContent ?? '').includes('contratto.pdf'))).toBe(false)
+
+    rerender(
+      <DocumentsView
+        documentsState={{
+          documents: [readyDoc],
+          counts: countDocuments([readyDoc]),
+          loading: false,
+          error: null,
+          refresh,
+        }}
+      />,
+    )
+
+    const readyAnnouncement = screen
+      .getAllByRole('status')
+      .find(
+        (el) =>
+          el.getAttribute('aria-live') === 'polite' &&
+          (el.textContent ?? '').includes('contratto.pdf') &&
+          (el.textContent ?? '').includes(strings.status.ready),
+      )
+    expect(readyAnnouncement).toBeTruthy()
+
+    rerender(
+      <DocumentsView
+        documentsState={{
+          documents: [failedDoc],
+          counts: countDocuments([failedDoc]),
+          loading: false,
+          error: null,
+          refresh,
+        }}
+      />,
+    )
+
+    const failedAnnouncement = screen
+      .getAllByRole('status')
+      .find(
+        (el) =>
+          el.getAttribute('aria-live') === 'polite' &&
+          (el.textContent ?? '').includes('contratto.pdf') &&
+          (el.textContent ?? '').includes(strings.status.failed),
+      )
+    expect(failedAnnouncement).toBeTruthy()
   })
 })
