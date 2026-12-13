@@ -1253,6 +1253,29 @@ label.button:has(input:focus-visible) {
   box-shadow: var(--shadow-card);
 }
 
+.message.assistant.is-no-answer {
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+  box-shadow: none;
+}
+
+.no-answer-eyebrow {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.no-answer-hint {
+  margin: var(--space-3) 0 0;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
 .message .content {
   margin: 0;
   white-space: pre-wrap;

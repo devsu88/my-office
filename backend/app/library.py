@@ -30,13 +30,13 @@ def reply(conn: sqlite3.Connection, collection_id: int | None = None) -> Answer:
         key=lambda row: _sort_key(row[0]),  # SQLite's lower() folds ASCII only
     )
     if not rows:
-        return Answer(NO_DOCUMENTS, [])
+        return Answer(NO_DOCUMENTS, [], "library")
     count = f"{len(rows)} documento" if len(rows) == 1 else f"{len(rows)} documenti"
     lines = [
         f"- {name} ({pages} pagina)" if pages == 1 else f"- {name} ({pages} pagine)"
         for name, pages in rows
     ]
-    return Answer(f"Hai caricato {count}:\n" + "\n".join(lines), [])
+    return Answer(f"Hai caricato {count}:\n" + "\n".join(lines), [], "library")
 
 
 def _sort_key(name: str) -> str:

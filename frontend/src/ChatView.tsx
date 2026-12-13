@@ -18,6 +18,7 @@ import {
   type ConversationSummary,
   type Highlights,
   type Message,
+  type MessageKind,
 } from './api'
 import ConfirmDialog from './ConfirmDialog'
 import ConversationDrawer from './ConversationDrawer'
@@ -561,18 +562,29 @@ interface BubbleProps {
   onSelectSource: (n: number, trigger: HTMLElement) => void
 }
 
+function resolveMessageKind(message: Message): MessageKind | null {
+  if (message.kind) return message.kind
+  return message.citations.length > 0 ? 'answer' : null
+}
+
 function MessageBubble({ message, selectedN, onSelectSource }: BubbleProps) {
+  const kind = message.role === 'assistant' ? resolveMessageKind(message) : null
+  const isNoAnswer = kind === 'no_answer'
+  const showSources = message.role === 'assistant' && !isNoAnswer && message.citations.length > 0
+
   return (
-    <div className={`message ${message.role}`}>
+    <div className={`message ${message.role}${isNoAnswer ? ' is-no-answer' : ''}`}>
       <div className="author visually-hidden">
         {message.role === 'user' ? strings.you : strings.assistant}
       </div>
+      {isNoAnswer && <p className="no-answer-eyebrow">{strings.noAnswerEyebrow}</p>}
       <p className="content">
-        {message.role === 'assistant'
+        {message.role === 'assistant' && !isNoAnswer
           ? renderContentWithCitations(message.content, message.citations, selectedN, onSelectSource)
           : message.content}
       </p>
-      {message.role === 'assistant' && message.citations.length > 0 && (
+      {isNoAnswer && <p className="no-answer-hint">{strings.noAnswerHint}</p>}
+      {showSources && (
         <SourceCards
           messageId={message.id}
           citations={message.citations}

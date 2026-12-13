@@ -78,6 +78,11 @@ MARKDOWN = [
 ]
 
 
+MessageKind = Literal[
+    "answer", "no_answer", "off_topic", "library", "greeting", "info", "interrupted"
+]
+
+
 @dataclass(frozen=True)
 class Citation:
     n: int  # the [n] marker in the answer text
@@ -92,12 +97,13 @@ class Citation:
 class Answer:
     text: str
     citations: list[Citation]
+    kind: MessageKind = "answer"
 
 
-NO_ANSWER_REPLY = Answer(NO_ANSWER, [])
-OFF_TOPIC_REPLY = Answer(OFF_TOPIC, [])
-GREETING_REPLY = Answer(GREETING, [])
-ASSISTANT_INFO_REPLY = Answer(ASSISTANT_INFO, [])
+NO_ANSWER_REPLY = Answer(NO_ANSWER, [], "no_answer")
+OFF_TOPIC_REPLY = Answer(OFF_TOPIC, [], "off_topic")
+GREETING_REPLY = Answer(GREETING, [], "greeting")
+ASSISTANT_INFO_REPLY = Answer(ASSISTANT_INFO, [], "info")
 # Checked in this order when a reply holds more than one sentinel.
 SENTINEL_REPLIES = [
     (SENTINEL, NO_ANSWER_REPLY),

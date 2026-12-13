@@ -10,6 +10,7 @@ from app.library import is_library_reply
 
 TITLE_MAX = 60
 HISTORY_TURNS = 3
+CHIT_CHAT_KINDS = frozenset({"greeting", "off_topic", "info", "library"})
 CHIT_CHAT_REPLIES = (GREETING, OFF_TOPIC, ASSISTANT_INFO)
 CONTEXT_SCAN = 60  # messages read back before chit-chat turns are dropped from the context
 NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
@@ -59,7 +60,7 @@ def get(conn: sqlite3.Connection, conv_id: int) -> dict | None:
     if conversation is None:
         return None
     rows = conn.execute(
-        "SELECT id, role, content, citations_json, created_at FROM messages "
+        "SELECT id, role, kind, content, citations_json, created_at FROM messages "
         "WHERE conversation_id = ? ORDER BY id",
         (conv_id,),
     ).fetchall()
@@ -79,16 +80,23 @@ def delete(conn: sqlite3.Connection, conv_id: int) -> bool:
         return conn.execute("DELETE FROM conversations WHERE id = ?", (conv_id,)).rowcount > 0
 
 
+def _is_excluded_from_context(row) -> bool:
+    if row["role"] != "assistant":
+        return False
+    kind = row["kind"]
+    if kind is not None:
+        return kind in CHIT_CHAT_KINDS
+    # Pre-Slice-B messages have kind = NULL: fall back to text matching only for that legacy data.
+    return row["content"] in CHIT_CHAT_REPLIES or is_library_reply(row["content"])
+
+
 def _without_chit_chat(rows: list) -> list:
-    """Drop the turns answered with the greeting, off-topic, assistant or library reply (FR-23,
-    FR-24): shown
-    back to the model as plain prose they teach it to copy them, and their question would
+    """Drop turns answered with greeting, off-topic, assistant or library replies (FR-23, FR-24):
+    shown back to the model as plain prose they teach it to copy them, and their question would
     pollute the retrieval query of the next one. Turns answered with "not found" stay."""
     kept: list = []
     for row in rows:
-        if row["role"] == "assistant" and (
-            row["content"] in CHIT_CHAT_REPLIES or is_library_reply(row["content"])
-        ):
+        if _is_excluded_from_context(row):
             if kept and kept[-1]["role"] == "user":
                 kept.pop()
             continue
@@ -125,7 +133,8 @@ def context(conn: sqlite3.Connection, conv_id: int) -> tuple[list[dict], str | N
     Past answers lose their [n] markers: those numbers referred to sources the model no longer
     sees."""
     rows = conn.execute(
-        "SELECT role, content FROM messages WHERE conversation_id = ? ORDER BY id DESC LIMIT ?",
+        "SELECT role, kind, content FROM messages "
+        "WHERE conversation_id = ? ORDER BY id DESC LIMIT ?",
         (conv_id, CONTEXT_SCAN),
     ).fetchall()
     history = [
@@ -151,9 +160,9 @@ def save_turn(conn: sqlite3.Connection, conv_id: int, question: str, answer: Ans
             (conv_id, question),
         )
         message_id = conn.execute(
-            "INSERT INTO messages (conversation_id, role, content, citations_json) "
-            "VALUES (?, 'assistant', ?, ?)",
-            (conv_id, answer.text, json.dumps(citations, ensure_ascii=False)),
+            "INSERT INTO messages (conversation_id, role, kind, content, citations_json) "
+            "VALUES (?, 'assistant', ?, ?, ?)",
+            (conv_id, answer.kind, answer.text, json.dumps(citations, ensure_ascii=False)),
         ).lastrowid
         conn.execute(
             f"UPDATE conversations SET title = COALESCE(title, ?), updated_at = {NOW} WHERE id = ?",
@@ -163,6 +172,7 @@ def save_turn(conn: sqlite3.Connection, conv_id: int, question: str, answer: Ans
     return {
         "id": message_id,
         "role": "assistant",
+        "kind": answer.kind,
         "content": answer.text,
         "citations": [{**c, "document_exists": c["document_id"] in existing} for c in citations],
     }

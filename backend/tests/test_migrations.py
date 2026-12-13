@@ -152,8 +152,9 @@ def test_ac17_migrates_pre_slice_b_database_without_data_loss_and_is_idempotent(
         )
         assert conn.execute("SELECT count(*) FROM chunks_vec").fetchone()[0] == 1
         msg = conn.execute(
-            "SELECT citations_json FROM messages WHERE role = 'assistant'"
+            "SELECT kind, citations_json FROM messages WHERE role = 'assistant'"
         ).fetchone()
+        assert msg["kind"] is None  # historical rows are never rewritten (B4)
         saved_citations = json.loads(msg["citations_json"])
         assert saved_citations[0]["document_name"] == "contratto.pdf"
         assert saved_citations[0]["spans"] == [[0, 32]]

@@ -32,9 +32,19 @@ export interface Highlights {
   spans: Record<string, Span[]>
 }
 
+export type MessageKind =
+  | 'answer'
+  | 'no_answer'
+  | 'off_topic'
+  | 'library'
+  | 'greeting'
+  | 'info'
+  | 'interrupted'
+
 export interface Message {
   id: number
   role: 'user' | 'assistant'
+  kind?: MessageKind | null
   content: string
   citations: Citation[]
 }

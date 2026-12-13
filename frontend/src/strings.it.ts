@@ -150,6 +150,9 @@ export const strings = {
   openOriginalAtPage: (n: number) => `Apri originale a pagina ${n}`,
   openCitationLabel: (n: number, name: string, page: number) =>
     `Apri fonte ${n}: ${name}, pagina ${page}`,
+  noAnswerEyebrow: 'Informazione non trovata nei documenti',
+  noAnswerHint:
+    'Prova a riformulare usando le parole dei documenti, oppure aggiungi il documento che la contiene.',
   excerptHintMarked:
     'Le frasi evidenziate sono un aiuto alla verifica. Per il testo completo apri l’originale.',
   excerptLabel: 'Estratto dal documento',

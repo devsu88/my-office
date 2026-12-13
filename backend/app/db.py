@@ -4,9 +4,19 @@ from pathlib import Path
 import sqlite_vec
 
 EMBED_DIM = 1024
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 DEFAULT_COLLECTION_ID = 1
 DEFAULT_COLLECTION_NAME = "Generale"
+MESSAGE_KINDS = (
+    "answer",
+    "no_answer",
+    "off_topic",
+    "library",
+    "greeting",
+    "info",
+    "interrupted",
+)
+_KIND_CHECK = ", ".join(f"'{k}'" for k in MESSAGE_KINDS)
 
 SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS collections (
@@ -58,6 +68,7 @@ CREATE TABLE IF NOT EXISTS messages (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
     conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
     role            TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+    kind            TEXT CHECK (kind IS NULL OR kind IN ({_KIND_CHECK})),
     content         TEXT NOT NULL,
     citations_json  TEXT NOT NULL DEFAULT '[]',
     created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
@@ -140,6 +151,17 @@ def _migrate_v1_collections(conn: sqlite3.Connection) -> None:
         conn.execute("PRAGMA user_version = 1")
 
 
+def _migrate_v2_message_kind(conn: sqlite3.Connection) -> None:
+    """B4: additive nullable kind column on messages; historical rows stay NULL."""
+    with conn:
+        if "kind" not in _table_columns(conn, "messages"):
+            conn.execute(
+                f"ALTER TABLE messages ADD COLUMN kind TEXT "
+                f"CHECK (kind IS NULL OR kind IN ({_KIND_CHECK}))"
+            )
+        conn.execute("PRAGMA user_version = 2")
+
+
 def connect(path: Path) -> sqlite3.Connection:
     # check_same_thread=False: FastAPI may open a request's connection and use it on different
     # threadpool threads; each connection is still used by one request or task at a time.
@@ -158,3 +180,5 @@ def init_schema(conn: sqlite3.Connection) -> None:
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     if version < 1:
         _migrate_v1_collections(conn)
+    if version < 2:
+        _migrate_v2_message_kind(conn)
