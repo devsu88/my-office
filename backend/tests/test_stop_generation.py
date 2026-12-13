@@ -126,12 +126,21 @@ def test_ac20_stop_endpoint_cancels_stream_persists_interrupted_and_excludes_fro
         result: dict[str, object] = {}
 
         def run_stream() -> None:
-            resp = client.post(
+            with client.stream(
+                "POST",
                 f"/api/conversations/{conv_id}/messages",
                 json={"question": "Qual è la penale?"},
-            )
-            result["status"] = resp.status_code
-            result["events"] = parse_sse(resp.text)
+            ) as resp:
+                result["status"] = resp.status_code
+                lines: list[str] = []
+                token_events = 0
+                for line in resp.iter_lines():
+                    lines.append(line)
+                    if line == "":
+                        token_events += 1
+                        if token_events == 2:
+                            chat.first_sent.set()
+                result["events"] = parse_sse("\n".join(lines))
 
         thread = threading.Thread(target=run_stream)
         thread.start()
@@ -171,8 +180,6 @@ def test_ac20_stop_endpoint_cancels_stream_persists_interrupted_and_excludes_fro
         # Follow-up question works normally and never sees the interrupted turn.
         chat.release.set()
         chat2_calls_before = len(chat.calls)
-        follow = GatedStreamingChat(("La risposta completa [1].",), ())
-        follow.release.set()
         client.post(f"/api/conversations/{conv_id}/messages", json={"question": "Altra domanda?"})
         assert len(chat.calls) == chat2_calls_before + 1
         assert len(chat.calls[-1]) == 2  # system + current user only, no interrupted history

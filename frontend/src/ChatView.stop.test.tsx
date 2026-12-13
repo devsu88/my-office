@@ -119,7 +119,7 @@ describe('ChatView generation stop (ticket C3, FR-28, AC-20)', () => {
   })
 
   it('aborts via AbortController fallback if /stop fails, without showing an error alert', async () => {
-    let capturedSignal: AbortSignal | undefined
+    let capturedSignal: AbortSignal | null | undefined
 
     vi.stubGlobal(
       'fetch',

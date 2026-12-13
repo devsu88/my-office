@@ -300,3 +300,48 @@ test('deletes a document via in-UI confirmation and keeps historical citation re
 
   expect(external).toEqual([])
 })
+
+test('supports drag-and-drop validation, failed stage, and atomic retry without duplicates (FR-28, AC-20)', async ({
+  page,
+}) => {
+  const external = trackExternalRequests(page)
+  await page.goto('/')
+  await tab(page, strings.tabDocuments).click()
+
+  // Drag-and-drop of an unsupported file surfaces the exact 415 Italian error.
+  await page.evaluate(
+    '(() => { const dt = new DataTransfer(); dt.items.add(new File(["x"], "drop.docx", { type: "application/octet-stream" })); document.querySelector(".upload").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt })); })()',
+  )
+  await expect(page.getByText(/drop\.docx:.*non supportato/)).toBeVisible()
+
+  // Upload an empty .txt file -> stage becomes Errore with "Nessun testo trovato" and Riprova.
+  const emptyDoc = 'vuoto.txt'
+  await page
+    .getByLabel(strings.uploadLabel)
+    .setInputFiles([{ name: emptyDoc, mimeType: 'text/plain', buffer: Buffer.from('   ') }])
+
+  const emptyRow = page.getByRole('row').filter({ hasText: emptyDoc })
+  await expect(emptyRow).toContainText(strings.stages.error, { timeout: 15_000 })
+  await expect(emptyRow).toContainText('Nessun testo trovato')
+
+  const retryButton = page.getByRole('button', { name: strings.retryDocument(emptyDoc) })
+  await expect(retryButton).toBeVisible()
+  const [retryResponse] = await Promise.all([
+    page.waitForResponse(
+      (res) => res.url().includes('/retry') && res.request().method() === 'POST',
+    ),
+    retryButton.click(),
+  ])
+  expect(retryResponse.status()).toBe(202)
+
+  // After retry settles, only one row exists for vuoto.txt (no duplicates).
+  await expect(emptyRow).toHaveCount(1)
+  await expect(emptyRow).toContainText(strings.stages.error, { timeout: 15_000 })
+
+  await page.getByRole('button', { name: strings.deleteDocument(emptyDoc) }).click()
+  const delDialog = page.getByRole('alertdialog', { name: strings.deleteDocumentTitle })
+  await delDialog.getByRole('button', { name: strings.delete }).click()
+  await expect(emptyRow).toHaveCount(0)
+
+  expect(external).toEqual([])
+})

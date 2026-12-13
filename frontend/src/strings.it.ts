@@ -148,7 +148,7 @@ export const strings = {
     'Appena il primo documento sarà pronto potrai fare domande qui. Lo stato si aggiorna automaticamente.',
   onboardingFailedTitle: 'Nessun documento pronto per le risposte',
   onboardingFailedDetail:
-    'I documenti caricati hanno riscontrato un problema. Rimuovili dalla sezione Documenti e ricarica un file con testo selezionabile.',
+    'I documenti caricati hanno riscontrato un problema. Riprova o rimuovili dalla sezione Documenti, oppure carica un file con testo selezionabile.',
   onboardingGoToDocuments: 'Vai ai documenti',
   composerNoDocumentsReason:
     'Aggiungi almeno un documento nella sezione Documenti per iniziare a fare domande.',
