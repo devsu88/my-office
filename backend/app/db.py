@@ -115,19 +115,19 @@ def _migrate_v1_collections(conn: sqlite3.Connection) -> None:
             conn.execute(
                 "ALTER TABLE documents ADD COLUMN collection_id INTEGER REFERENCES collections(id)"
             )
-            conn.execute(
-                "UPDATE documents SET collection_id = ? WHERE collection_id IS NULL", (default_id,)
-            )
-            conn.execute(
-                """
-                CREATE TRIGGER IF NOT EXISTS documents_default_collection
-                AFTER INSERT ON documents WHEN new.collection_id IS NULL BEGIN
-                    UPDATE documents
-                    SET collection_id = (SELECT id FROM collections WHERE is_default = 1)
-                    WHERE id = new.id;
-                END
-                """
-            )
+        conn.execute(
+            "UPDATE documents SET collection_id = ? WHERE collection_id IS NULL", (default_id,)
+        )
+        conn.execute(
+            """
+            CREATE TRIGGER IF NOT EXISTS documents_default_collection
+            AFTER INSERT ON documents WHEN new.collection_id IS NULL BEGIN
+                UPDATE documents
+                SET collection_id = (SELECT id FROM collections WHERE is_default = 1)
+                WHERE id = new.id;
+            END
+            """
+        )
         conn.execute("CREATE INDEX IF NOT EXISTS documents_collection ON documents(collection_id)")
 
         if "collection_id" not in _table_columns(conn, "conversations"):
@@ -135,20 +135,20 @@ def _migrate_v1_collections(conn: sqlite3.Connection) -> None:
                 "ALTER TABLE conversations ADD COLUMN collection_id INTEGER "
                 "REFERENCES collections(id)"
             )
-            conn.execute(
-                "UPDATE conversations SET collection_id = ? WHERE collection_id IS NULL",
-                (default_id,),
-            )
-            conn.execute(
-                """
-                CREATE TRIGGER IF NOT EXISTS conversations_default_collection
-                AFTER INSERT ON conversations WHEN new.collection_id IS NULL BEGIN
-                    UPDATE conversations
-                    SET collection_id = (SELECT id FROM collections WHERE is_default = 1)
-                    WHERE id = new.id;
-                END
-                """
-            )
+        conn.execute(
+            "UPDATE conversations SET collection_id = ? WHERE collection_id IS NULL",
+            (default_id,),
+        )
+        conn.execute(
+            """
+            CREATE TRIGGER IF NOT EXISTS conversations_default_collection
+            AFTER INSERT ON conversations WHEN new.collection_id IS NULL BEGIN
+                UPDATE conversations
+                SET collection_id = (SELECT id FROM collections WHERE is_default = 1)
+                WHERE id = new.id;
+            END
+            """
+        )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS conversations_collection ON conversations(collection_id)"
         )
@@ -182,8 +182,8 @@ def _migrate_v4_document_stage(conn: sqlite3.Connection) -> None:
                 f"ALTER TABLE documents ADD COLUMN stage TEXT NOT NULL DEFAULT 'queued' "
                 f"CHECK (stage IN ({_STAGE_CHECK}))"
             )
-            conn.execute("UPDATE documents SET stage = 'done' WHERE status = 'ready'")
-            conn.execute("UPDATE documents SET stage = 'error' WHERE status = 'failed'")
+        conn.execute("UPDATE documents SET stage = 'done' WHERE status = 'ready'")
+        conn.execute("UPDATE documents SET stage = 'error' WHERE status = 'failed'")
         conn.execute("PRAGMA user_version = 4")
 
 

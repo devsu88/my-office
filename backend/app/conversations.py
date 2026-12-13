@@ -55,7 +55,7 @@ def collection_id_of(conn: sqlite3.Connection, conv_id: int) -> int | None:
     row = conn.execute(
         "SELECT collection_id FROM conversations WHERE id = ?", (conv_id,)
     ).fetchone()
-    return int(row["collection_id"]) if row else None
+    return int(row["collection_id"]) if row and row["collection_id"] is not None else None
 
 
 def exists(conn: sqlite3.Connection, conv_id: int) -> bool:
