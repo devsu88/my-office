@@ -293,8 +293,11 @@ def create_app(
         or `stopped`. Completed turns and non-empty interrupted replies are persisted."""
         if not conversations.exists(conn, conv_id):
             raise HTTPException(404, "Conversazione non trovata")
+        cancel = CancelToken()
+        with active_streams_lock:
+            active_streams.setdefault(conv_id, set()).add(cancel)
         return StreamingResponse(
-            _answer_stream(conv_id, body.question), media_type="text/event-stream"
+            _answer_stream(conv_id, body.question, cancel), media_type="text/event-stream"
         )
 
     def _compute_highlights(
@@ -315,18 +318,27 @@ def create_app(
         finally:
             conn.close()
 
-    async def _answer_stream(conv_id: int, question: str) -> AsyncIterator[str]:
+    async def _answer_stream(
+        conv_id: int, question: str, cancel: CancelToken
+    ) -> AsyncIterator[str]:
+        if cancel.cancelled:
+            with active_streams_lock:
+                tokens = active_streams.get(conv_id)
+                if tokens is not None:
+                    tokens.discard(cancel)
+                    if not tokens:
+                        active_streams.pop(conv_id, None)
+            yield sse("stopped", None)
+            return
+
         loop = asyncio.get_running_loop()
         items: asyncio.Queue[tuple[str, object]] = asyncio.Queue()
-        cancel = CancelToken()
 
         def _push(item: tuple[str, object]) -> None:
             with contextlib.suppress(RuntimeError):
                 loop.call_soon_threadsafe(items.put_nowait, item)
 
         cancel.add_closer(lambda: _push(("stopped", None)))
-        with active_streams_lock:
-            active_streams.setdefault(conv_id, set()).add(cancel)
 
         def _produce() -> None:
             producer_conn = db.connect(settings.db_path)
