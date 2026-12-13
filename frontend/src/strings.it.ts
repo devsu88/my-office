@@ -47,18 +47,55 @@ export const strings = {
   uploadLabel: 'Carica documenti',
   uploadHint: 'PDF con testo, .txt o .md, fino a 50 MB ciascuno.',
   uploading: (name: string) => `Caricamento di ${name}…`,
+  documentsLoading: 'Caricamento dei documenti…',
   documentsEmpty: 'Nessun documento. Carica i tuoi file per iniziare.',
   documentsCaption: 'I tuoi documenti',
+  documentsSearchLabel: 'Cerca tra i documenti',
+  documentsSearchPlaceholder: 'Cerca documento per nome…',
+  documentsSearchClear: 'Cancella ricerca',
+  documentsSearchCount: (shown: number, total: number) =>
+    shown === 0
+      ? 'Nessun documento corrisponde alla ricerca.'
+      : shown === 1
+        ? `1 documento trovato su ${total}.`
+        : `${shown} documenti trovati su ${total}.`,
   columnName: 'Nome',
+  columnFormat: 'Formato',
   columnStatus: 'Stato',
   columnPages: 'Pagine',
+  columnUploadedAt: 'Caricato il',
   columnActions: 'Azioni',
   status: { processing: 'In elaborazione', ready: 'Pronto', failed: 'Non riuscito' },
   open: 'Apri',
+  openOriginal: 'Apri originale',
+  openDocument: (name: string) => `Apri originale ${name}`,
   delete: 'Elimina',
   deleteDocument: (name: string) => `Elimina ${name}`,
+  deleteDocumentTitle: 'Eliminare questo documento?',
   confirmDeleteDocument: (name: string) =>
-    `Eliminare "${name}"? Il file e il suo indice verranno cancellati.`,
+    `Eliminando "${name}" il documento non sarà più usato nelle risposte. Le citazioni nelle conversazioni passate resteranno come riferimento storico.`,
+
+  // onboarding and empty states (§4.7)
+  onboardingTitle: 'Fai domande ai tuoi documenti. Le risposte restano su questo computer.',
+  onboardingStep1: 'Aggiungi i tuoi documenti',
+  onboardingStep2: 'Fai una domanda',
+  onboardingStep3: 'Verifica la fonte con un clic',
+  onboardingPrivacy:
+    'Nessun documento viene inviato in rete: ricerca e risposte avvengono su questa macchina.',
+  onboardingAddFirst: 'Aggiungi il primo documento',
+  onboardingProcessingTitle: 'Stiamo preparando i tuoi documenti…',
+  onboardingProcessingDetail:
+    'Appena il primo documento sarà pronto potrai fare domande qui. Lo stato si aggiorna automaticamente.',
+  onboardingFailedTitle: 'Nessun documento pronto per le risposte',
+  onboardingFailedDetail:
+    'I documenti caricati hanno riscontrato un problema. Rimuovili dalla sezione Documenti e ricarica un file con testo selezionabile.',
+  onboardingGoToDocuments: 'Vai ai documenti',
+  composerNoDocumentsReason:
+    'Aggiungi almeno un documento nella sezione Documenti per iniziare a fare domande.',
+  composerProcessingReason:
+    'I tuoi documenti sono in elaborazione: potrai inviare domande appena il primo sarà pronto.',
+  composerFailedReason:
+    'Nessun documento pronto: rimuovi i file non riusciti o carica un nuovo documento nella sezione Documenti.',
 
   // chat
   newConversation: 'Nuova conversazione',

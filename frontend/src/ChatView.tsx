@@ -22,6 +22,7 @@ import {
 import ConfirmDialog from './ConfirmDialog'
 import ConversationDrawer from './ConversationDrawer'
 import type { HealthState } from './localStatus'
+import OnboardingEmptyState from './OnboardingEmptyState'
 import SourceCards from './SourceCards'
 import SourceDrawer from './SourceDrawer'
 import { strings } from './strings.it'
@@ -178,9 +179,27 @@ export default function ChatView({ documentsState, health, onOpenDocuments }: Ch
     health === 'unreachable' ||
     (health !== null && health !== undefined && (!health.chat || !health.embeddings))
 
+  const noReadyDocuments =
+    documentsState !== undefined &&
+    !documentsState.loading &&
+    documentsState.counts.ready === 0 &&
+    messages.length === 0 &&
+    activeId === null
+  const docsBlockingReason =
+    documentsState !== undefined && !documentsState.loading && documentsState.counts.ready === 0
+      ? documentsState.counts.processing > 0
+        ? strings.composerProcessingReason
+        : documentsState.counts.failed > 0
+          ? strings.composerFailedReason
+          : documentsState.error
+            ? null
+            : strings.composerNoDocumentsReason
+      : null
+  const composerBlockedByDocs = docsBlockingReason !== null && activeId === null && messages.length === 0
+
   async function submitQuestion(rawText: string) {
     const text = rawText.trim()
-    if (!text || pending || assistantDown) return
+    if (!text || pending || assistantDown || composerBlockedByDocs) return
     setError(null)
     setFailedQuestion(null)
     // A conversation still loading from an earlier click must not take over this question's thread.
@@ -268,12 +287,22 @@ export default function ChatView({ documentsState, health, onOpenDocuments }: Ch
   const activeSource = findPickedSource(messages, picked)
   const composerNotice = assistantDown
     ? strings.assistantUnavailableComposer
-    : pending
-      ? strings.streamingComposerHint
-      : null
+    : composerBlockedByDocs
+      ? docsBlockingReason
+      : pending
+        ? strings.streamingComposerHint
+        : null
   const describedBy = [composerHintId, composerNotice ? composerStatusId : null]
     .filter(Boolean)
     .join(' ')
+  const showOnboarding =
+    documentsState !== undefined &&
+    messages.length === 0 &&
+    !pending &&
+    activeId === null &&
+    (documentsState.loading ||
+      documentsState.counts.ready === 0 ||
+      (documentsState.error !== null && documentsState.counts.total === 0))
 
   return (
     <div
@@ -375,18 +404,26 @@ export default function ChatView({ documentsState, health, onOpenDocuments }: Ch
 
         <section className="thread" aria-label={strings.tabChat}>
           <div className="messages">
-            {messages.length === 0 && !pending && (
-              <div className="empty-chat">
-                <h2 className="empty-chat-title">{strings.emptyChatTitle}</h2>
-                <p className="muted">{strings.emptyThread}</p>
-                {documentsState && !documentsState.loading && documentsState.counts.ready > 0 && (
-                  <SuggestedQuestions
-                    questions={strings.suggestedQuestions}
-                    disabled={!!pending || assistantDown}
-                    onSelect={(q) => void submitQuestion(q)}
-                  />
-                )}
-              </div>
+            {showOnboarding && documentsState ? (
+              <OnboardingEmptyState
+                documentsState={documentsState}
+                onOpenDocuments={() => onOpenDocuments?.()}
+              />
+            ) : (
+              messages.length === 0 &&
+              !pending && (
+                <div className="empty-chat">
+                  <h2 className="empty-chat-title">{strings.emptyChatTitle}</h2>
+                  <p className="muted">{strings.emptyThread}</p>
+                  {documentsState && !documentsState.loading && documentsState.counts.ready > 0 && (
+                    <SuggestedQuestions
+                      questions={strings.suggestedQuestions}
+                      disabled={!!pending || assistantDown}
+                      onSelect={(q) => void submitQuestion(q)}
+                    />
+                  )}
+                </div>
+              )
             )}
             {messages.map((m) => (
               <MessageBubble
@@ -452,12 +489,13 @@ export default function ChatView({ documentsState, health, onOpenDocuments }: Ch
                 placeholder={strings.questionPlaceholder}
                 rows={2}
                 maxLength={MAX_QUESTION_LENGTH}
+                disabled={noReadyDocuments}
                 aria-describedby={describedBy}
               />
               <button
                 type="submit"
                 className="button primary"
-                disabled={!question.trim() || !!pending || assistantDown}
+                disabled={!question.trim() || !!pending || assistantDown || composerBlockedByDocs}
                 aria-describedby={composerNotice ? composerStatusId : undefined}
               >
                 {strings.send}

@@ -13,7 +13,7 @@ export interface ConfirmDialogProps {
   onCancel: () => void
 }
 
-/** Accessible in-UI confirmation dialog replacing window.confirm (FR-16, FR-25). */
+/** Accessible in-UI confirmation dialog replacing native browser dialogs (FR-16, FR-25). */
 export default function ConfirmDialog({
   open,
   title,

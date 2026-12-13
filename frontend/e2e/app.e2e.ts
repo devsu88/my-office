@@ -85,11 +85,13 @@ test('answers with citations whose page-2 chip opens the PDF at page 2 (FR-12, F
   await expect(page2Chip).toBeVisible()
 })
 
-test('deletes a document after confirmation (FR-8)', async ({ page }) => {
+test('deletes a document after in-UI confirmation (FR-8, FR-25)', async ({ page }) => {
   await page.goto('/')
   await tab(page, strings.tabDocuments).click()
-  page.once('dialog', (dialog) => void dialog.accept())
   await page.getByRole('button', { name: strings.deleteDocument(invoice) }).click()
+  const dialog = page.getByRole('alertdialog', { name: strings.deleteDocumentTitle })
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: strings.delete }).click()
 
   await expect(invoiceRow(page)).toHaveCount(0)
   await expect(page.getByText(strings.documentsEmpty)).toBeVisible()
