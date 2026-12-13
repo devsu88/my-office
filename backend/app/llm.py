@@ -107,10 +107,22 @@ class LlamaEmbedder(_LlamaServer):
     def from_url(cls, base_url: str) -> "LlamaEmbedder":
         return cls(httpx.Client(base_url=base_url, timeout=120))
 
-    def embed(self, texts: list[str]) -> list[list[float]]:
-        response = self._client.post("/v1/embeddings", json={"input": texts})
-        response.raise_for_status()
-        data = sorted(response.json()["data"], key=lambda item: item["index"])
+    def embed(self, texts: list[str], *, cancel: CancelToken | None = None) -> list[list[float]]:
+        if cancel is not None and cancel.cancelled:
+            return []
+        try:
+            with self._client.stream("POST", "/v1/embeddings", json={"input": texts}) as response:
+                if cancel is not None:
+                    cancel.add_closer(response.close)
+                    if cancel.cancelled:
+                        return []
+                response.raise_for_status()
+                raw = response.read()
+        except httpx.HTTPError:
+            if cancel is not None and cancel.cancelled:
+                return []
+            raise
+        data = sorted(json.loads(raw)["data"], key=lambda item: item["index"])
         return [item["embedding"] for item in data]
 
 
@@ -155,10 +167,17 @@ class LlamaChat(_LlamaServer):
             raise
 
     def complete_json(
-        self, messages: list[dict], schema: dict, timeout: float | None = None
+        self,
+        messages: list[dict],
+        schema: dict,
+        timeout: float | None = None,
+        *,
+        cancel: CancelToken | None = None,
     ) -> str:
         """One non-streaming call whose reply the server's grammar forces to match `schema`.
         `timeout` (seconds) replaces the default of JSON_TIMEOUT for this call."""
+        if cancel is not None and cancel.cancelled:
+            return ""
         body = {
             "messages": messages,
             "stream": False,
@@ -170,8 +189,19 @@ class LlamaChat(_LlamaServer):
                 "json_schema": {"name": "picks", "strict": True, "schema": schema},
             },
         }
-        response = self._client.post(
-            "/v1/chat/completions", json=body, timeout=JSON_TIMEOUT if timeout is None else timeout
-        )
-        response.raise_for_status()
-        return response.json()["choices"][0]["message"]["content"]
+        effective_timeout = JSON_TIMEOUT if timeout is None else timeout
+        try:
+            with self._client.stream(
+                "POST", "/v1/chat/completions", json=body, timeout=effective_timeout
+            ) as response:
+                if cancel is not None:
+                    cancel.add_closer(response.close)
+                    if cancel.cancelled:
+                        return ""
+                response.raise_for_status()
+                raw = response.read()
+        except httpx.HTTPError:
+            if cancel is not None and cancel.cancelled:
+                return ""
+            raise
+        return json.loads(raw)["choices"][0]["message"]["content"]

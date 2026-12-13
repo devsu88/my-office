@@ -1,5 +1,6 @@
 """Hybrid retrieval: FTS5 keywords + sqlite-vec KNN, fused with Reciprocal Rank Fusion (FR-10)."""
 
+import inspect
 import re
 import sqlite3
 from collections import defaultdict
@@ -7,7 +8,7 @@ from dataclasses import dataclass
 
 import sqlite_vec
 
-from app.llm import Embedder
+from app.llm import CancelToken, Embedder
 
 TOP_K_EACH = 20
 RRF_K = 60
@@ -94,9 +95,21 @@ def vector_search(
     embedder: Embedder,
     question: str,
     collection_id: CollectionScope = ALL_COLLECTIONS,
+    *,
+    cancel: CancelToken | None = None,
 ) -> list[int]:
     scope = _validate_scope(collection_id)
-    [vector] = embedder.embed([query_text(question)])
+    if cancel is not None and cancel.cancelled:
+        return []
+    params = inspect.signature(embedder.embed).parameters
+    vectors = (
+        embedder.embed([query_text(question)], cancel=cancel)
+        if "cancel" in params
+        else embedder.embed([query_text(question)])
+    )
+    if (cancel is not None and cancel.cancelled) or not vectors:
+        return []
+    [vector] = vectors
     query_blob = sqlite_vec.serialize_float32(vector)
     # sqlite-vec's vec0 MATCH applies `k = ?` before arbitrary WHERE filters, which would drop
     # matches in a small collection when another collection holds closer distractors. Joining
@@ -142,6 +155,8 @@ def search(
     limit: int = CONTEXT_CHUNKS,
     previous: str | None = None,
     collection_id: CollectionScope = ALL_COLLECTIONS,
+    *,
+    cancel: CancelToken | None = None,
 ) -> list[Hit]:
     """Hybrid search scoped to `ready` documents (and `collection_id` when specified, FR-26).
 
@@ -150,13 +165,15 @@ def search(
     on the new question alone, so that "E quelli di Pi?" keeps its own rare word even when the old
     question has more of them ("OpenCode"), at a low weight."""
     scope = _validate_scope(collection_id)
-    if not question.strip():
+    if not question.strip() or (cancel is not None and cancel.cancelled):
         return []
     joined = f"{previous} {question}" if previous else question
     rankings = [
         keyword_search(conn, joined, collection_id=scope),
-        vector_search(conn, embedder, joined, collection_id=scope),
+        vector_search(conn, embedder, joined, collection_id=scope, cancel=cancel),
     ]
+    if cancel is not None and cancel.cancelled:
+        return []
     weights = [1.0, 1.0]
     if previous:
         rankings.append(keyword_search(conn, question, collection_id=scope))

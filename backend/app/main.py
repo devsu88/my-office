@@ -5,7 +5,6 @@ import logging
 import sqlite3
 import threading
 from collections.abc import AsyncIterator, Iterator
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from typing import Annotated
 
@@ -125,7 +124,7 @@ def create_app(
         return await call_next(request)
 
     app.state.ingest_worker = worker
-    active_streams: dict[int, set[CancelToken]] = {}
+    active_streams: dict[int, CancelToken] = {}
     active_streams_lock = threading.Lock()
 
     def get_db() -> Iterator[sqlite3.Connection]:
@@ -283,8 +282,8 @@ def create_app(
         if not conversations.exists(conn, conv_id):
             raise HTTPException(404, "Conversazione non trovata")
         with active_streams_lock:
-            tokens = list(active_streams.get(conv_id, ()))
-        for token in tokens:
+            token = active_streams.get(conv_id)
+        if token is not None:
             token.cancel()
 
     @app.post("/api/conversations/{conv_id}/messages")
@@ -295,20 +294,27 @@ def create_app(
             raise HTTPException(404, "Conversazione non trovata")
         cancel = CancelToken()
         with active_streams_lock:
-            active_streams.setdefault(conv_id, set()).add(cancel)
+            existing = active_streams.get(conv_id)
+            if existing is not None and not existing.cancelled:
+                raise HTTPException(409, "Una risposta è già in corso per questa conversazione.")
+            active_streams[conv_id] = cancel
         return StreamingResponse(
             _answer_stream(conv_id, body.question, cancel), media_type="text/event-stream"
         )
 
     def _compute_highlights(
-        db_path, result: answer.Answer, message_id: int
+        db_path, result: answer.Answer, message_id: int, cancel: CancelToken
     ) -> dict[str, list[list[int]]] | None:
+        if cancel.cancelled:
+            return None
         conn = db.connect(db_path)
         try:
             spans = {
                 n: [list(span) for span in found]
-                for n, found in highlight.pick_spans(result, chat).items()
+                for n, found in highlight.pick_spans(result, chat, cancel=cancel).items()
             }
+            if cancel.cancelled:
+                return None
             if spans and conversations.set_spans(conn, message_id, spans):
                 return {str(n): found for n, found in spans.items()}
             return None
@@ -323,22 +329,26 @@ def create_app(
     ) -> AsyncIterator[str]:
         if cancel.cancelled:
             with active_streams_lock:
-                tokens = active_streams.get(conv_id)
-                if tokens is not None:
-                    tokens.discard(cancel)
-                    if not tokens:
-                        active_streams.pop(conv_id, None)
+                if active_streams.get(conv_id) is cancel:
+                    active_streams.pop(conv_id, None)
             yield sse("stopped", None)
             return
 
         loop = asyncio.get_running_loop()
         items: asyncio.Queue[tuple[str, object]] = asyncio.Queue()
+        producer_done = asyncio.Event()
+        cancel_event = asyncio.Event()
 
         def _push(item: tuple[str, object]) -> None:
             with contextlib.suppress(RuntimeError):
                 loop.call_soon_threadsafe(items.put_nowait, item)
 
-        cancel.add_closer(lambda: _push(("stopped", None)))
+        def _on_cancel() -> None:
+            with contextlib.suppress(RuntimeError):
+                loop.call_soon_threadsafe(cancel_event.set)
+            _push(("stopped", None))
+
+        cancel.add_closer(_on_cancel)
 
         def _produce() -> None:
             producer_conn = db.connect(settings.db_path)
@@ -348,26 +358,39 @@ def create_app(
                     _push(("error", CONVERSATION_DELETED_ERROR))
                     return
                 history, previous = conversations.context(producer_conn, conv_id)
-                with ThreadPoolExecutor(max_workers=1) as pool:
-                    asked = pool.submit(
-                        addressee.classify,
-                        chat,
-                        question,
-                        conversations.last_question(producer_conn, conv_id),
-                        conversations.last_reply(producer_conn, conv_id),
-                    )
-                    hits, search_error = [], None
+                last_q = conversations.last_question(producer_conn, conv_id)
+                last_r = conversations.last_reply(producer_conn, conv_id)
+                classify_done = threading.Event()
+                classify_result = ["altro"]
+                cancel.add_closer(classify_done.set)
+
+                def _run_classify() -> None:
                     try:
-                        hits = search.search(
-                            producer_conn,
-                            embedder,
-                            question,
-                            previous=previous,
-                            collection_id=conv_collection,
+                        classify_result[0] = addressee.classify(
+                            chat, question, last_q, last_r, cancel=cancel
                         )
-                    except httpx.HTTPError as exc:
+                    finally:
+                        classify_done.set()
+
+                threading.Thread(
+                    target=_run_classify, name=f"classify-{conv_id}", daemon=True
+                ).start()
+
+                hits, search_error = [], None
+                try:
+                    hits = search.search(
+                        producer_conn,
+                        embedder,
+                        question,
+                        previous=previous,
+                        collection_id=conv_collection,
+                        cancel=cancel,
+                    )
+                except httpx.HTTPError as exc:
+                    if not cancel.cancelled:
                         search_error = exc
-                    category = asked.result()
+                classify_done.wait()
+                category = classify_result[0]
                 if cancel.cancelled:
                     return
                 if category == "assistente":
@@ -391,6 +414,8 @@ def create_app(
             finally:
                 producer_conn.close()
                 _push(("eof", None))
+                with contextlib.suppress(RuntimeError):
+                    loop.call_soon_threadsafe(producer_done.set)
 
         producer = threading.Thread(target=_produce, name=f"answer-stream-{conv_id}", daemon=True)
         producer.start()
@@ -443,9 +468,21 @@ def create_app(
                         return
                     yield sse("final", saved_message)
                     if result.citations and not cancel.cancelled:
-                        spans = await asyncio.to_thread(
-                            _compute_highlights, settings.db_path, result, saved_message["id"]
+                        hl_task = asyncio.create_task(
+                            asyncio.to_thread(
+                                _compute_highlights,
+                                settings.db_path,
+                                result,
+                                saved_message["id"],
+                                cancel,
+                            )
                         )
+                        cancel_task = asyncio.create_task(cancel_event.wait())
+                        done, _ = await asyncio.wait(
+                            {hl_task, cancel_task}, return_when=asyncio.FIRST_COMPLETED
+                        )
+                        cancel_task.cancel()
+                        spans = hl_task.result() if hl_task in done else None
                         if spans and not cancel.cancelled:
                             yield sse(
                                 "highlights", {"message_id": saved_message["id"], "spans": spans}
@@ -465,12 +502,11 @@ def create_app(
         finally:
             cancel.cancel()
             with active_streams_lock:
-                tokens = active_streams.get(conv_id)
-                if tokens is not None:
-                    tokens.discard(cancel)
-                    if not tokens:
-                        active_streams.pop(conv_id, None)
-            producer.join(timeout=0.5)
+                if active_streams.get(conv_id) is cancel:
+                    active_streams.pop(conv_id, None)
+            if not producer_done.is_set():
+                with contextlib.suppress(TimeoutError, asyncio.CancelledError):
+                    await asyncio.wait_for(producer_done.wait(), timeout=0.05)
             stream_conn.close()
 
     # Last, so /api routes win. Skipped in development, where Vite serves the SPA.

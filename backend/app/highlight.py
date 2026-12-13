@@ -4,6 +4,7 @@ The model never copies text. The chunk is split into numbered sentences, the mod
 sentence numbers under a JSON schema, and the server keeps only valid ones. The result is a hint
 about support, not proof of what the model used; any failure leaves the whole passage."""
 
+import inspect
 import json
 import logging
 import re
@@ -12,7 +13,7 @@ import unicodedata
 import httpx
 
 from app.answer import MARKER_GROUP, Answer, strip_markers
-from app.llm import ChatModel
+from app.llm import CancelToken, ChatModel
 
 log = logging.getLogger(__name__)
 
@@ -180,24 +181,39 @@ def overlap_pick(claim: str, sentences: list[str]) -> list[int]:
 # --- the step ----------------------------------------------------------------------------------
 
 
-def pick_spans(answer: Answer, chat: ChatModel) -> dict[int, list[tuple[int, int]]]:
+def pick_spans(
+    answer: Answer, chat: ChatModel, *, cancel: CancelToken | None = None
+) -> dict[int, list[tuple[int, int]]]:
     """For each cited source, the marked sentences as UTF-16 spans into its excerpt. A source with
     one sentence, no citing claim, a failed call or no valid pick is left out: whole passage."""
     claims = claims_by_citation(answer.text)
     result: dict[int, list[tuple[int, int]]] = {}
+    params = inspect.signature(chat.complete_json).parameters
+    supports_cancel = "cancel" in params
     for citation in answer.citations:
+        if cancel is not None and cancel.cancelled:
+            return result
         claim = claims.get(citation.n)
         spans = split_sentences(citation.excerpt)
         if not claim or len(spans) < 2:
             continue
         texts = [citation.excerpt[start:end] for start, end in spans]
         try:
-            raw = chat.complete_json(build_messages(texts, claim), SCHEMA)
+            messages = build_messages(texts, claim)
+            raw = (
+                chat.complete_json(messages, SCHEMA, cancel=cancel)
+                if supports_cancel
+                else chat.complete_json(messages, SCHEMA)
+            )
         except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError) as exc:
             # A server that is down, slow, or answers with something that is not a completion:
             # this citation stays whole and the others are still tried.
+            if cancel is not None and cancel.cancelled:
+                return result
             log.warning("Supporting-sentence call failed for source %s: %r", citation.n, exc)
             continue
+        if cancel is not None and cancel.cancelled:
+            return result
         picks = parse_picks(raw, len(spans))
         if not picks or len(picks) == len(spans):  # every sentence is the whole passage
             continue
