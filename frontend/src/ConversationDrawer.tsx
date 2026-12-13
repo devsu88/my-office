@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, type RefObject } from 'react'
 import type { ConversationSummary } from './api'
-import { setInert, trapTabKey } from './focusTrap'
+import { setInert, trapTabKey, useBackgroundInert } from './focusTrap'
 import { strings } from './strings.it'
 
 export interface ConversationDrawerProps {
@@ -14,6 +14,7 @@ export interface ConversationDrawerProps {
   onNew: () => void
   onRequestDelete: (conversation: ConversationSummary) => void
   returnFocusTo?: RefObject<HTMLElement | null>
+  newButtonRef?: RefObject<HTMLButtonElement | null>
   suspendEscape?: boolean
 }
 
@@ -29,15 +30,19 @@ export default function ConversationDrawer({
   onNew,
   onRequestDelete,
   returnFocusTo,
+  newButtonRef,
   suspendEscape = false,
 }: ConversationDrawerProps) {
   const titleId = useId()
   const lockHintId = useId()
+  const shellRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
   const previousFocusRef = useRef<HTMLElement | null>(null)
   const wasOpenRef = useRef(false)
   const onCloseRef = useRef(onClose)
+
+  useBackgroundInert(open, shellRef)
 
   useEffect(() => {
     onCloseRef.current = onClose
@@ -74,7 +79,11 @@ export default function ConversationDrawer({
   }, [open, suspendEscape])
 
   return (
-    <div className={`drawer-shell drawer-left ${open ? 'is-open' : ''}`} aria-hidden={!open}>
+    <div
+      ref={shellRef}
+      className={`drawer-shell drawer-left ${open ? 'is-open' : ''}`}
+      aria-hidden={!open}
+    >
       <div className="scrim" onClick={onClose} aria-hidden="true" />
       <aside
         id={id}
@@ -101,6 +110,7 @@ export default function ConversationDrawer({
 
         <div className="drawer-body">
           <button
+            ref={newButtonRef}
             type="button"
             className="button primary full-width"
             onClick={() => {

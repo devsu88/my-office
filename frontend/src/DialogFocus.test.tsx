@@ -76,8 +76,8 @@ describe('Dialog focus stability across rerenders and polling (MO-04)', () => {
     deleteBtn.focus()
     expect(document.activeElement).toBe(deleteBtn)
 
-    fireEvent.click(screen.getByRole('button', { name: /Rerender 0/ }))
-    fireEvent.click(screen.getByRole('button', { name: /Rerender 1/ }))
+    fireEvent.click(screen.getByText(/Rerender 0/))
+    fireEvent.click(screen.getByText(/Rerender 1/))
     expect(document.activeElement).toBe(deleteBtn)
   })
 
@@ -108,8 +108,8 @@ describe('Dialog focus stability across rerenders and polling (MO-04)', () => {
     expect(input.selectionStart).toBe(7)
     expect(input.selectionEnd).toBe(7)
 
-    fireEvent.click(screen.getByRole('button', { name: /Poll 0/ }))
-    fireEvent.click(screen.getByRole('button', { name: /Poll 1/ }))
+    fireEvent.click(screen.getByText(/Poll 0/))
+    fireEvent.click(screen.getByText(/Poll 1/))
 
     expect(document.activeElement).toBe(input)
     expect(input.value).toBe('Clienti')

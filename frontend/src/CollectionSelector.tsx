@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { ApiError, type CollectionInfo } from './api'
 import ConfirmDialog from './ConfirmDialog'
-import { trapTabKey } from './focusTrap'
+import { trapTabKey, useBackgroundInert } from './focusTrap'
 import { strings } from './strings.it'
 import type { CollectionsState } from './useCollections'
 
@@ -26,10 +26,13 @@ function CollectionFormDialog({
   const [saving, setSaving] = useState(false)
   const titleId = useId()
   const inputId = useId()
+  const layerRef = useRef<HTMLDivElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const previousFocusRef = useRef<HTMLElement | null>(null)
   const onCancelRef = useRef(onCancel)
+
+  useBackgroundInert(true, layerRef)
 
   useEffect(() => {
     onCancelRef.current = onCancel
@@ -73,7 +76,7 @@ function CollectionFormDialog({
   }
 
   return (
-    <div className="dialog-layer">
+    <div ref={layerRef} className="dialog-layer">
       <div className="scrim" onClick={onCancel} aria-hidden="true" />
       <div
         ref={dialogRef}
@@ -141,6 +144,7 @@ export default function CollectionSelector({
   const [actionError, setActionError] = useState<string | null>(null)
   const lockHintId = useId()
   const tabRefs = useRef<Map<number, HTMLButtonElement>>(new Map())
+  const defaultTabRef = useRef<HTMLButtonElement | null>(null)
 
   const activeCollection =
     collections.find((c) => c.id === activeId) ?? collections.find((c) => c.is_default) ?? null
@@ -178,6 +182,7 @@ export default function CollectionSelector({
     setActionError(null)
     try {
       await deleteCollection(target.id)
+      defaultTabRef.current?.focus()
     } catch (e) {
       setActionError(e instanceof ApiError ? e.message : strings.genericError)
     }
@@ -199,8 +204,13 @@ export default function CollectionSelector({
               <button
                 key={col.id}
                 ref={(el) => {
-                  if (el) tabRefs.current.set(col.id, el)
-                  else tabRefs.current.delete(col.id)
+                  if (el) {
+                    tabRefs.current.set(col.id, el)
+                    if (col.is_default) defaultTabRef.current = el
+                  } else {
+                    tabRefs.current.delete(col.id)
+                    if (col.is_default) defaultTabRef.current = null
+                  }
                 }}
                 type="button"
                 role="tab"
@@ -309,6 +319,7 @@ export default function CollectionSelector({
             : ''
         }
         confirmLabel={strings.delete}
+        fallbackFocusRef={defaultTabRef}
         onConfirm={() => void handleConfirmDelete()}
         onCancel={() => setConfirmDelete(null)}
       />

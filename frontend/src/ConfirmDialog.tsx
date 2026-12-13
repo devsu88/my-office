@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef } from 'react'
-import { trapTabKey } from './focusTrap'
+import { useEffect, useId, useRef, type RefObject } from 'react'
+import { trapTabKey, useBackgroundInert } from './focusTrap'
 import { strings } from './strings.it'
 
 export interface ConfirmDialogProps {
@@ -9,6 +9,7 @@ export interface ConfirmDialogProps {
   confirmLabel: string
   cancelLabel?: string
   destructive?: boolean
+  fallbackFocusRef?: RefObject<HTMLElement | null>
   onConfirm: () => void
   onCancel: () => void
 }
@@ -21,23 +22,30 @@ export default function ConfirmDialog({
   confirmLabel,
   cancelLabel = strings.cancel,
   destructive = true,
+  fallbackFocusRef,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
   const titleId = useId()
   const descId = useId()
+  const layerRef = useRef<HTMLDivElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
   const previousFocusRef = useRef<HTMLElement | null>(null)
   const onCancelRef = useRef(onCancel)
+  const fallbackRef = useRef(fallbackFocusRef)
+
+  useBackgroundInert(open, layerRef)
 
   useEffect(() => {
     onCancelRef.current = onCancel
-  }, [onCancel])
+    fallbackRef.current = fallbackFocusRef
+  }, [onCancel, fallbackFocusRef])
 
   useEffect(() => {
     if (!open) return
     previousFocusRef.current = document.activeElement as HTMLElement | null
+    const getFallback = () => fallbackRef.current?.current ?? null
     cancelRef.current?.focus()
 
     const onKeyDown = (event: KeyboardEvent) => {
@@ -53,14 +61,19 @@ export default function ConfirmDialog({
     document.addEventListener('keydown', onKeyDown, true)
     return () => {
       document.removeEventListener('keydown', onKeyDown, true)
-      previousFocusRef.current?.focus()
+      const prev = previousFocusRef.current
+      if (prev && prev.isConnected && prev !== document.body && !prev.hasAttribute('disabled')) {
+        prev.focus()
+      } else {
+        getFallback()?.focus()
+      }
     }
   }, [open])
 
   if (!open) return null
 
   return (
-    <div className="dialog-layer">
+    <div ref={layerRef} className="dialog-layer">
       <div className="scrim" onClick={onCancel} aria-hidden="true" />
       <div
         ref={dialogRef}

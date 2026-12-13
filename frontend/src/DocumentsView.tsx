@@ -90,6 +90,8 @@ function DocumentsViewContent({
   const [showAllForActive, setShowAllForActive] = useState<number | null>(null)
   const [isDragging, setIsDragging] = useState(false)
   const dragDepth = useRef(0)
+  const searchInputRef = useRef<HTMLInputElement>(null)
+  const uploadInputRef = useRef<HTMLInputElement>(null)
   const searchId = useId()
   const lockHintId = useId()
 
@@ -242,6 +244,7 @@ function DocumentsViewContent({
     setPendingDelete(null)
     try {
       await api.deleteDocument(target.id)
+      uploadInputRef.current?.focus()
     } catch (e) {
       setErrors([e instanceof ApiError ? e.message : strings.genericError])
     }
@@ -257,6 +260,7 @@ function DocumentsViewContent({
         title={strings.deleteDocumentTitle}
         description={pendingDelete ? strings.confirmDeleteDocument(pendingDelete.name) : ''}
         confirmLabel={strings.delete}
+        fallbackFocusRef={uploadInputRef}
         onConfirm={() => void confirmDelete()}
         onCancel={() => setPendingDelete(null)}
       />
@@ -349,6 +353,7 @@ function DocumentsViewContent({
         <label className="button primary">
           {strings.uploadLabel}
           <input
+            ref={uploadInputRef}
             type="file"
             multiple
             accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown"
@@ -414,6 +419,7 @@ function DocumentsViewContent({
             </label>
             <div className="search-field">
               <input
+                ref={searchInputRef}
                 id={searchId}
                 type="search"
                 className="search-input"
@@ -425,7 +431,10 @@ function DocumentsViewContent({
                 <button
                   type="button"
                   className="button search-clear"
-                  onClick={() => setSearchQuery('')}
+                  onClick={() => {
+                    setSearchQuery('')
+                    searchInputRef.current?.focus()
+                  }}
                 >
                   {strings.documentsSearchClear}
                 </button>

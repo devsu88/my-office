@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode, type RefObject } from 'react'
 import { api, type Citation, type Span } from './api'
-import { setInert, trapTabKey } from './focusTrap'
+import { setInert, trapTabKey, useBackgroundInert } from './focusTrap'
 import { strings } from './strings.it'
 
 function documentFormat(name: string): string | null {
@@ -43,10 +43,13 @@ export interface SourceDrawerProps {
 export default function SourceDrawer({ source, returnFocusTo, onClose }: SourceDrawerProps) {
   const open = source !== null
   const headingId = useId()
+  const shellRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
   const wasOpenRef = useRef(false)
   const onCloseRef = useRef(onClose)
+
+  useBackgroundInert(open, shellRef)
 
   useEffect(() => {
     onCloseRef.current = onClose
@@ -80,7 +83,11 @@ export default function SourceDrawer({ source, returnFocusTo, onClose }: SourceD
   const hasSpans = Boolean(source?.spans && source.spans.length > 0)
 
   return (
-    <div className={`drawer-shell drawer-right ${open ? 'is-open' : ''}`} aria-hidden={!open}>
+    <div
+      ref={shellRef}
+      className={`drawer-shell drawer-right ${open ? 'is-open' : ''}`}
+      aria-hidden={!open}
+    >
       <div className="scrim" onClick={onClose} aria-hidden="true" />
       <aside
         ref={panelRef}

@@ -92,6 +92,7 @@ export default function ChatView({
   const composerDockRef = useRef<HTMLDivElement>(null)
   const pinnedToBottomRef = useRef(true)
   const conversationsTriggerRef = useRef<HTMLButtonElement>(null)
+  const drawerNewButtonRef = useRef<HTMLButtonElement>(null)
   const sourceTriggerRef = useRef<HTMLElement | null>(null)
   // Bumped by every selection, so a conversation that loads late can't override a newer choice.
   const selection = useRef(0)
@@ -329,6 +330,7 @@ export default function ChatView({
     try {
       await api.deleteConversation(target.id)
       if (target.id === activeId) startNew()
+      drawerNewButtonRef.current?.focus()
     } catch (e) {
       showError(e)
     }
@@ -641,6 +643,7 @@ export default function ChatView({
         onNew={startNew}
         onRequestDelete={setPendingDelete}
         returnFocusTo={conversationsTriggerRef}
+        newButtonRef={drawerNewButtonRef}
         suspendEscape={pendingDelete !== null}
       />
 
@@ -649,6 +652,7 @@ export default function ChatView({
         title={strings.deleteConversationTitle}
         description={strings.confirmDeleteConversation}
         confirmLabel={strings.delete}
+        fallbackFocusRef={drawerNewButtonRef}
         onConfirm={() => void confirmDeleteConversation()}
         onCancel={() => setPendingDelete(null)}
       />
