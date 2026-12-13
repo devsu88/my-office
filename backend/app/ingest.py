@@ -32,7 +32,9 @@ NO_TEXT_ERROR = "Nessun testo trovato"
 INTERRUPTED_ERROR = "interrotto"
 GENERIC_ERROR = "Errore durante l'elaborazione del file"
 
-DOCUMENT_COLUMNS = "id, name, mime, status, error, pages, created_at, indexed_at, collection_id"
+DOCUMENT_COLUMNS = (
+    "id, name, mime, status, stage, error, pages, created_at, indexed_at, collection_id"
+)
 
 
 class UploadRejected(Exception):
@@ -145,8 +147,8 @@ def store_upload(
         try:
             with conn:
                 cursor = conn.execute(
-                    "INSERT INTO documents (name, sha256, mime, status, collection_id) "
-                    "VALUES (?, ?, ?, 'processing', ?)",
+                    "INSERT INTO documents (name, sha256, mime, status, stage, collection_id) "
+                    "VALUES (?, ?, ?, 'processing', 'queued', ?)",
                     (name, digest.hexdigest(), mime, target_collection),
                 )
                 doc_id = cursor.lastrowid
@@ -177,7 +179,8 @@ def recover(conn: sqlite3.Connection, files_dir: Path) -> None:
     """At startup: documents left `processing` by a previous run failed; drop partial uploads."""
     with conn:
         conn.execute(
-            "UPDATE documents SET status = 'failed', error = ? WHERE status = 'processing'",
+            "UPDATE documents SET status = 'failed', stage = 'error', error = ? "
+            "WHERE status = 'processing'",
             (INTERRUPTED_ERROR,),
         )
     for partial in files_dir.glob(".upload-*.part"):
@@ -323,18 +326,31 @@ def process_document(db_path: Path, files_dir: Path, doc_id: int, embedder: Embe
         conn.close()
 
 
+def _set_stage(conn: sqlite3.Connection, doc_id: int, stage: str) -> None:
+    with conn:
+        conn.execute(
+            "UPDATE documents SET stage = ? WHERE id = ? AND status = 'processing'",
+            (stage, doc_id),
+        )
+
+
 def _process(conn: sqlite3.Connection, files_dir: Path, doc_id: int, embedder: Embedder) -> None:
     doc = get_document(conn, doc_id)
     if doc is None or doc["status"] != "processing":
         return  # deleted meanwhile, or already handled
     try:
+        _set_stage(conn, doc_id, "reading")
         pages, page_count = extract_pages(file_path(files_dir, doc_id, doc["mime"]), doc["mime"])
         chunks = [(page, chunk) for page, text in pages for chunk in chunk_text(text)]
         if not chunks:
             is_pdf = doc["mime"] == "application/pdf"
             raise IngestError(NO_TEXT_PDF_ERROR if is_pdf else NO_TEXT_ERROR)
+        _set_stage(conn, doc_id, "indexing")
         vectors = embed_all(embedder, [chunk for _, chunk in chunks])
         with conn:
+            if get_document(conn, doc_id) is None:
+                return  # deleted while embedding
+            conn.execute("DELETE FROM chunks WHERE document_id = ?", (doc_id,))
             for ord_, ((page, chunk), vector) in enumerate(zip(chunks, vectors, strict=True)):
                 cursor = conn.execute(
                     "INSERT INTO chunks (document_id, page, ord, text) VALUES (?, ?, ?, ?)",
@@ -345,7 +361,7 @@ def _process(conn: sqlite3.Connection, files_dir: Path, doc_id: int, embedder: E
                     (cursor.lastrowid, sqlite_vec.serialize_float32(vector)),
                 )
             conn.execute(
-                "UPDATE documents SET status = 'ready', error = NULL, pages = ?, "
+                "UPDATE documents SET status = 'ready', stage = 'done', error = NULL, pages = ?, "
                 "indexed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
                 (page_count, doc_id),
             )
@@ -360,5 +376,6 @@ def _process(conn: sqlite3.Connection, files_dir: Path, doc_id: int, embedder: E
         error = GENERIC_ERROR
     with conn:
         conn.execute(
-            "UPDATE documents SET status = 'failed', error = ? WHERE id = ?", (error, doc_id)
+            "UPDATE documents SET status = 'failed', stage = 'error', error = ? WHERE id = ?",
+            (error, doc_id),
         )

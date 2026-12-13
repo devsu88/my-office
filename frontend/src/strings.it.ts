@@ -72,6 +72,13 @@ export const strings = {
   columnUploadedAt: 'Caricato il',
   columnActions: 'Azioni',
   status: { processing: 'In elaborazione', ready: 'Pronto', failed: 'Non riuscito' },
+  stages: {
+    queued: 'In coda',
+    reading: 'Lettura del documento',
+    indexing: 'Indicizzazione',
+    done: 'Pronto',
+    error: 'Errore',
+  },
   open: 'Apri',
   openOriginal: 'Apri originale',
   openDocument: (name: string) => `Apri originale ${name}`,

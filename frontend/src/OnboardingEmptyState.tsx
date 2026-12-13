@@ -1,3 +1,8 @@
+import {
+  documentStageLabel,
+  PROCESSING_STAGES,
+  processingStageIndex,
+} from './documentStage'
 import { strings } from './strings.it'
 import type { DocumentsState } from './useDocuments'
 
@@ -83,7 +88,21 @@ export default function OnboardingEmptyState({
           {processingDocs.map((doc) => (
             <li key={doc.id}>
               <span className="mono">{doc.name}</span>
-              <span className="status-pill status-processing">{strings.status.processing}</span>
+              <div className="onboarding-stage-meta">
+                <span className="status-pill status-processing">{documentStageLabel(doc)}</span>
+                <div className="stage-steps" aria-hidden="true">
+                  {PROCESSING_STAGES.map((stage, idx) => {
+                    const current = processingStageIndex(doc.stage)
+                    const cls =
+                      idx < current
+                        ? 'stage-step is-done'
+                        : idx === current
+                          ? 'stage-step is-active'
+                          : 'stage-step'
+                    return <span key={stage} className={cls} />
+                  })}
+                </div>
+              </div>
             </li>
           ))}
         </ul>
@@ -102,7 +121,7 @@ export default function OnboardingEmptyState({
             <li key={doc.id} className="onboarding-failed-item">
               <div className="onboarding-failed-head">
                 <span className="mono">{doc.name}</span>
-                <span className="status-pill status-failed">{strings.status.failed}</span>
+                <span className="status-pill status-failed">{documentStageLabel(doc)}</span>
               </div>
               {doc.error && <p className="error small onboarding-failed-error">{doc.error}</p>}
             </li>

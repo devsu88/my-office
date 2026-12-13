@@ -219,4 +219,38 @@ describe('DocumentsView (ticket A5, §4.6)', () => {
       within(row).getByRole('link', { name: strings.openDocument('scansione.pdf') }),
     ).toBeTruthy()
   })
+
+  it('renders real document indexing stage labels without percentages (C1, FR-28)', () => {
+    const stagedDocs: DocumentInfo[] = [
+      { ...DOCS[1], id: 10, name: 'coda.pdf', status: 'processing', stage: 'queued' },
+      { ...DOCS[1], id: 11, name: 'lettura.pdf', status: 'processing', stage: 'reading' },
+      { ...DOCS[1], id: 12, name: 'indice.pdf', status: 'processing', stage: 'indexing' },
+      { ...DOCS[0], id: 13, name: 'pronto.pdf', status: 'ready', stage: 'done' },
+      {
+        ...DOCS[2],
+        id: 14,
+        name: 'errore.pdf',
+        status: 'failed',
+        stage: 'error',
+        error: 'Modello di embedding non raggiungibile.',
+      },
+    ]
+
+    render(<DocumentsView documentsState={makeState(stagedDocs)} />)
+
+    const expected: [string, string][] = [
+      ['coda.pdf', strings.stages.queued],
+      ['lettura.pdf', strings.stages.reading],
+      ['indice.pdf', strings.stages.indexing],
+      ['pronto.pdf', strings.stages.done],
+      ['errore.pdf', strings.stages.error],
+    ]
+    for (const [name, label] of expected) {
+      const row = screen.getByRole('row', { name: new RegExp(name) })
+      const statusCell = row.querySelectorAll('td')[3]
+      expect(within(statusCell).getByText(label)).toBeTruthy()
+      expect(statusCell.textContent).not.toContain('%')
+    }
+    expect(screen.getByText('Modello di embedding non raggiungibile.')).toBeTruthy()
+  })
 })

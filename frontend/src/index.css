@@ -783,6 +783,34 @@ label.button:has(input:focus-visible) {
   color: var(--warn-fg);
 }
 
+.stage-steps {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.stage-step {
+  width: 18px;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--border);
+}
+
+.stage-step.is-done {
+  background: var(--green);
+}
+
+.stage-step.is-active {
+  background: var(--warn-fg);
+}
+
+.onboarding-stage-meta {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
 /* onboarding and loading skeletons (ticket A5, §4.7) */
 .onboarding-card {
   padding: var(--space-6);

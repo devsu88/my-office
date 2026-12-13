@@ -131,12 +131,15 @@ def test_ac17_migrates_pre_slice_b_database_without_data_loss_and_is_idempotent(
             }
         ]
         doc_cols = [
-            (r["id"], r["name"], r["collection_id"], r["indexed_at"])
+            (r["id"], r["name"], r["collection_id"], r["indexed_at"], r["stage"])
             for r in conn.execute(
-                "SELECT id, name, collection_id, indexed_at FROM documents ORDER BY id"
+                "SELECT id, name, collection_id, indexed_at, stage FROM documents ORDER BY id"
             )
         ]
-        assert doc_cols == [(1, "contratto.pdf", 1, None), (2, "scansione.pdf", 1, None)]
+        assert doc_cols == [
+            (1, "contratto.pdf", 1, None, "done"),
+            (2, "scansione.pdf", 1, None, "error"),
+        ]
 
         conv = conn.execute("SELECT id, title, collection_id FROM conversations").fetchone()
         assert (conv["id"], conv["title"], conv["collection_id"]) == (
@@ -175,6 +178,10 @@ def test_ac17_migrates_pre_slice_b_database_without_data_loss_and_is_idempotent(
                 "VALUES ('nuovo.txt', 'sha-3', 'text/plain', 'processing')"
             ).lastrowid
             conv_id = conn.execute("INSERT INTO conversations DEFAULT VALUES").lastrowid
+        assert (
+            conn.execute("SELECT stage FROM documents WHERE id = ?", (doc_id,)).fetchone()[0]
+            == "queued"
+        )
         assert (
             conn.execute("SELECT collection_id FROM documents WHERE id = ?", (doc_id,)).fetchone()[
                 0

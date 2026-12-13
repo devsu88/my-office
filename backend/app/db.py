@@ -4,9 +4,11 @@ from pathlib import Path
 import sqlite_vec
 
 EMBED_DIM = 1024
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 DEFAULT_COLLECTION_ID = 1
 DEFAULT_COLLECTION_NAME = "Generale"
+DOCUMENT_STAGES = ("queued", "reading", "indexing", "done", "error")
+_STAGE_CHECK = ", ".join(f"'{s}'" for s in DOCUMENT_STAGES)
 MESSAGE_KINDS = (
     "answer",
     "no_answer",
@@ -34,6 +36,7 @@ CREATE TABLE IF NOT EXISTS documents (
     sha256        TEXT NOT NULL UNIQUE,
     mime          TEXT NOT NULL,
     status        TEXT NOT NULL CHECK (status IN ('processing', 'ready', 'failed')),
+    stage         TEXT NOT NULL DEFAULT 'queued' CHECK (stage IN ({_STAGE_CHECK})),
     error         TEXT,
     pages         INTEGER,
     created_at    TEXT NOT NULL DEFAULT (datetime('now')),
@@ -171,6 +174,19 @@ def _migrate_v3_indexed_at(conn: sqlite3.Connection) -> None:
         conn.execute("PRAGMA user_version = 3")
 
 
+def _migrate_v4_document_stage(conn: sqlite3.Connection) -> None:
+    """C1: additive stage column on documents, backfilled from status."""
+    with conn:
+        if "stage" not in _table_columns(conn, "documents"):
+            conn.execute(
+                f"ALTER TABLE documents ADD COLUMN stage TEXT NOT NULL DEFAULT 'queued' "
+                f"CHECK (stage IN ({_STAGE_CHECK}))"
+            )
+            conn.execute("UPDATE documents SET stage = 'done' WHERE status = 'ready'")
+            conn.execute("UPDATE documents SET stage = 'error' WHERE status = 'failed'")
+        conn.execute("PRAGMA user_version = 4")
+
+
 def connect(path: Path) -> sqlite3.Connection:
     # check_same_thread=False: FastAPI may open a request's connection and use it on different
     # threadpool threads; each connection is still used by one request or task at a time.
@@ -193,3 +209,5 @@ def init_schema(conn: sqlite3.Connection) -> None:
         _migrate_v2_message_kind(conn)
     if version < 3:
         _migrate_v3_indexed_at(conn)
+    if version < 4:
+        _migrate_v4_document_stage(conn)

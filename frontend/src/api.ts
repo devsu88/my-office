@@ -1,12 +1,14 @@
 import { strings } from './strings.it'
 
 export type DocumentStatus = 'processing' | 'ready' | 'failed'
+export type DocumentStage = 'queued' | 'reading' | 'indexing' | 'done' | 'error'
 
 export interface DocumentInfo {
   id: number
   name: string
   mime: string
   status: DocumentStatus
+  stage?: DocumentStage
   error: string | null
   pages: number | null
   created_at: string

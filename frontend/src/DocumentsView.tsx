@@ -1,6 +1,11 @@
 import { useId, useMemo, useState, type ChangeEvent } from 'react'
 import { api, ApiError, type DocumentInfo } from './api'
 import ConfirmDialog from './ConfirmDialog'
+import {
+  documentStageLabel,
+  PROCESSING_STAGES,
+  processingStageIndex,
+} from './documentStage'
 import { strings } from './strings.it'
 import type { CollectionsState } from './useCollections'
 import { countDocuments, useDocuments, type DocumentsState } from './useDocuments'
@@ -332,8 +337,22 @@ function DocumentsViewContent({
                       </td>
                       <td data-label={strings.columnStatus}>
                         <span className={`status-pill status-${doc.status}`}>
-                          {strings.status[doc.status]}
+                          {documentStageLabel(doc)}
                         </span>
+                        {doc.status === 'processing' && (
+                          <div className="stage-steps" aria-hidden="true">
+                            {PROCESSING_STAGES.map((stage, idx) => {
+                              const current = processingStageIndex(doc.stage)
+                              const cls =
+                                idx < current
+                                  ? 'stage-step is-done'
+                                  : idx === current
+                                    ? 'stage-step is-active'
+                                    : 'stage-step'
+                              return <span key={stage} className={cls} />
+                            })}
+                          </div>
+                        )}
                         {doc.error && <div className="error small doc-error">{doc.error}</div>}
                       </td>
                       {hasCollections && collectionsState && (
