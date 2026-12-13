@@ -4,17 +4,30 @@ from pathlib import Path
 import sqlite_vec
 
 EMBED_DIM = 1024
+SCHEMA_VERSION = 1
+DEFAULT_COLLECTION_ID = 1
+DEFAULT_COLLECTION_NAME = "Generale"
 
 SCHEMA = f"""
+CREATE TABLE IF NOT EXISTS collections (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS collections_one_default
+    ON collections(is_default) WHERE is_default = 1;
+
 CREATE TABLE IF NOT EXISTS documents (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT, -- never reused: ids end up in citations
-    name       TEXT NOT NULL,
-    sha256     TEXT NOT NULL UNIQUE,
-    mime       TEXT NOT NULL,
-    status     TEXT NOT NULL CHECK (status IN ('processing', 'ready', 'failed')),
-    error      TEXT,
-    pages      INTEGER,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    id            INTEGER PRIMARY KEY AUTOINCREMENT, -- never reused: ids end up in citations
+    name          TEXT NOT NULL,
+    sha256        TEXT NOT NULL UNIQUE,
+    mime          TEXT NOT NULL,
+    status        TEXT NOT NULL CHECK (status IN ('processing', 'ready', 'failed')),
+    error         TEXT,
+    pages         INTEGER,
+    created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+    collection_id INTEGER NOT NULL DEFAULT {DEFAULT_COLLECTION_ID} REFERENCES collections(id)
 );
 
 CREATE TABLE IF NOT EXISTS chunks (
@@ -34,10 +47,11 @@ CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
 CREATE VIRTUAL TABLE IF NOT EXISTS chunks_vec USING vec0(embedding float[{EMBED_DIM}]);
 
 CREATE TABLE IF NOT EXISTS conversations (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    title      TEXT, -- the first question, set when it is answered
-    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    title         TEXT, -- the first question, set when it is answered
+    created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    collection_id INTEGER NOT NULL DEFAULT {DEFAULT_COLLECTION_ID} REFERENCES collections(id)
 );
 
 CREATE TABLE IF NOT EXISTS messages (
@@ -61,6 +75,71 @@ END;
 """
 
 
+def _table_columns(conn: sqlite3.Connection, table: str) -> set[str]:
+    rows = conn.execute(f"PRAGMA table_info({table})").fetchall()
+    return {row["name"] for row in rows}
+
+
+def _migrate_v1_collections(conn: sqlite3.Connection) -> None:
+    """B1: ensure default collection and backfill collection_id on pre-Slice-B tables."""
+    with conn:
+        default_row = conn.execute("SELECT id FROM collections WHERE is_default = 1").fetchone()
+        if default_row is None:
+            conn.execute(
+                "INSERT INTO collections (id, name, is_default) VALUES (?, ?, 1)",
+                (DEFAULT_COLLECTION_ID, DEFAULT_COLLECTION_NAME),
+            )
+            default_id = DEFAULT_COLLECTION_ID
+        else:
+            default_id = int(default_row["id"])
+
+        # SQLite forbids adding a REFERENCES column with a non-NULL default via ALTER TABLE,
+        # so pre-Slice-B tables add a nullable FK column, backfill existing rows, and default
+        # any subsequent NULL insert via trigger.
+        if "collection_id" not in _table_columns(conn, "documents"):
+            conn.execute(
+                "ALTER TABLE documents ADD COLUMN collection_id INTEGER REFERENCES collections(id)"
+            )
+            conn.execute(
+                "UPDATE documents SET collection_id = ? WHERE collection_id IS NULL", (default_id,)
+            )
+            conn.execute(
+                """
+                CREATE TRIGGER IF NOT EXISTS documents_default_collection
+                AFTER INSERT ON documents WHEN new.collection_id IS NULL BEGIN
+                    UPDATE documents
+                    SET collection_id = (SELECT id FROM collections WHERE is_default = 1)
+                    WHERE id = new.id;
+                END
+                """
+            )
+        conn.execute("CREATE INDEX IF NOT EXISTS documents_collection ON documents(collection_id)")
+
+        if "collection_id" not in _table_columns(conn, "conversations"):
+            conn.execute(
+                "ALTER TABLE conversations ADD COLUMN collection_id INTEGER "
+                "REFERENCES collections(id)"
+            )
+            conn.execute(
+                "UPDATE conversations SET collection_id = ? WHERE collection_id IS NULL",
+                (default_id,),
+            )
+            conn.execute(
+                """
+                CREATE TRIGGER IF NOT EXISTS conversations_default_collection
+                AFTER INSERT ON conversations WHEN new.collection_id IS NULL BEGIN
+                    UPDATE conversations
+                    SET collection_id = (SELECT id FROM collections WHERE is_default = 1)
+                    WHERE id = new.id;
+                END
+                """
+            )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS conversations_collection ON conversations(collection_id)"
+        )
+        conn.execute("PRAGMA user_version = 1")
+
+
 def connect(path: Path) -> sqlite3.Connection:
     # check_same_thread=False: FastAPI may open a request's connection and use it on different
     # threadpool threads; each connection is still used by one request or task at a time.
@@ -76,3 +155,6 @@ def connect(path: Path) -> sqlite3.Connection:
 def init_schema(conn: sqlite3.Connection) -> None:
     conn.execute("PRAGMA journal_mode = WAL")
     conn.executescript(SCHEMA)
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if version < 1:
+        _migrate_v1_collections(conn)
