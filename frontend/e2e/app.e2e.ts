@@ -2,8 +2,9 @@ import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { strings } from '../src/strings.it.ts'
 
-// The tests run in order against one backend (playwright.config.ts): the chat test asks about
-// the invoice the documents test uploads, and the last test deletes it.
+// The tests run in order against one backend (playwright.config.ts): the first test starts from
+// zero documents (onboarding) and uploads the invoice, the next asks about it and checks desktop,
+// mobile and dark/reduced-motion layouts, and the last deletes it and verifies historical citations.
 test.describe.configure({ mode: 'serial' })
 
 const invoice = 'fattura_2026_047.pdf'
@@ -17,11 +18,29 @@ function invoiceRow(page: Page) {
   return page.getByRole('row').filter({ hasText: invoice })
 }
 
-test('uploads a PDF until it is ready and rejects an unsupported file (FR-1, FR-7, FR-9)', async ({
+/** NFR-1 / AC-16: fail if the SPA ever makes an outbound request off loopback at runtime. */
+function trackExternalRequests(page: Page) {
+  const external: string[] = []
+  page.on('request', (req) => {
+    const url = req.url()
+    if (url.startsWith('data:') || url.startsWith('blob:')) return
+    const parsed = new URL(url)
+    if (parsed.hostname !== '127.0.0.1' && parsed.hostname !== 'localhost') {
+      external.push(url)
+    }
+  })
+  return external
+}
+
+test('starts with onboarding, uploads a PDF until ready, supports search and rejects unsupported files (FR-1, FR-7, FR-9, FR-25)', async ({
   page,
 }) => {
+  const external = trackExternalRequests(page)
   await page.goto('/')
-  await tab(page, strings.tabDocuments).click()
+
+  // Zero-document onboarding guides the user to add their first document.
+  await expect(page.getByText(strings.onboardingTitle)).toBeVisible()
+  await page.getByRole('button', { name: strings.onboardingAddFirst }).click()
   await expect(page.getByText(strings.documentsEmpty)).toBeVisible()
 
   await page.getByLabel(strings.uploadLabel).setInputFiles([
@@ -34,14 +53,39 @@ test('uploads a PDF until it is ready and rejects an unsupported file (FR-1, FR-
   await expect(invoiceRow(page).getByRole('cell').nth(2)).toHaveText('2') // Pagine
   await expect(page.getByText(/Tipo di file non supportato/)).toBeVisible()
   await expect(page.getByRole('row').filter({ hasText: 'note.docx' })).toHaveCount(0)
+
+  // File-name search filters the table and announces results.
+  const search = page.getByLabel(strings.documentsSearchLabel)
+  await search.fill('fattura')
+  await expect(page.getByText(strings.documentsSearchCount(1, 1))).toBeVisible()
+  await search.fill('nessuno')
+  await expect(invoiceRow(page)).toHaveCount(0)
+  await page.getByRole('button', { name: strings.documentsSearchClear }).click()
+  await expect(invoiceRow(page)).toHaveCount(1)
+
+  expect(external).toEqual([])
 })
 
-test('answers with citations whose page-2 chip opens the PDF at page 2 (FR-12, FR-14, FR-15, AC-12)', async ({
+test('answers with citations, opens source drawer without overlap, and persists across reload (FR-12, FR-14, FR-15, AC-12)', async ({
   page,
   request,
 }) => {
+  const external = trackExternalRequests(page)
   await page.goto('/')
   await tab(page, strings.tabChat).click()
+
+  // Healthy local status badge, scope bar and suggested questions are visible.
+  const badge = page.getByRole('button', { name: strings.statusBadgeHealthy })
+  await expect(badge).toBeVisible()
+  await badge.click()
+  const statusDialog = page.getByRole('dialog', { name: strings.statusPanelTitle })
+  await expect(statusDialog).toContainText(strings.statusDocumentsSummary(1, 0, 0))
+  await page.keyboard.press('Escape')
+  await expect(statusDialog).not.toBeVisible()
+
+  await expect(page.getByText(strings.scopeAllDocuments(1))).toBeVisible()
+  await expect(page.getByRole('button', { name: strings.suggestedQuestions[0] })).toBeVisible()
+
   await page.getByLabel(strings.questionLabel).fill('Qual è il totale della fattura n. 47?')
   await page.getByRole('button', { name: strings.send }).click()
 
@@ -53,6 +97,14 @@ test('answers with citations whose page-2 chip opens the PDF at page 2 (FR-12, F
 
   const page2Chip = page.getByRole('button', { name: new RegExp(`${invoice}, pagina 2$`) })
   await expect(page2Chip).toBeVisible()
+
+  // Appendix A: scrolling to the bottom must leave the last source card completely above the sticky composer.
+  await page.evaluate('window.scrollTo(0, document.body.scrollHeight)')
+  const lastCardBox = await page.locator('.source-list-card').last().boundingBox()
+  const composerBox = await page.locator('.composer-dock').boundingBox()
+  expect(lastCardBox).not.toBeNull()
+  expect(composerBox).not.toBeNull()
+  expect(lastCardBox!.y + lastCardBox!.height).toBeLessThanOrEqual(composerBox!.y + 1)
 
   // Clicking the citation opens the source drawer without opening a new tab (FR-14, AC-12).
   const pagesBefore = page.context().pages().length
@@ -83,9 +135,71 @@ test('answers with citations whose page-2 chip opens the PDF at page 2 (FR-12, F
   const convDrawer = page.getByRole('dialog', { name: strings.conversationsLabel })
   await convDrawer.getByRole('button', { name: /fattura/i }).first().click()
   await expect(page2Chip).toBeVisible()
+
+  expect(external).toEqual([])
 })
 
-test('deletes a document after in-UI confirmation (FR-8, FR-25)', async ({ page }) => {
+test('mobile 390 px layout, dark mode and reduced motion have no horizontal overflow or composer overlap (NFR-7, AC-16)', async ({
+  page,
+}) => {
+  const external = trackExternalRequests(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+  await page.goto('/')
+
+  // Compact header stays within ~25% of mobile viewport height and causes no horizontal overflow.
+  const headerBox = await page.locator('.app-header').boundingBox()
+  expect(headerBox).not.toBeNull()
+  expect(headerBox!.height).toBeLessThanOrEqual(844 * 0.25)
+
+  const checkNoHorizontalScroll = async () => {
+    const overflow = await page.evaluate<number>(
+      'document.documentElement.scrollWidth - window.innerWidth',
+    )
+    expect(overflow).toBeLessThanOrEqual(0)
+  }
+
+  await checkNoHorizontalScroll()
+
+  // Reopen saved conversation on mobile, check last source card is above composer, and open fullscreen drawer.
+  await page.getByRole('button', { name: strings.conversationsButton }).click()
+  const convDrawer = page.getByRole('dialog', { name: strings.conversationsLabel })
+  await convDrawer.getByRole('button', { name: /fattura/i }).first().click()
+  await expect(page.locator('.source-list-card').first()).toBeVisible()
+  await checkNoHorizontalScroll()
+
+  await page.evaluate('window.scrollTo(0, document.body.scrollHeight)')
+  const lastCardBox = await page.locator('.source-list-card').last().boundingBox()
+  const composerBox = await page.locator('.composer-dock').boundingBox()
+  expect(lastCardBox).not.toBeNull()
+  expect(composerBox).not.toBeNull()
+  expect(lastCardBox!.y + lastCardBox!.height).toBeLessThanOrEqual(composerBox!.y + 1)
+
+  await page.locator('.source-list-card').first().click()
+  const sourceDrawer = page.getByRole('dialog', { name: strings.citedSource })
+  await expect(sourceDrawer).toBeVisible()
+  const drawerBox = await sourceDrawer.boundingBox()
+  expect(drawerBox!.width).toBeGreaterThanOrEqual(388)
+  await page.keyboard.press('Escape')
+
+  // Check mobile Documents cards view has no horizontal overflow either.
+  await tab(page, strings.tabDocuments).click()
+  await expect(page.getByRole('link', { name: invoice, exact: true })).toBeVisible()
+  await checkNoHorizontalScroll()
+
+  // Check 200% desktop zoom equivalent (640x360 CSS viewport, WCAG 1.4.10 Reflow).
+  await page.setViewportSize({ width: 640, height: 360 })
+  await tab(page, strings.tabChat).click()
+  await expect(page.getByLabel(strings.questionLabel)).toBeVisible()
+  await checkNoHorizontalScroll()
+
+  expect(external).toEqual([])
+})
+
+test('deletes a document via in-UI confirmation and keeps historical citation readable (FR-8, FR-14, FR-25)', async ({
+  page,
+}) => {
+  const external = trackExternalRequests(page)
   await page.goto('/')
   await tab(page, strings.tabDocuments).click()
   await page.getByRole('button', { name: strings.deleteDocument(invoice) }).click()
@@ -95,4 +209,19 @@ test('deletes a document after in-UI confirmation (FR-8, FR-25)', async ({ page 
 
   await expect(invoiceRow(page)).toHaveCount(0)
   await expect(page.getByText(strings.documentsEmpty)).toBeVisible()
+
+  // Historical citation in the saved conversation stays readable in SourceDrawer without a ghost link.
+  await tab(page, strings.tabChat).click()
+  await page.getByRole('button', { name: strings.conversationsButton }).click()
+  const convDrawer = page.getByRole('dialog', { name: strings.conversationsLabel })
+  await convDrawer.getByRole('button', { name: /fattura/i }).first().click()
+  const deletedCard = page.locator('.source-list-card').first()
+  await expect(deletedCard).toContainText(strings.documentDeleted)
+  await deletedCard.click()
+
+  const sourceDrawer = page.getByRole('dialog', { name: strings.citedSource })
+  await expect(sourceDrawer).toContainText(strings.documentDeletedHistoryNote)
+  await expect(sourceDrawer.getByRole('link')).toHaveCount(0)
+
+  expect(external).toEqual([])
 })
