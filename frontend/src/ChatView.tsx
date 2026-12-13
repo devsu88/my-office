@@ -74,7 +74,7 @@ export default function ChatView({
   const [activeId, setActiveId] = useState<number | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
   const [pending, setPending] = useState<Pending | null>(null)
-  const [question, setQuestion] = useState('')
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
   const [failedQuestion, setFailedQuestion] = useState<string | null>(null)
   const [picked, setPicked] = useState<SourceKey | null>(null)
@@ -141,6 +141,26 @@ export default function ChatView({
         : null,
     [hasCollections, collectionsState, activeCollectionId],
   )
+
+  const draftScopeKey = (collectionId: number | undefined, convId: number | null) =>
+    `${collectionId ?? 'none'}:${convId ?? 'new'}`
+  const currentDraftKey = draftScopeKey(activeCollectionId, activeId)
+  const question = drafts[currentDraftKey] ?? ''
+
+  function setDraftForKey(key: string, updater: string | ((current: string) => string)) {
+    setDrafts((prev) => {
+      const current = prev[key] ?? ''
+      const nextValue = typeof updater === 'function' ? updater(current) : updater
+      if (nextValue === current) return prev
+      if (nextValue === '') {
+        if (!(key in prev)) return prev
+        const next = { ...prev }
+        delete next[key]
+        return next
+      }
+      return { ...prev, [key]: nextValue }
+    })
+  }
 
   const showError = (e: unknown) =>
     setError(e instanceof ApiError ? e.message : strings.genericError)
@@ -331,6 +351,13 @@ export default function ChatView({
     setPendingDelete(null)
     try {
       await api.deleteConversation(target.id)
+      const deletedKey = draftScopeKey(activeCollectionId, target.id)
+      setDrafts((prev) => {
+        if (!(deletedKey in prev)) return prev
+        const next = { ...prev }
+        delete next[deletedKey]
+        return next
+      })
       if (target.id === activeId) startNew()
       drawerNewButtonRef.current?.focus()
     } catch (e) {
@@ -423,7 +450,9 @@ export default function ChatView({
     // A conversation still loading from an earlier click must not take over this question's thread.
     selection.current++
     // Pending from the start, so the drawer stays locked while a new conversation is created.
-    setQuestion((current) => (current.trim() === text ? '' : current))
+    const submittedDraftKey = draftScopeKey(activeCollectionId, activeId)
+    const collectionAtSubmit = activeCollectionId
+    setDraftForKey(submittedDraftKey, (current) => (current.trim() === text ? '' : current))
     setPending({ question: text, streamed: '' })
     const controller = new AbortController()
     const myScopeGen = scopeGenRef.current
@@ -431,8 +460,10 @@ export default function ChatView({
     const isCurrentRequest = () =>
       scopeGenRef.current === myScopeGen && requestIdRef.current === myRequestId
     activeRequestRef.current = { controller, convId: activeId, fallbackTimer: null }
+    let targetDraftKey = submittedDraftKey
     // Put the question back for a retry, unless the user has typed a new one meanwhile.
-    const restoreQuestion = () => setQuestion((current) => (current.trim() ? current : text))
+    const restoreQuestion = () =>
+      setDraftForKey(targetDraftKey, (current) => (current.trim() ? current : text))
     let id = activeId
     if (id === null) {
       try {
@@ -440,6 +471,17 @@ export default function ChatView({
           await api.createConversation(activeCollectionId, { signal: controller.signal })
         ).id
         if (!isCurrentRequest()) return
+        targetDraftKey = draftScopeKey(collectionAtSubmit, id)
+        setDrafts((prev) => {
+          const pendingDraft = prev[submittedDraftKey]
+          if (!pendingDraft) return prev
+          const next = { ...prev }
+          delete next[submittedDraftKey]
+          if (!next[targetDraftKey]) {
+            next[targetDraftKey] = pendingDraft
+          }
+          return next
+        })
         setActiveId(id)
         if (activeRequestRef.current?.controller === controller) {
           activeRequestRef.current.convId = id
@@ -572,6 +614,18 @@ export default function ChatView({
       // Deleted meanwhile (e.g. from another tab), and the user has not opened another one since:
       // the next question starts a new conversation.
       selection.current++
+      const oldKey = draftScopeKey(collectionAtSubmit, convIdForStream)
+      const newKey = draftScopeKey(collectionAtSubmit, null)
+      setDrafts((prev) => {
+        const orphaned = prev[oldKey]
+        if (!orphaned) return prev
+        const next = { ...prev }
+        delete next[oldKey]
+        if (!next[newKey]) {
+          next[newKey] = orphaned
+        }
+        return next
+      })
       setActiveId(null)
       setMessages([])
       setPicked(null)
@@ -876,7 +930,7 @@ export default function ChatView({
               <textarea
                 id="question"
                 value={question}
-                onChange={(e) => setQuestion(e.target.value)}
+                onChange={(e) => setDraftForKey(currentDraftKey, e.target.value)}
                 onKeyDown={onKeyDown}
                 placeholder={strings.questionPlaceholder}
                 rows={2}
