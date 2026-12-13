@@ -1,0 +1,148 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it } from 'vitest'
+import LocalStatusBadge from './LocalStatusBadge'
+import { deriveLocalStatus, type HealthState } from './localStatus'
+import { strings } from './strings.it'
+import type { DocumentCounts } from './useDocuments'
+
+afterEach(() => {
+  cleanup()
+})
+
+const EMPTY: DocumentCounts = { total: 0, ready: 0, processing: 0, failed: 0 }
+const READY_2: DocumentCounts = { total: 2, ready: 2, processing: 0, failed: 0 }
+const OK_HEALTH: HealthState = { status: 'ok', chat: true, embeddings: true }
+
+describe('LocalStatusBadge (ticket A1, FR-21)', () => {
+  it('shows green healthy state only when backend, models and documents are all healthy', () => {
+    const status = deriveLocalStatus(OK_HEALTH, READY_2, null)
+    expect(status.tone).toBe('ok')
+    expect(status.badgeLabel).toBe(strings.statusBadgeHealthy)
+    expect(status.degradedBanner).toBeNull()
+    expect(status.searchState).toBe(strings.statusSearchReady)
+  })
+
+  it.each<[string, HealthState, DocumentCounts, string | null, string, string]>([
+    [
+      'initial health loading',
+      null,
+      EMPTY,
+      null,
+      'loading',
+      strings.statusBadgeChecking,
+    ],
+    [
+      'backend unreachable',
+      'unreachable',
+      READY_2,
+      null,
+      'error',
+      strings.statusBadgeUnreachable,
+    ],
+    [
+      'chat model down',
+      { status: 'ok', chat: false, embeddings: true },
+      READY_2,
+      null,
+      'error',
+      strings.statusBadgeNotReady,
+    ],
+    [
+      'embedding model down',
+      { status: 'ok', chat: true, embeddings: false },
+      READY_2,
+      null,
+      'error',
+      strings.statusBadgeNotReady,
+    ],
+    [
+      'both models down',
+      { status: 'ok', chat: false, embeddings: false },
+      READY_2,
+      null,
+      'error',
+      strings.statusBadgeNotReady,
+    ],
+    [
+      'documents processing',
+      OK_HEALTH,
+      { total: 3, ready: 2, processing: 1, failed: 0 },
+      null,
+      'warn',
+      strings.statusBadgeProcessing,
+    ],
+    [
+      'one failed document',
+      OK_HEALTH,
+      { total: 2, ready: 1, processing: 0, failed: 1 },
+      null,
+      'warn',
+      strings.statusBadgeFailed(1),
+    ],
+    [
+      'multiple failed documents',
+      OK_HEALTH,
+      { total: 3, ready: 1, processing: 0, failed: 2 },
+      null,
+      'warn',
+      strings.statusBadgeFailed(2),
+    ],
+    [
+      'documents fetch failed',
+      OK_HEALTH,
+      EMPTY,
+      strings.networkError,
+      'warn',
+      strings.statusBadgeDocumentsError,
+    ],
+  ])(
+    'is never green when %s',
+    (_label, health, counts, docsError, expectedTone, expectedBadge) => {
+      const derived = deriveLocalStatus(health, counts, docsError)
+      expect(derived.tone).toBe(expectedTone)
+      expect(derived.tone).not.toBe('ok')
+      expect(derived.badgeLabel).toBe(expectedBadge)
+      if (health === 'unreachable') {
+        expect(derived.badgeLabel).not.toContain('100% locale')
+      }
+    },
+  )
+
+  it('opens and closes the status panel via click, Escape and close button, restoring focus', () => {
+    render(
+      <LocalStatusBadge
+        health={OK_HEALTH}
+        counts={{ total: 4, ready: 2, processing: 1, failed: 1 }}
+        documentsError={null}
+      />,
+    )
+
+    const trigger = screen.getByRole('button', { name: strings.statusBadgeProcessing })
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    fireEvent.click(trigger)
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    const dialog = screen.getByRole('dialog', { name: strings.statusPanelTitle })
+    expect(dialog.textContent).toContain(strings.statusAssistantActive)
+    expect(dialog.textContent).toContain(strings.statusDocumentsSummary(2, 1, 1))
+    expect(dialog.textContent).toContain(strings.statusSearchPreparing)
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+
+    fireEvent.click(trigger)
+    fireEvent.click(screen.getByRole('button', { name: strings.close }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+  })
+
+  it('never mentions internal scripts in user-facing health/status copy', () => {
+    const allStrings = (Object.values(strings) as unknown[])
+      .filter((v): v is string => typeof v === 'string')
+      .join('\n')
+    expect(allStrings).not.toContain('serve-models.sh')
+    expect(allStrings).not.toContain('scripts/')
+  })
+})

@@ -1,14 +1,45 @@
 // All user-facing UI strings (the UI is Italian-only, see spec §1).
 export const strings = {
   appTitle: 'my-office',
-  tagline: 'Il tuo assistente per i documenti, tutto in locale.',
+  tagline: 'I tuoi documenti. Le tue risposte. Senza cloud.',
   tabChat: 'Chat',
   tabDocuments: 'Documenti',
+  close: 'Chiudi',
 
-  // health banner (FR-21)
-  backendDown: 'Il server di my-office non risponde. Controlla che il backend sia avviato.',
-  chatDown: 'Il modello di chat non risponde: avvia scripts/serve-models.sh.',
-  embeddingsDown: 'Il modello di embedding non risponde: avvia scripts/serve-models.sh.',
+  // local status badge and panel (FR-21)
+  statusPanelTitle: 'Stato del sistema locale',
+  statusBadgeHealthy: '100% locale · nessun dato lascia questo computer',
+  statusBadgeProcessing: '100% locale · preparazione documenti in corso',
+  statusBadgeFailed: (n: number) =>
+    n === 1
+      ? '100% locale · 1 documento con problemi'
+      : `100% locale · ${n} documenti con problemi`,
+  statusBadgeDocumentsError: '100% locale · elenco documenti non disponibile',
+  statusBadgeNotReady: 'Assistente non pronto',
+  statusBadgeUnreachable: 'my-office non risponde',
+  statusBadgeChecking: 'Verifica stato locale…',
+  statusRowAssistant: 'Assistente',
+  statusRowDocuments: 'Documenti',
+  statusRowSearch: 'Ricerca nei documenti',
+  statusAssistantActive: 'Assistente attivo su questo computer',
+  statusAssistantActiveDetail:
+    'Ricerca e risposte avvengono solo su questa macchina, senza connessioni esterne.',
+  statusAssistantDown: 'Assistente non attivo',
+  statusAssistantChecking: 'Verifica in corso',
+  statusAssistantCheckingDetail: 'Controllo la disponibilità dei servizi locali su questo computer.',
+  statusDocumentsSummary: (ready: number, processing: number, failed: number) =>
+    `Documenti pronti: ${ready} · In preparazione: ${processing} · Con problemi: ${failed}`,
+  statusSearchReady: 'Pronta',
+  statusSearchPreparing: 'In preparazione',
+  statusSearchUnavailable: 'Non disponibile',
+  backendDown:
+    'my-office non risponde. Controlla che il servizio locale sia avviato su questo computer.',
+  modelsDown:
+    'I servizi locali di risposta e ricerca non sono attivi. Avvia i servizi locali di my-office su questo computer.',
+  chatDown:
+    'Il servizio locale che genera le risposte non è pronto. Controlla che i servizi locali di my-office siano avviati.',
+  embeddingsDown:
+    'Il servizio locale di ricerca nei documenti non è pronto. Controlla che i servizi locali di my-office siano avviati.',
 
   // documents
   uploadLabel: 'Carica documenti',

@@ -20,7 +20,15 @@ import {
   type Message,
   type Span,
 } from './api'
+import type { HealthState } from './localStatus'
 import { strings } from './strings.it'
+import type { DocumentsState } from './useDocuments'
+
+export interface ChatViewProps {
+  documentsState?: DocumentsState
+  health?: HealthState
+  onOpenDocuments?: () => void
+}
 
 interface Pending {
   question: string
@@ -46,7 +54,7 @@ function findSource(messages: Message[], picked: SourceKey | null): (SourceKey &
   return null
 }
 
-export default function ChatView() {
+export default function ChatView(_props: ChatViewProps) {
   const [conversations, setConversations] = useState<ConversationSummary[]>([])
   const [activeId, setActiveId] = useState<number | null>(null)
   const [messages, setMessages] = useState<Message[]>([])

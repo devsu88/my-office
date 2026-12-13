@@ -1,40 +1,26 @@
-import { useCallback, useEffect, useState, type ChangeEvent } from 'react'
+import { useState, type ChangeEvent } from 'react'
 import { api, ApiError, type DocumentInfo } from './api'
 import { strings } from './strings.it'
+import { useDocuments, type DocumentsState } from './useDocuments'
 
-const POLL_MS = 2_000
+interface DocumentsViewProps {
+  documentsState?: DocumentsState
+}
 
-export default function DocumentsView() {
-  const [documents, setDocuments] = useState<DocumentInfo[]>([])
+export default function DocumentsView({ documentsState }: DocumentsViewProps) {
+  if (documentsState) return <DocumentsViewContent documentsState={documentsState} />
+  return <StandaloneDocumentsView />
+}
+
+function StandaloneDocumentsView() {
+  const state = useDocuments()
+  return <DocumentsViewContent documentsState={state} />
+}
+
+function DocumentsViewContent({ documentsState }: { documentsState: DocumentsState }) {
+  const { documents, error: listError, refresh } = documentsState
   const [uploading, setUploading] = useState<string | null>(null)
   const [errors, setErrors] = useState<string[]>([])
-
-  const refresh = useCallback(async () => {
-    try {
-      setDocuments(await api.listDocuments())
-    } catch (e) {
-      setErrors([e instanceof ApiError ? e.message : strings.genericError])
-    }
-  }, [])
-
-  useEffect(() => {
-    let active = true
-    api
-      .listDocuments()
-      .then((docs) => active && setDocuments(docs))
-      .catch((e) => active && setErrors([e instanceof ApiError ? e.message : strings.genericError]))
-    return () => {
-      active = false
-    }
-  }, [])
-
-  // FR-7: while something is being processed, poll so the status updates without a reload.
-  const processing = documents.some((d) => d.status === 'processing')
-  useEffect(() => {
-    if (!processing) return
-    const timer = setInterval(() => void refresh(), POLL_MS)
-    return () => clearInterval(timer)
-  }, [processing, refresh])
 
   async function onFiles(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.target.files ?? [])
@@ -63,6 +49,8 @@ export default function DocumentsView() {
     await refresh()
   }
 
+  const shownErrors = listError ? [listError, ...errors] : errors
+
   return (
     <section className="documents" aria-labelledby="documents-title">
       <h2 id="documents-title">{strings.tabDocuments}</h2>
@@ -82,7 +70,7 @@ export default function DocumentsView() {
       </div>
       <div aria-live="polite">
         {uploading && <p className="muted">{strings.uploading(uploading)}</p>}
-        {errors.map((e) => (
+        {shownErrors.map((e) => (
           <p key={e} className="error">
             {e}
           </p>

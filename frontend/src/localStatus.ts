@@ -1,0 +1,103 @@
+import type { Health } from './api'
+import { strings } from './strings.it'
+import type { DocumentCounts } from './useDocuments'
+
+export type HealthState = Health | null | 'unreachable'
+export type LocalStatusTone = 'ok' | 'warn' | 'error' | 'loading'
+
+export interface DerivedLocalStatus {
+  tone: LocalStatusTone
+  badgeLabel: string
+  assistantTitle: string
+  assistantDetail: string
+  searchState: string
+  degradedBanner: string | null
+}
+
+/** Derive an honest, plain-language local status from real `/api/health` and document counts. */
+export function deriveLocalStatus(
+  health: HealthState,
+  counts: DocumentCounts,
+  documentsError: string | null,
+): DerivedLocalStatus {
+  if (health === 'unreachable') {
+    return {
+      tone: 'error',
+      badgeLabel: strings.statusBadgeUnreachable,
+      assistantTitle: strings.statusAssistantDown,
+      assistantDetail: strings.backendDown,
+      searchState: strings.statusSearchUnavailable,
+      degradedBanner: strings.backendDown,
+    }
+  }
+
+  if (health === null) {
+    return {
+      tone: 'loading',
+      badgeLabel: strings.statusBadgeChecking,
+      assistantTitle: strings.statusAssistantChecking,
+      assistantDetail: strings.statusAssistantCheckingDetail,
+      searchState: strings.statusSearchPreparing,
+      degradedBanner: null,
+    }
+  }
+
+  if (!health.chat || !health.embeddings) {
+    const detail =
+      !health.chat && !health.embeddings
+        ? strings.modelsDown
+        : !health.chat
+          ? strings.chatDown
+          : strings.embeddingsDown
+    return {
+      tone: 'error',
+      badgeLabel: strings.statusBadgeNotReady,
+      assistantTitle: strings.statusAssistantDown,
+      assistantDetail: detail,
+      searchState: health.embeddings ? strings.statusSearchReady : strings.statusSearchUnavailable,
+      degradedBanner: detail,
+    }
+  }
+
+  if (documentsError) {
+    return {
+      tone: 'warn',
+      badgeLabel: strings.statusBadgeDocumentsError,
+      assistantTitle: strings.statusAssistantActive,
+      assistantDetail: strings.statusAssistantActiveDetail,
+      searchState: strings.statusSearchUnavailable,
+      degradedBanner: null,
+    }
+  }
+
+  if (counts.processing > 0) {
+    return {
+      tone: 'warn',
+      badgeLabel: strings.statusBadgeProcessing,
+      assistantTitle: strings.statusAssistantActive,
+      assistantDetail: strings.statusAssistantActiveDetail,
+      searchState: strings.statusSearchPreparing,
+      degradedBanner: null,
+    }
+  }
+
+  if (counts.failed > 0) {
+    return {
+      tone: 'warn',
+      badgeLabel: strings.statusBadgeFailed(counts.failed),
+      assistantTitle: strings.statusAssistantActive,
+      assistantDetail: strings.statusAssistantActiveDetail,
+      searchState: strings.statusSearchReady,
+      degradedBanner: null,
+    }
+  }
+
+  return {
+    tone: 'ok',
+    badgeLabel: strings.statusBadgeHealthy,
+    assistantTitle: strings.statusAssistantActive,
+    assistantDetail: strings.statusAssistantActiveDetail,
+    searchState: strings.statusSearchReady,
+    degradedBanner: null,
+  }
+}
