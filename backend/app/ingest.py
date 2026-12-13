@@ -32,7 +32,7 @@ NO_TEXT_ERROR = "Nessun testo trovato"
 INTERRUPTED_ERROR = "interrotto"
 GENERIC_ERROR = "Errore durante l'elaborazione del file"
 
-DOCUMENT_COLUMNS = "id, name, mime, status, error, pages, created_at, collection_id"
+DOCUMENT_COLUMNS = "id, name, mime, status, error, pages, created_at, indexed_at, collection_id"
 
 
 class UploadRejected(Exception):
@@ -66,6 +66,28 @@ def get_document(conn: sqlite3.Connection, doc_id: int) -> dict | None:
         f"SELECT {DOCUMENT_COLUMNS} FROM documents WHERE id = ?", (doc_id,)
     ).fetchone()
     return dict(row) if row else None
+
+
+def status_summary(conn: sqlite3.Connection) -> dict:
+    """Measured document counts and latest completed indexing timestamp for GET /api/status."""
+    row = conn.execute(
+        """
+        SELECT
+            COALESCE(SUM(CASE WHEN status = 'ready' THEN 1 ELSE 0 END), 0) AS ready,
+            COALESCE(SUM(CASE WHEN status = 'processing' THEN 1 ELSE 0 END), 0) AS processing,
+            COALESCE(SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END), 0) AS failed,
+            MAX(CASE WHEN status = 'ready' THEN indexed_at END) AS last_indexed_at
+        FROM documents
+        """
+    ).fetchone()
+    return {
+        "documents": {
+            "ready": int(row["ready"]),
+            "processing": int(row["processing"]),
+            "failed": int(row["failed"]),
+        },
+        "last_indexed_at": row["last_indexed_at"],
+    }
 
 
 def list_documents(conn: sqlite3.Connection, collection_id: int | None = None) -> list[dict]:
@@ -323,7 +345,8 @@ def _process(conn: sqlite3.Connection, files_dir: Path, doc_id: int, embedder: E
                     (cursor.lastrowid, sqlite_vec.serialize_float32(vector)),
                 )
             conn.execute(
-                "UPDATE documents SET status = 'ready', error = NULL, pages = ? WHERE id = ?",
+                "UPDATE documents SET status = 'ready', error = NULL, pages = ?, "
+                "indexed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
                 (page_count, doc_id),
             )
         return

@@ -10,6 +10,8 @@ export interface DocumentInfo {
   error: string | null
   pages: number | null
   created_at: string
+  indexed_at?: string | null
+  collection_id?: number
 }
 
 export interface Citation {
@@ -66,6 +68,18 @@ export interface Health {
   embeddings: boolean
 }
 
+export interface SystemStatus {
+  chat_model: string | null
+  embedding_model: string | null
+  documents: {
+    ready: number
+    processing: number
+    failed: number
+  }
+  last_indexed_at: string | null
+  version: string
+}
+
 /** An error whose message can be shown to the user as is (Italian). */
 export class ApiError extends Error {}
 
@@ -92,6 +106,7 @@ async function errorDetail(response: Response): Promise<string> {
 
 export const api = {
   health: () => request<Health>('/api/health'),
+  status: () => request<SystemStatus>('/api/status'),
 
   listDocuments: () => request<DocumentInfo[]>('/api/documents'),
   uploadDocument: (file: File) => {

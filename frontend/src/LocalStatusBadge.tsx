@@ -1,18 +1,34 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import type { SystemStatus } from './api'
 import { deriveLocalStatus, type HealthState } from './localStatus'
 import { strings } from './strings.it'
 import type { DocumentCounts } from './useDocuments'
+
+function formatTimestamp(raw: string): string {
+  const iso = raw.includes('T') ? raw : `${raw.replace(' ', 'T')}Z`
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return raw
+  return new Intl.DateTimeFormat('it-IT', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date)
+}
 
 interface LocalStatusBadgeProps {
   health: HealthState
   counts: DocumentCounts
   documentsError: string | null
+  systemStatus?: SystemStatus | null
 }
 
 export default function LocalStatusBadge({
   health,
   counts,
   documentsError,
+  systemStatus = null,
 }: LocalStatusBadgeProps) {
   const [open, setOpen] = useState(false)
   const panelId = useId()
@@ -138,6 +154,31 @@ export default function LocalStatusBadge({
                 <dt>{strings.statusRowSearch}</dt>
                 <dd>{status.searchState}</dd>
               </div>
+
+              {systemStatus && (
+                <>
+                  <div className="status-row">
+                    <dt>{strings.statusRowLastIndexed}</dt>
+                    <dd>
+                      {systemStatus.last_indexed_at
+                        ? formatTimestamp(systemStatus.last_indexed_at)
+                        : strings.statusLastIndexedNone}
+                    </dd>
+                  </div>
+
+                  <div className="status-row">
+                    <dt>{strings.statusRowModel}</dt>
+                    <dd className="mono">
+                      {systemStatus.chat_model ?? strings.statusModelUnavailable}
+                    </dd>
+                  </div>
+
+                  <div className="status-row">
+                    <dt>{strings.statusRowVersion}</dt>
+                    <dd className="mono">{systemStatus.version}</dd>
+                  </div>
+                </>
+              )}
             </dl>
           </section>
         </>

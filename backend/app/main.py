@@ -91,9 +91,27 @@ def create_app(
 
     Conn = Annotated[sqlite3.Connection, Depends(get_db)]
 
+    def _resolve_model_name(configured: str | None, server: object) -> str | None:
+        if configured:
+            return configured
+        getter = getattr(server, "model_name", None)
+        return getter() if callable(getter) else None
+
     @app.get("/api/health")
     def health() -> dict:
         return {"status": "ok", "chat": chat.healthy(), "embeddings": embedder.healthy()}
+
+    @app.get("/api/status")
+    def status(conn: Conn) -> dict:
+        """B5 / FR-21: measured local runtime info (never invented values)."""
+        summary = ingest.status_summary(conn)
+        return {
+            "chat_model": _resolve_model_name(settings.chat_model, chat),
+            "embedding_model": _resolve_model_name(settings.embedding_model, embedder),
+            "documents": summary["documents"],
+            "last_indexed_at": summary["last_indexed_at"],
+            "version": settings.version,
+        }
 
     # --- collections (FR-26) --------------------------------------------------------------------
 

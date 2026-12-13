@@ -23,6 +23,11 @@ export const strings = {
   statusRowAssistant: 'Assistente',
   statusRowDocuments: 'Documenti',
   statusRowSearch: 'Ricerca nei documenti',
+  statusRowLastIndexed: 'Ultima preparazione completata',
+  statusRowModel: 'Modello in uso',
+  statusRowVersion: 'Versione',
+  statusLastIndexedNone: 'Nessuna preparazione completata',
+  statusModelUnavailable: 'Non disponibile',
   statusAssistantActive: 'Assistente attivo su questo computer',
   statusAssistantActiveDetail:
     'Ricerca e risposte avvengono solo su questa macchina, senza connessioni esterne.',

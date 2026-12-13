@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { api } from './api'
+import { useCallback, useEffect, useState } from 'react'
+import { api, type SystemStatus } from './api'
 import ChatView from './ChatView'
 import DocumentsView from './DocumentsView'
 import LocalStatusBadge from './LocalStatusBadge'
@@ -13,15 +13,40 @@ const HEALTH_POLL_MS = 10_000
 export default function App() {
   const [tab, setTab] = useState<Tab>('chat')
   const [health, setHealth] = useState<HealthState>(null)
+  const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null)
   const documentsState = useDocuments()
+
+  const refreshStatus = useCallback(() => {
+    void api
+      .status()
+      .then((s) => {
+        if (s && typeof s.version === 'string' && s.documents) setSystemStatus(s)
+      })
+      .catch(() => {
+        // Degraded/unreachable state is already reported by health polling.
+      })
+  }, [])
 
   useEffect(() => {
     let active = true
-    const check = () =>
-      api
+    const check = () => {
+      void api
         .health()
         .then((h) => active && setHealth(h))
-        .catch(() => active && setHealth('unreachable'))
+        .catch(() => {
+          if (!active) return
+          setHealth('unreachable')
+          setSystemStatus(null)
+        })
+      void api
+        .status()
+        .then((s) => {
+          if (active && s && typeof s.version === 'string' && s.documents) setSystemStatus(s)
+        })
+        .catch(() => {
+          if (active) setSystemStatus(null)
+        })
+    }
     check()
     const timer = setInterval(check, HEALTH_POLL_MS)
     return () => {
@@ -29,6 +54,17 @@ export default function App() {
       clearInterval(timer)
     }
   }, [])
+
+  // Refresh extended status whenever document counts change (e.g. indexing completes).
+  useEffect(() => {
+    if (health && health !== 'unreachable') refreshStatus()
+  }, [
+    health,
+    documentsState.counts.ready,
+    documentsState.counts.processing,
+    documentsState.counts.failed,
+    refreshStatus,
+  ])
 
   const { degradedBanner } = deriveLocalStatus(health, documentsState.counts, documentsState.error)
 
@@ -72,6 +108,7 @@ export default function App() {
             health={health}
             counts={documentsState.counts}
             documentsError={documentsState.error}
+            systemStatus={systemStatus}
           />
         </div>
       </header>

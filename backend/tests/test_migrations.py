@@ -131,10 +131,12 @@ def test_ac17_migrates_pre_slice_b_database_without_data_loss_and_is_idempotent(
             }
         ]
         doc_cols = [
-            (r["id"], r["name"], r["collection_id"])
-            for r in conn.execute("SELECT id, name, collection_id FROM documents ORDER BY id")
+            (r["id"], r["name"], r["collection_id"], r["indexed_at"])
+            for r in conn.execute(
+                "SELECT id, name, collection_id, indexed_at FROM documents ORDER BY id"
+            )
         ]
-        assert doc_cols == [(1, "contratto.pdf", 1), (2, "scansione.pdf", 1)]
+        assert doc_cols == [(1, "contratto.pdf", 1, None), (2, "scansione.pdf", 1, None)]
 
         conv = conn.execute("SELECT id, title, collection_id FROM conversations").fetchone()
         assert (conv["id"], conv["title"], conv["collection_id"]) == (

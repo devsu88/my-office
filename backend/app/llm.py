@@ -1,5 +1,6 @@
 import json
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Literal, Protocol
 
 import httpx
@@ -43,6 +44,22 @@ class _LlamaServer:
             return self._client.get("/health", timeout=HEALTH_TIMEOUT).status_code == 200
         except httpx.HTTPError:
             return False
+
+    def model_name(self) -> str | None:
+        """Read the loaded model name from llama-server's OpenAI-compatible /v1/models endpoint."""
+        try:
+            response = self._client.get("/v1/models", timeout=HEALTH_TIMEOUT)
+            if response.status_code != 200:
+                return None
+            data = response.json().get("data")
+            if isinstance(data, list) and data:
+                model_id = data[0].get("id")
+                if isinstance(model_id, str) and model_id.strip():
+                    # llama-server often reports a file path: expose only the base name.
+                    return Path(model_id.strip()).name
+        except (httpx.HTTPError, ValueError, TypeError, AttributeError):
+            return None
+        return None
 
 
 class LlamaEmbedder(_LlamaServer):

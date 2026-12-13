@@ -4,7 +4,7 @@ from pathlib import Path
 import sqlite_vec
 
 EMBED_DIM = 1024
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 DEFAULT_COLLECTION_ID = 1
 DEFAULT_COLLECTION_NAME = "Generale"
 MESSAGE_KINDS = (
@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS documents (
     error         TEXT,
     pages         INTEGER,
     created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+    indexed_at    TEXT,
     collection_id INTEGER NOT NULL DEFAULT {DEFAULT_COLLECTION_ID} REFERENCES collections(id)
 );
 
@@ -162,6 +163,14 @@ def _migrate_v2_message_kind(conn: sqlite3.Connection) -> None:
         conn.execute("PRAGMA user_version = 2")
 
 
+def _migrate_v3_indexed_at(conn: sqlite3.Connection) -> None:
+    """B5: additive nullable indexed_at timestamp on documents."""
+    with conn:
+        if "indexed_at" not in _table_columns(conn, "documents"):
+            conn.execute("ALTER TABLE documents ADD COLUMN indexed_at TEXT")
+        conn.execute("PRAGMA user_version = 3")
+
+
 def connect(path: Path) -> sqlite3.Connection:
     # check_same_thread=False: FastAPI may open a request's connection and use it on different
     # threadpool threads; each connection is still used by one request or task at a time.
@@ -182,3 +191,5 @@ def init_schema(conn: sqlite3.Connection) -> None:
         _migrate_v1_collections(conn)
     if version < 2:
         _migrate_v2_message_kind(conn)
+    if version < 3:
+        _migrate_v3_indexed_at(conn)

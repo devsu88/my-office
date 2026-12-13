@@ -1,11 +1,32 @@
 import ipaddress
 import os
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
 # The production build of the SPA (`npm run build`), served by the backend when present.
 DEFAULT_STATIC_DIR = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+_PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
+
+
+def _read_app_version() -> str:
+    try:
+        data = tomllib.loads(_PYPROJECT.read_text(encoding="utf-8"))
+        version = data.get("project", {}).get("version")
+        if isinstance(version, str) and version.strip():
+            return version.strip()
+    except OSError:
+        pass
+    return "0.1.0"
+
+
+APP_VERSION = _read_app_version()
+
+
+def _optional_env(name: str) -> str | None:
+    raw = os.environ.get(name, "").strip()
+    return raw or None
 
 
 def is_loopback_url(url: str) -> bool:
@@ -27,6 +48,9 @@ class Settings:
     embed_url: str
     chat_url: str = "http://127.0.0.1:8081"
     static_dir: Path = DEFAULT_STATIC_DIR
+    chat_model: str | None = None
+    embedding_model: str | None = None
+    version: str = APP_VERSION
 
     def __post_init__(self) -> None:
         # NFR-1: the backend only ever talks to llama-servers on this machine.
@@ -50,4 +74,6 @@ class Settings:
             data_dir=Path(os.environ.get("DATA_DIR", "~/.local/share/my-office")).expanduser(),
             embed_url=os.environ.get("EMBED_URL", "http://127.0.0.1:8082"),
             chat_url=os.environ.get("CHAT_URL", "http://127.0.0.1:8081"),
+            chat_model=_optional_env("CHAT_MODEL"),
+            embedding_model=_optional_env("EMBED_MODEL"),
         )

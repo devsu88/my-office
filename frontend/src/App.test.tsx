@@ -28,6 +28,13 @@ const DOCS = [
 
 const baseResponses: Record<string, unknown> = {
   '/api/health': { status: 'ok', chat: true, embeddings: true },
+  '/api/status': {
+    chat_model: 'Qwen3.5-4B-Q4_K_M.gguf',
+    embedding_model: 'Qwen3-Embedding-0.6B-Q8_0.gguf',
+    documents: { ready: 1, processing: 0, failed: 1 },
+    last_indexed_at: '2026-12-13T09:00:00.000Z',
+    version: '0.1.0',
+  },
   '/api/documents': DOCS,
   '/api/conversations': [
     { id: 1, title: 'Quanto devo pagare?', created_at: '', updated_at: '' },
