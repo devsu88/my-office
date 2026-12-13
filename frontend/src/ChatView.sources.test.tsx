@@ -467,3 +467,112 @@ it('traps Tab focus while open and returns focus to the triggering citation on E
   expect(screen.queryByRole('dialog', { name: strings.citedSource })).toBeNull()
   expect(document.activeElement).toBe(card)
 })
+
+it('isolates post-final highlights and out-of-order list refreshes across rapid consecutive questions (MO-09)', async () => {
+  const { act } = await import('@testing-library/react')
+  const q1Final = {
+    id: 101,
+    role: 'assistant',
+    kind: 'answer',
+    content: 'Prima risposta [1].',
+    citations: [cite(1, 'nuovo.pdf', 1, PASSAGE)],
+  }
+  const q2Final = {
+    id: 102,
+    role: 'assistant',
+    kind: 'answer',
+    content: 'Seconda risposta [1].',
+    citations: [cite(1, 'altro.pdf', 1, 'Altro estratto.')],
+  }
+  let q1Controller!: ReadableStreamDefaultController<Uint8Array>
+  let releaseQ1List: () => void = () => {}
+  let postCount = 0
+  let listCount = 0
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/conversations' && !init?.method) {
+        listCount++
+        if (listCount === 1) {
+          return Response.json([{ id: 1, title: 'Contratto', created_at: '', updated_at: '' }])
+        }
+        if (listCount === 2) {
+          // Slow stale refresh triggered by Q1's final
+          await new Promise<void>((resolve) => {
+            releaseQ1List = resolve
+          })
+          return Response.json([{ id: 1, title: 'Titolo Q1 stale', created_at: '', updated_at: '' }])
+        }
+        return Response.json([{ id: 1, title: 'Titolo Q2 fresco', created_at: '', updated_at: '' }])
+      }
+      if (url === '/api/conversations/1') {
+        return Response.json({
+          id: 1,
+          title: 'Contratto',
+          created_at: '',
+          updated_at: '',
+          messages: TWO_ANSWERS,
+        })
+      }
+      if (url === '/api/conversations/1/messages') {
+        postCount++
+        if (postCount === 1) {
+          const body = new ReadableStream<Uint8Array>({
+            start(c) {
+              q1Controller = c
+              c.enqueue(new TextEncoder().encode(`event: final\ndata: ${JSON.stringify(q1Final)}\n\n`))
+            },
+          })
+          return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })
+        }
+        const sse = `event: final\ndata: ${JSON.stringify(q2Final)}\n\n`
+        return new Response(sse, { headers: { 'Content-Type': 'text/event-stream' } })
+      }
+      return Response.json({})
+    }),
+  )
+
+  await openConversation()
+
+  // Send Q1 (final arrives, highlights stream stays open)
+  fireEvent.change(screen.getByLabelText(strings.questionLabel), { target: { value: 'Domanda 1?' } })
+  fireEvent.click(screen.getByRole('button', { name: strings.send }))
+  await screen.findByText(/Prima risposta/)
+
+  // Send Q2 immediately while Q1's highlights and refreshList are still in flight.
+  fireEvent.change(screen.getByLabelText(strings.questionLabel), { target: { value: 'Domanda 2?' } })
+  fireEvent.click(screen.getByRole('button', { name: strings.send }))
+  await screen.findByText(/Seconda risposta/)
+
+  // Late Q1 highlights arrive for message 101, then Q1's slow list refresh resolves AFTER Q2's.
+  await act(async () => {
+    q1Controller.enqueue(
+      new TextEncoder().encode(
+        `event: highlights\ndata: ${JSON.stringify({ message_id: 101, spans: { '1': [RECESSO] } })}\n\n`,
+      ),
+    )
+    q1Controller.close()
+  })
+  await act(async () => {
+    releaseQ1List()
+  })
+
+  // Q1's citation has Q1's highlights, Q2's citation is untouched, and Q2's fresher list title wins.
+  const q1Cite = screen.getByRole('button', { name: strings.openCitationLabel(1, 'nuovo.pdf', 1) })
+  fireEvent.click(q1Cite)
+  expect(getSourceDrawer().querySelector('mark')?.textContent).toBe(
+    'Art. 4 - Recesso. Preavviso di 90 giorni.',
+  )
+  fireEvent.keyDown(document, { key: 'Escape' })
+
+  const q2Cite = screen.getByRole('button', { name: strings.openCitationLabel(1, 'altro.pdf', 1) })
+  fireEvent.click(q2Cite)
+  expect(getSourceDrawer().querySelectorAll('mark')).toHaveLength(0)
+  fireEvent.keyDown(document, { key: 'Escape' })
+
+  openConversationDrawer()
+  const drawer = screen.getByRole('dialog', { name: strings.conversationsLabel })
+  expect(await within(drawer).findByRole('button', { name: 'Titolo Q2 fresco' })).toBeTruthy()
+  expect(within(drawer).queryByRole('button', { name: 'Titolo Q1 stale' })).toBeNull()
+})
