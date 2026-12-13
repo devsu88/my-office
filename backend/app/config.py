@@ -42,6 +42,56 @@ def is_loopback_url(url: str) -> bool:
         return False
 
 
+def is_loopback_host(raw_host: str) -> bool:
+    """True when an HTTP Host header names only a loopback host (with optional valid port)."""
+    host = raw_host.strip()
+    if not host or any(ch.isspace() for ch in host) or any(ch in host for ch in "/@?#"):
+        return False
+    try:
+        parts = urlsplit(f"http://{host}")
+        _ = parts.port
+    except ValueError:
+        return False
+    hostname = parts.hostname or ""
+    if not hostname or parts.username is not None or parts.password is not None:
+        return False
+    if parts.path or parts.query or parts.fragment:
+        return False
+    if hostname == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(hostname).is_loopback
+    except ValueError:
+        return False
+
+
+def is_loopback_origin(origin: str) -> bool:
+    """True when an HTTP Origin header is a valid http(s) loopback origin."""
+    raw = origin.strip()
+    if not raw or raw.lower() == "null" or any(ch.isspace() for ch in raw):
+        return False
+    try:
+        parts = urlsplit(raw)
+        _ = parts.port
+    except ValueError:
+        return False
+    if parts.scheme not in {"http", "https"}:
+        return False
+    if parts.username is not None or parts.password is not None:
+        return False
+    if parts.path or parts.query or parts.fragment:
+        return False
+    hostname = parts.hostname or ""
+    if not hostname:
+        return False
+    if hostname == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(hostname).is_loopback
+    except ValueError:
+        return False
+
+
 @dataclass(frozen=True)
 class Settings:
     data_dir: Path

@@ -10,8 +10,8 @@ from contextlib import asynccontextmanager
 from typing import Annotated
 
 import httpx
-from fastapi import Body, Depends, FastAPI, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi import Body, Depends, FastAPI, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StringConstraints
 
@@ -26,7 +26,7 @@ from app import (
     library,
     search,
 )
-from app.config import Settings
+from app.config import Settings, is_loopback_host, is_loopback_origin, is_loopback_url
 from app.llm import CancelToken, ChatModel, Embedder, LlamaChat, LlamaEmbedder, model_error_message
 
 log = logging.getLogger(__name__)
@@ -83,6 +83,47 @@ def create_app(
         worker.stop()
 
     app = FastAPI(title="my-office", lifespan=lifespan)
+
+    @app.middleware("http")
+    async def enforce_local_only_requests(request: Request, call_next):
+        """MO-01: reject DNS rebinding (non-loopback Host) and cross-origin browser requests."""
+        host = request.headers.get("host", "")
+        is_testclient = request.client is not None and request.client.host == "testclient"
+        host_ok = is_loopback_host(host) or (is_testclient and host.lower() == "testserver")
+        if not host_ok:
+            return JSONResponse(
+                {"detail": "Richiesta non consentita da origine o host esterno."}, status_code=403
+            )
+        origin = request.headers.get("origin")
+        if origin is not None and not is_loopback_origin(origin):
+            return JSONResponse(
+                {"detail": "Richiesta non consentita da origine o host esterno."}, status_code=403
+            )
+        sec_fetch_site = request.headers.get("sec-fetch-site")
+        if (
+            sec_fetch_site is not None
+            and sec_fetch_site.strip().lower() == "cross-site"
+            and (
+                request.url.path.startswith("/api/")
+                or request.method not in {"GET", "HEAD", "OPTIONS"}
+            )
+        ):
+            return JSONResponse(
+                {"detail": "Richiesta non consentita da origine o host esterno."},
+                status_code=403,
+            )
+        referer = request.headers.get("referer")
+        if referer is not None and request.url.path.startswith("/api/"):
+            referer_ok = is_loopback_url(referer) or (
+                is_testclient and referer.startswith("http://testserver")
+            )
+            if not referer_ok:
+                return JSONResponse(
+                    {"detail": "Richiesta non consentita da origine o host esterno."},
+                    status_code=403,
+                )
+        return await call_next(request)
+
     app.state.ingest_worker = worker
     active_streams: dict[int, set[CancelToken]] = {}
     active_streams_lock = threading.Lock()
