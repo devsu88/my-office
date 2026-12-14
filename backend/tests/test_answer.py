@@ -1,12 +1,15 @@
 import json
+from datetime import date
 
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 
 from app import answer
 from app.llm import LlamaChat
+from app.main import create_app
 from app.search import Hit
-from tests.conftest import ScriptedChat
+from tests.conftest import ScriptedChat, upload_and_wait
 
 
 def hits(n: int = 6) -> list[Hit]:
@@ -148,3 +151,48 @@ def test_llama_chat_streams_content_deltas_with_thinking_disabled():
 )
 def test_markdown_formatting_is_removed_from_the_final_answer(raw, expected):
     assert answer.finalize(raw, hits()).text == (expected or raw)
+
+
+# --- current-date anchoring (D8) ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("day", "expected"),
+    [
+        (date(2026, 12, 14), "lunedì 14 dicembre 2026"),
+        (date(2027, 1, 3), "domenica 3 gennaio 2027"),
+        (date(2026, 5, 1), "venerdì 1 maggio 2026"),
+    ],
+)
+def test_format_italian_date_uses_italian_weekday_and_month_independent_of_os_locale(day, expected):
+    assert answer.format_italian_date(day) == expected
+
+
+def test_build_messages_injects_and_updates_non_citable_current_date():
+    msg_dec = answer.build_messages("La fattura è scaduta?", hits(2), today=date(2026, 12, 14))
+    sys_dec = msg_dec[0]["content"]
+    assert "lunedì 14 dicembre 2026" in sys_dec
+    assert "non è una fonte citabile" in sys_dec.lower()
+
+    msg_jan = answer.build_messages("La fattura è scaduta?", hits(2), today=date(2027, 1, 5))
+    sys_jan = msg_jan[0]["content"]
+    assert "martedì 5 gennaio 2027" in sys_jan
+    assert "lunedì 14 dicembre 2026" not in sys_jan
+
+
+def test_app_injects_today_fn_and_rejects_uncited_date_only_reply(settings, embedder):
+    from tests.test_conversations import ask
+
+    chat = ScriptedChat("Oggi è lunedì 14 dicembre 2026.")
+    with TestClient(
+        create_app(settings, embedder, chat, today_fn=lambda: date(2026, 12, 14))
+    ) as client:
+        upload_and_wait(client, "fattura.txt", b"Fattura n. 1 del 12/03/2026, scadenza 30 giorni.")
+        conv_id = client.post("/api/conversations").json()["id"]
+        events = ask(client, conv_id, "Che giorno è oggi?")
+
+    assert "lunedì 14 dicembre 2026" in chat.calls[0][0]["content"]
+    final_msg = events[-1][1]
+    assert final_msg["kind"] == "no_answer"
+    assert final_msg["content"] == answer.NO_ANSWER
+    assert final_msg["citations"] == []
