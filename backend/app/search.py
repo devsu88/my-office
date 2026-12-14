@@ -111,29 +111,35 @@ def vector_search(
         return []
     [vector] = vectors
     query_blob = sqlite_vec.serialize_float32(vector)
-    # sqlite-vec's vec0 MATCH applies `k = ?` before arbitrary WHERE filters, which would drop
-    # matches in a small collection when another collection holds closer distractors. Joining
-    # through chunks/documents and ordering by vec_distance_L2 computes exact distances strictly
-    # inside the eligible `ready` documents.
+    # Use sqlite-vec's native partition key (collection_id) + metadata filter (is_ready = 1)
+    # inside a MATERIALIZED KNN CTE, then join back to chunks/documents as a defensive guard.
     if scope is ALL_COLLECTIONS:
         rows = conn.execute(
-            "SELECT c.id "
-            "FROM chunks c "
+            "WITH knn AS MATERIALIZED ("
+            "SELECT rowid, distance FROM chunks_vec "
+            "WHERE embedding MATCH ? AND is_ready = 1 AND k = ?"
+            ") "
+            "SELECT knn.rowid "
+            "FROM knn "
+            "JOIN chunks c ON c.id = knn.rowid "
             "JOIN documents d ON d.id = c.document_id "
-            "JOIN chunks_vec v ON v.rowid = c.id "
             "WHERE d.status = 'ready' "
-            "ORDER BY vec_distance_L2(v.embedding, ?) LIMIT ?",
+            "ORDER BY knn.distance, knn.rowid",
             (query_blob, TOP_K_EACH),
         )
     else:
         rows = conn.execute(
-            "SELECT c.id "
-            "FROM chunks c "
+            "WITH knn AS MATERIALIZED ("
+            "SELECT rowid, distance FROM chunks_vec "
+            "WHERE embedding MATCH ? AND collection_id = ? AND is_ready = 1 AND k = ?"
+            ") "
+            "SELECT knn.rowid "
+            "FROM knn "
+            "JOIN chunks c ON c.id = knn.rowid "
             "JOIN documents d ON d.id = c.document_id "
-            "JOIN chunks_vec v ON v.rowid = c.id "
             "WHERE d.status = 'ready' AND d.collection_id = ? "
-            "ORDER BY vec_distance_L2(v.embedding, ?) LIMIT ?",
-            (scope, query_blob, TOP_K_EACH),
+            "ORDER BY knn.distance, knn.rowid",
+            (query_blob, scope, TOP_K_EACH, scope),
         )
     return [row[0] for row in rows]
 

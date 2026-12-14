@@ -135,8 +135,13 @@ def test_ac20_retry_failed_document_reindexes_cleanly_without_duplicates(setting
                     (doc_id,),
                 )
                 conn.execute(
-                    "INSERT INTO chunks_vec (rowid, embedding) VALUES (?, ?)",
-                    (cur.lastrowid, sqlite_vec.serialize_float32([0.0] * db.EMBED_DIM)),
+                    "INSERT INTO chunks_vec (rowid, collection_id, is_ready, embedding) "
+                    "VALUES (?, ?, 0, ?)",
+                    (
+                        cur.lastrowid,
+                        db.DEFAULT_COLLECTION_ID,
+                        sqlite_vec.serialize_float32([0.0] * db.EMBED_DIM),
+                    ),
                 )
         finally:
             conn.close()

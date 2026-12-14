@@ -4,13 +4,24 @@ Ticket: MO-18. Run from ``backend/``::
 
     uv run python ../scripts/benchmark_search.py
 
-Measured on this workstation (sandboxed Python, 2026-12-13, 5 collections, 10 runs/scale):
+Measured on this workstation (sandboxed Python, 2026-12-14, 5 collections, 10 runs; 50k: 5 runs):
+Before (linear O(N) JOIN scan):
 - 500 chunks:   col_vec p50/p95 = 4.49/4.92 ms,     all_vec = 19.29/21.02 ms,
                 col_hyb p50/p95 = 5.64/5.98 ms,     leaks = 0, rss = 49.4 MB
 - 2000 chunks:  col_vec p50/p95 = 153.47/163.76 ms, all_vec = 774.02/823.88 ms,
                 col_hyb p50/p95 = 159.40/192.15 ms, leaks = 0, rss = 109.6 MB
 - 10000 chunks: col_vec p50/p95 = 766.85/784.60 ms, all_vec = 3848.33/3937.00 ms,
                 col_hyb p50/p95 = 783.50/798.36 ms, leaks = 0, rss = 429.6 MB
+
+After (MO-18 partitioned sqlite-vec `collection_id` + `is_ready`, `WITH knn AS MATERIALIZED`):
+- 500 chunks:   col_vec p50/p95 = 1.87/3.42 ms,     all_vec = 8.25/9.94 ms,
+                col_hyb p50/p95 = 3.01/3.34 ms,     leaks = 0, rss = 49.4 MB
+- 2000 chunks:  col_vec p50/p95 = 2.19/2.69 ms,     all_vec = 9.67/10.61 ms,
+                col_hyb p50/p95 = 5.58/6.10 ms,     leaks = 0, rss = 52.5 MB
+- 10000 chunks: col_vec p50/p95 = 5.26/6.00 ms,     all_vec = 25.31/31.44 ms,
+                col_hyb p50/p95 = 19.88/22.03 ms,   leaks = 0, rss = 52.7 MB
+- 50000 chunks: col_vec p50/p95 = 25.28/31.87 ms,   all_vec = 126.29/170.16 ms,
+                col_hyb p50/p95 = 99.44/119.84 ms,  leaks = 0, rss = 51.0 MB
 """
 
 from __future__ import annotations
@@ -100,24 +111,29 @@ def populate_chunks(
         )
         doc_ids.append((int(cur.lastrowid), cid))
 
-    texts = [
-        f"articolo {i} contratto fornitura fattura riunione progetto alpha beta"
-        for i in range(total_chunks)
-    ]
-    vectors = embedder.embed(texts)
+    batch_size = 256
     with conn:
-        for i, (text, vec) in enumerate(zip(texts, vectors, strict=True)):
-            doc_id, _cid = doc_ids[i % len(doc_ids)]
-            cur = conn.execute(
-                "INSERT INTO chunks (document_id, page, ord, text) VALUES (?, ?, ?, ?)",
-                (doc_id, (i % 10) + 1, i, text),
-            )
-            chunk_id = int(cur.lastrowid)
-            conn.execute("INSERT INTO chunks_fts (rowid, text) VALUES (?, ?)", (chunk_id, text))
-            conn.execute(
-                "INSERT INTO chunks_vec (rowid, embedding) VALUES (?, ?)",
-                (chunk_id, sqlite_vec.serialize_float32(vec)),
-            )
+        for start in range(0, total_chunks, batch_size):
+            end = min(start + batch_size, total_chunks)
+            texts = [
+                f"articolo {i} contratto fornitura fattura riunione progetto alpha beta"
+                for i in range(start, end)
+            ]
+            vectors = embedder.embed(texts)
+            for offset, (text, vec) in enumerate(zip(texts, vectors, strict=True)):
+                i = start + offset
+                doc_id, cid = doc_ids[i % len(doc_ids)]
+                cur = conn.execute(
+                    "INSERT INTO chunks (document_id, page, ord, text) VALUES (?, ?, ?, ?)",
+                    (doc_id, (i % 10) + 1, i, text),
+                )
+                chunk_id = int(cur.lastrowid)
+                conn.execute("INSERT INTO chunks_fts (rowid, text) VALUES (?, ?)", (chunk_id, text))
+                conn.execute(
+                    "INSERT INTO chunks_vec (rowid, collection_id, is_ready, embedding) "
+                    "VALUES (?, ?, 1, ?)",
+                    (chunk_id, cid, sqlite_vec.serialize_float32(vec)),
+                )
     return collection_ids
 
 

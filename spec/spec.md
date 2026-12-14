@@ -237,6 +237,17 @@ React + Vite + TypeScript, llama.cpp `llama-server` built with CUDA.
   keyboard navigation with focus trap / `inert` / focus return on drawers and dialogs,
   `prefers-reduced-motion` support, 200% zoom usability, 390 px mobile viewport without horizontal
   scroll or composer overlap, and verified zero external network requests at runtime.
+- **NFR-8 Vector search scaling (MO-18, 2026-12-14).** `chunks_vec` (`SCHEMA_VERSION = 6`) uses
+  `sqlite-vec` native partitioning (`collection_id integer partition key, is_ready integer,
+  embedding float[1024]`) queried via `WITH knn AS MATERIALIZED (...)` and joined defensively to
+  `chunks`/`documents`. Target: scoped `vector_search` p50 `< 50 ms` at `10,000` chunks with `0`
+  cross-collection leaks and exact top-k L2 equivalence (`recall@k = 1.0`). Measured on workstation
+  (5 collections, `scripts/benchmark_search.py`): `500` chunks `1.87 ms` (`49.4 MB` RSS), `2,000`
+  chunks `2.19 ms` (`52.5 MB`), `10,000` chunks `5.26 ms` (`52.7 MB`), `50,000` chunks `25.28 ms`
+  (`51.0 MB`), `0` leaks. Trade-off: `sqlite-vec` forbids `UPDATE` on partition keys, so moving a
+  document or deleting a collection atomically deletes and re-inserts its vector rows (`~3.6 s`
+  for `2,000` chunks); beyond `~50,000` chunks in a single collection, switch to int8/binary
+  quantized vectors in `sqlite-vec` or an approximate index.
 
 ## 7. Acceptance criteria
 

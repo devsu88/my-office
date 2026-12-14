@@ -119,6 +119,8 @@ def move_document(conn: sqlite3.Connection, doc_id: int, collection_id: int) -> 
                 "UPDATE documents SET collection_id = ? WHERE id = ?",
                 (collection_id, doc_id),
             ).rowcount
+            if updated:
+                db.repartition_document_vectors(conn, doc_id, collection_id)
             return get_document(conn, doc_id) if updated else None
     except sqlite3.IntegrityError as exc:
         if collections.is_fk_error(exc):
@@ -408,12 +410,13 @@ def _process(conn: sqlite3.Connection, files_dir: Path, doc_id: int, embedder: E
         vectors = embed_all(embedder, [chunk for _, chunk in chunks])
         with conn:
             still_current = conn.execute(
-                "SELECT 1 FROM documents WHERE id = ? AND status = 'processing' "
+                "SELECT collection_id FROM documents WHERE id = ? AND status = 'processing' "
                 "AND ingest_attempt = ?",
                 (doc_id, attempt),
             ).fetchone()
             if still_current is None:
                 return  # deleted, recovered, or superseded while embedding
+            doc_collection_id = int(still_current["collection_id"])
             conn.execute("DELETE FROM chunks WHERE document_id = ?", (doc_id,))
             for ord_, ((page, chunk), vector) in enumerate(zip(chunks, vectors, strict=True)):
                 cursor = conn.execute(
@@ -421,8 +424,9 @@ def _process(conn: sqlite3.Connection, files_dir: Path, doc_id: int, embedder: E
                     (doc_id, page, ord_, chunk),
                 )
                 conn.execute(
-                    "INSERT INTO chunks_vec (rowid, embedding) VALUES (?, ?)",
-                    (cursor.lastrowid, sqlite_vec.serialize_float32(vector)),
+                    "INSERT INTO chunks_vec (rowid, collection_id, is_ready, embedding) "
+                    "VALUES (?, ?, 1, ?)",
+                    (cursor.lastrowid, doc_collection_id, sqlite_vec.serialize_float32(vector)),
                 )
             conn.execute(
                 "UPDATE documents SET status = 'ready', stage = 'done', error = NULL, pages = ?, "

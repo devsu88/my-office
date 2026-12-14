@@ -3,6 +3,7 @@
 import sqlite3
 import unicodedata
 
+from app import db
 from app.db import DEFAULT_COLLECTION_ID
 
 MAX_COLLECTION_NAME = 80
@@ -138,6 +139,7 @@ def delete(conn: sqlite3.Connection, collection_id: int) -> None:
         raise CollectionError(409, DEFAULT_DELETE_ERROR)
     fallback = default_id(conn)
     with conn:
+        db.repartition_collection_vectors(conn, collection_id, fallback)
         conn.execute(
             "UPDATE documents SET collection_id = ? WHERE collection_id = ?",
             (fallback, collection_id),

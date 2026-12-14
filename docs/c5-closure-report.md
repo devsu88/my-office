@@ -85,10 +85,16 @@ Measured via `scripts/measure_dates.py --runs 3` (`Qwen3.5-4B-Q4_K_M.gguf`, fres
 
 ### 2.6 Vector Search Scaling Benchmark (`MO-18`)
 
-Measured via `scripts/benchmark_search.py` (5 collections, 10 queries/scale, `EMBED_DIM=1024`):
-- **500 chunks:** scoped `vector_search` p50/p95 = `4.49 / 4.92 ms`, all-collections = `19.29 / 21.02 ms`, scoped hybrid `search` = `5.64 / 5.98 ms`, `0` cross-collection leaks, RSS `49.4 MB`.
-- **2,000 chunks:** scoped `vector_search` p50/p95 = `153.47 / 163.76 ms`, all-collections = `774.02 / 823.88 ms`, scoped hybrid `search` = `159.40 / 192.15 ms`, `0` leaks, RSS `109.6 MB`.
-- **10,000 chunks:** scoped `vector_search` p50/p95 = `766.85 / 784.60 ms`, all-collections = `3848.33 / 3937.00 ms`, scoped hybrid `search` = `783.50 / 798.36 ms`, `0` leaks, RSS `429.6 MB`.
+Measured via `scripts/benchmark_search.py` (5 collections, 10 queries/scale at `500–10,000`, 5 queries at `50,000`, `EMBED_DIM=1024`):
+
+| Chunks | Scoped `vector_search` p50/p95 (Before → After) | All-collections `vector_search` p50 | Scoped hybrid `search` p50 | Leaks | Peak RSS |
+| ---: | :---: | :---: | :---: | :---: | :---: |
+| `500` | `4.49 / 4.92 ms` → `1.87 / 3.42 ms` | `19.29` → `8.25 ms` | `5.64` → `3.01 ms` | `0` | `49.4 MB` |
+| `2,000` | `153.47 / 163.76 ms` → `2.19 / 2.69 ms` | `774.02` → `9.67 ms` | `159.40` → `5.58 ms` | `0` | `52.5 MB` |
+| `10,000` | `766.85 / 784.60 ms` → `5.26 / 6.00 ms` | `3848.33` → `25.31 ms` | `783.50` → `19.88 ms` | `0` | `52.7 MB` |
+| `50,000` | `—` → `25.28 / 31.87 ms` | `126.29 ms` | `99.44 ms` | `0` | `51.0 MB` |
+
+Strategy: `sqlite-vec` partitioned `chunks_vec` (`collection_id integer partition key, is_ready integer`) queried via `WITH knn AS MATERIALIZED (...)`, exact L2 equivalence (`recall@k = 1.0`), no in-RAM embedding matrix.
 
 ## 3. Remaining Unverified Environments
 

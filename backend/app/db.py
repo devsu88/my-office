@@ -4,7 +4,7 @@ from pathlib import Path
 import sqlite_vec
 
 EMBED_DIM = 1024
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 DEFAULT_COLLECTION_ID = 1
 DEFAULT_COLLECTION_NAME = "Generale"
 DOCUMENT_STAGES = ("queued", "reading", "indexing", "done", "error")
@@ -59,7 +59,11 @@ CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
     tokenize = 'unicode61 remove_diacritics 2'
 );
 
-CREATE VIRTUAL TABLE IF NOT EXISTS chunks_vec USING vec0(embedding float[{EMBED_DIM}]);
+CREATE VIRTUAL TABLE IF NOT EXISTS chunks_vec USING vec0(
+    collection_id integer partition key,
+    is_ready integer,
+    embedding float[{EMBED_DIM}]
+);
 
 CREATE TABLE IF NOT EXISTS conversations (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -198,6 +202,85 @@ def _migrate_v5_ingest_attempt(conn: sqlite3.Connection) -> None:
         conn.execute("PRAGMA user_version = 5")
 
 
+def _migrate_v6_partitioned_vec(conn: sqlite3.Connection) -> None:
+    """MO-18: rebuild chunks_vec with collection_id partition key and is_ready metadata."""
+    with conn:
+        if "collection_id" not in _table_columns(conn, "chunks_vec"):
+            conn.execute(
+                "CREATE TEMP TABLE _vec_v6 ("
+                "id INTEGER PRIMARY KEY, "
+                "collection_id INTEGER NOT NULL, "
+                "is_ready INTEGER NOT NULL, "
+                "embedding BLOB NOT NULL)"
+            )
+            conn.execute(
+                "INSERT INTO _vec_v6 (id, collection_id, is_ready, embedding) "
+                "SELECT v.rowid, d.collection_id, "
+                "CASE WHEN d.status = 'ready' THEN 1 ELSE 0 END, v.embedding "
+                "FROM chunks_vec v "
+                "JOIN chunks c ON c.id = v.rowid "
+                "JOIN documents d ON d.id = c.document_id"
+            )
+            conn.execute("DROP TABLE chunks_vec")
+            conn.execute(
+                f"CREATE VIRTUAL TABLE chunks_vec USING vec0("
+                f"collection_id integer partition key, "
+                f"is_ready integer, "
+                f"embedding float[{EMBED_DIM}])"
+            )
+            conn.execute(
+                "INSERT INTO chunks_vec (rowid, collection_id, is_ready, embedding) "
+                "SELECT id, collection_id, is_ready, embedding FROM _vec_v6"
+            )
+            conn.execute("DROP TABLE _vec_v6")
+        conn.execute("PRAGMA user_version = 6")
+
+
+def _repartition_rows(
+    conn: sqlite3.Connection, rows: list[sqlite3.Row], new_collection_id: int
+) -> None:
+    """Move vec0 rows to a new partition key (sqlite-vec forbids UPDATE on partition keys)."""
+    if not rows:
+        return
+    conn.executemany("DELETE FROM chunks_vec WHERE rowid = ?", [(int(r["id"]),) for r in rows])
+    conn.executemany(
+        "INSERT INTO chunks_vec (rowid, collection_id, is_ready, embedding) VALUES (?, ?, ?, ?)",
+        [(int(r["id"]), new_collection_id, int(r["is_ready"]), r["embedding"]) for r in rows],
+    )
+
+
+def repartition_document_vectors(
+    conn: sqlite3.Connection, doc_id: int, new_collection_id: int
+) -> None:
+    """Synchronize chunks_vec partition_id when a document moves between collections."""
+    rows = conn.execute(
+        "SELECT v.rowid AS id, v.embedding, "
+        "CASE WHEN d.status = 'ready' THEN 1 ELSE 0 END AS is_ready "
+        "FROM chunks c "
+        "JOIN documents d ON d.id = c.document_id "
+        "JOIN chunks_vec v ON v.rowid = c.id "
+        "WHERE c.document_id = ?",
+        (doc_id,),
+    ).fetchall()
+    _repartition_rows(conn, rows, new_collection_id)
+
+
+def repartition_collection_vectors(
+    conn: sqlite3.Connection, old_collection_id: int, new_collection_id: int
+) -> None:
+    """Synchronize chunks_vec partition_id when a collection is deleted and merged."""
+    rows = conn.execute(
+        "SELECT v.rowid AS id, v.embedding, "
+        "CASE WHEN d.status = 'ready' THEN 1 ELSE 0 END AS is_ready "
+        "FROM chunks_vec v "
+        "JOIN chunks c ON c.id = v.rowid "
+        "JOIN documents d ON d.id = c.document_id "
+        "WHERE d.collection_id = ?",
+        (old_collection_id,),
+    ).fetchall()
+    _repartition_rows(conn, rows, new_collection_id)
+
+
 def connect(path: Path) -> sqlite3.Connection:
     # check_same_thread=False: FastAPI may open a request's connection and use it on different
     # threadpool threads; each connection is still used by one request or task at a time.
@@ -228,3 +311,5 @@ def init_schema(conn: sqlite3.Connection) -> None:
         _migrate_v4_document_stage(conn)
     if version < 5:
         _migrate_v5_ingest_attempt(conn)
+    if version < 6:
+        _migrate_v6_partitioned_vec(conn)
