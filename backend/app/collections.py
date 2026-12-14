@@ -1,6 +1,7 @@
 """Document collections: single collection per document and conversation (FR-26, Slice B)."""
 
 import sqlite3
+import unicodedata
 
 from app.db import DEFAULT_COLLECTION_ID
 
@@ -27,12 +28,24 @@ def is_fk_error(exc: sqlite3.IntegrityError) -> bool:
 
 
 def _clean_name(raw: str) -> str:
-    name = " ".join(raw.split()).strip()
+    name = unicodedata.normalize("NFC", " ".join(raw.split()).strip())
     if not name:
         raise CollectionError(422, EMPTY_NAME_ERROR)
     if len(name) > MAX_COLLECTION_NAME:
         raise CollectionError(422, TOO_LONG_NAME_ERROR)
     return name
+
+
+def _has_duplicate_name(
+    conn: sqlite3.Connection, name: str, *, exclude_id: int | None = None
+) -> bool:
+    target = name.casefold()
+    rows = conn.execute("SELECT id, name FROM collections").fetchall()
+    return any(
+        (exclude_id is None or int(row["id"]) != exclude_id)
+        and unicodedata.normalize("NFC", row["name"]).casefold() == target
+        for row in rows
+    )
 
 
 def default_id(conn: sqlite3.Connection) -> int:
@@ -80,6 +93,8 @@ def list_all(conn: sqlite3.Connection) -> list[dict]:
 
 def create(conn: sqlite3.Connection, raw_name: str) -> dict:
     name = _clean_name(raw_name)
+    if _has_duplicate_name(conn, name):
+        raise CollectionError(409, DUPLICATE_NAME_ERROR)
     try:
         with conn:
             col_id = conn.execute(
@@ -95,6 +110,8 @@ def create(conn: sqlite3.Connection, raw_name: str) -> dict:
 
 def rename(conn: sqlite3.Connection, collection_id: int, raw_name: str) -> dict:
     name = _clean_name(raw_name)
+    if _has_duplicate_name(conn, name, exclude_id=collection_id):
+        raise CollectionError(409, DUPLICATE_NAME_ERROR)
     try:
         with conn:
             updated = conn.execute(

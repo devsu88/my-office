@@ -3,7 +3,7 @@ import { strings } from './strings.it'
 import type { DocumentCounts } from './useDocuments'
 
 export type HealthState = Health | null | 'unreachable'
-export type LocalStatusTone = 'ok' | 'warn' | 'error' | 'loading'
+export type LocalStatusTone = 'ok' | 'idle' | 'warn' | 'error' | 'loading'
 
 export interface DerivedLocalStatus {
   tone: LocalStatusTone
@@ -88,6 +88,17 @@ export function deriveLocalStatus(
       assistantTitle: strings.statusAssistantActive,
       assistantDetail: strings.statusAssistantActiveDetail,
       searchState: strings.statusSearchReady,
+      degradedBanner: null,
+    }
+  }
+
+  if (counts.total === 0) {
+    return {
+      tone: 'idle',
+      badgeLabel: strings.statusBadgeEmpty,
+      assistantTitle: strings.statusAssistantActive,
+      assistantDetail: strings.statusAssistantActiveDetail,
+      searchState: strings.statusSearchEmpty,
       degradedBanner: null,
     }
   }

@@ -211,9 +211,13 @@ def connect(path: Path) -> sqlite3.Connection:
 
 
 def init_schema(conn: sqlite3.Connection) -> None:
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if version > SCHEMA_VERSION:
+        raise RuntimeError(
+            f"Database schema version {version} is newer than supported version {SCHEMA_VERSION}"
+        )
     conn.execute("PRAGMA journal_mode = WAL")
     conn.executescript(SCHEMA)
-    version = conn.execute("PRAGMA user_version").fetchone()[0]
     if version < 1:
         _migrate_v1_collections(conn)
     if version < 2:

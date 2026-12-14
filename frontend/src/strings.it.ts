@@ -11,6 +11,7 @@ export const strings = {
   // local status badge and panel (FR-21)
   statusPanelTitle: 'Stato del sistema locale',
   statusBadgeHealthy: '100% locale · nessun dato lascia questo computer',
+  statusBadgeEmpty: '100% locale · nessun documento',
   statusBadgeProcessing: '100% locale · preparazione documenti in corso',
   statusBadgeFailed: (n: number) =>
     n === 1
@@ -37,6 +38,7 @@ export const strings = {
   statusDocumentsSummary: (ready: number, processing: number, failed: number) =>
     `Documenti pronti: ${ready} · In preparazione: ${processing} · Con problemi: ${failed}`,
   statusSearchReady: 'Pronta',
+  statusSearchEmpty: 'In attesa del primo documento',
   statusSearchPreparing: 'In preparazione',
   statusSearchUnavailable: 'Non disponibile',
   backendDown:

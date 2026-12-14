@@ -13,10 +13,12 @@ _PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
 def _read_app_version() -> str:
     try:
         data = tomllib.loads(_PYPROJECT.read_text(encoding="utf-8"))
-        version = data.get("project", {}).get("version")
-        if isinstance(version, str) and version.strip():
-            return version.strip()
-    except OSError:
+        project = data.get("project")
+        if isinstance(project, dict):
+            version = project.get("version")
+            if isinstance(version, str) and version.strip():
+                return version.strip()
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
         pass
     return "0.1.0"
 

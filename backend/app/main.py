@@ -9,10 +9,11 @@ from contextlib import asynccontextmanager
 from typing import Annotated
 
 import httpx
-from fastapi import Body, Depends, FastAPI, Form, HTTPException, Request, UploadFile
+from fastapi import Body, Depends, FastAPI, Form, HTTPException, Query, Request, UploadFile
+from fastapi import Path as FastApiPath
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints
 
 from app import (
     addressee,
@@ -36,6 +37,12 @@ CONVERSATION_DELETED_ERROR = (
 )
 
 
+MAX_DB_ID = (1 << 63) - 1
+DbId = Annotated[int, FastApiPath(ge=1, le=MAX_DB_ID)]
+OptionalCollectionQuery = Annotated[int | None, Query(ge=1, le=MAX_DB_ID)]
+OptionalCollectionForm = Annotated[int | None, Form(ge=1, le=MAX_DB_ID)]
+
+
 class QuestionIn(BaseModel):
     question: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)
@@ -47,11 +54,11 @@ class CollectionIn(BaseModel):
 
 
 class DocumentUpdateIn(BaseModel):
-    collection_id: int
+    collection_id: int = Field(ge=1, le=MAX_DB_ID)
 
 
 class ConversationCreateIn(BaseModel):
-    collection_id: int | None = None
+    collection_id: int | None = Field(default=None, ge=1, le=MAX_DB_ID)
 
 
 def sse(event: str, data: object) -> str:
@@ -172,14 +179,14 @@ def create_app(
             raise HTTPException(exc.status_code, exc.message) from None
 
     @app.patch("/api/collections/{col_id}")
-    def rename_collection(col_id: int, body: CollectionIn, conn: Conn) -> dict:
+    def rename_collection(col_id: DbId, body: CollectionIn, conn: Conn) -> dict:
         try:
             return collections.rename(conn, col_id, body.name)
         except collections.CollectionError as exc:
             raise HTTPException(exc.status_code, exc.message) from None
 
     @app.delete("/api/collections/{col_id}", status_code=204)
-    def delete_collection(col_id: int, conn: Conn) -> None:
+    def delete_collection(col_id: DbId, conn: Conn) -> None:
         try:
             collections.delete(conn, col_id)
         except collections.CollectionError as exc:
@@ -188,14 +195,16 @@ def create_app(
     # --- documents ------------------------------------------------------------------------------
 
     @app.get("/api/documents")
-    def list_documents(conn: Conn, collection_id: int | None = None) -> list[dict]:
+    def list_documents(conn: Conn, collection_id: OptionalCollectionQuery = None) -> list[dict]:
+        if collection_id is not None and not collections.exists(conn, collection_id):
+            raise HTTPException(404, collections.NOT_FOUND_ERROR)
         return ingest.list_documents(conn, collection_id=collection_id)
 
     @app.post("/api/documents", status_code=202)
     def upload_document(
         file: UploadFile,
         conn: Conn,
-        collection_id: Annotated[int | None, Form()] = None,
+        collection_id: OptionalCollectionForm = None,
     ) -> dict:
         try:
             doc = ingest.store_upload(
@@ -207,7 +216,7 @@ def create_app(
         return doc
 
     @app.patch("/api/documents/{doc_id}")
-    def update_document(doc_id: int, body: DocumentUpdateIn, conn: Conn) -> dict:
+    def update_document(doc_id: DbId, body: DocumentUpdateIn, conn: Conn) -> dict:
         try:
             doc = ingest.move_document(conn, doc_id, body.collection_id)
         except collections.CollectionError as exc:
@@ -217,7 +226,7 @@ def create_app(
         return doc
 
     @app.post("/api/documents/{doc_id}/retry", status_code=202)
-    def retry_document(doc_id: int, conn: Conn) -> dict:
+    def retry_document(doc_id: DbId, conn: Conn) -> dict:
         try:
             doc = ingest.retry_document(conn, settings.files_dir, doc_id)
         except ingest.RetryRejected as exc:
@@ -226,12 +235,12 @@ def create_app(
         return doc
 
     @app.delete("/api/documents/{doc_id}", status_code=204)
-    def delete_document(doc_id: int, conn: Conn) -> None:
+    def delete_document(doc_id: DbId, conn: Conn) -> None:
         if not ingest.delete_document(conn, settings.files_dir, doc_id):
             raise HTTPException(404, "Documento non trovato")
 
     @app.get("/api/documents/{doc_id}/file")
-    def document_file(doc_id: int, conn: Conn) -> FileResponse:
+    def document_file(doc_id: DbId, conn: Conn) -> FileResponse:
         """NFR-2: files are looked up by document id only, never by a client-supplied path."""
         doc = ingest.get_document(conn, doc_id)
         path = ingest.file_path(settings.files_dir, doc_id, doc["mime"]) if doc else None
@@ -251,7 +260,9 @@ def create_app(
     # --- conversations --------------------------------------------------------------------------
 
     @app.get("/api/conversations")
-    def list_conversations(conn: Conn, collection_id: int | None = None) -> list[dict]:
+    def list_conversations(conn: Conn, collection_id: OptionalCollectionQuery = None) -> list[dict]:
+        if collection_id is not None and not collections.exists(conn, collection_id):
+            raise HTTPException(404, collections.NOT_FOUND_ERROR)
         return conversations.list_all(conn, collection_id=collection_id)
 
     @app.post("/api/conversations", status_code=201)
@@ -265,19 +276,19 @@ def create_app(
             raise HTTPException(exc.status_code, exc.message) from None
 
     @app.get("/api/conversations/{conv_id}")
-    def get_conversation(conv_id: int, conn: Conn) -> dict:
+    def get_conversation(conv_id: DbId, conn: Conn) -> dict:
         conversation = conversations.get(conn, conv_id)
         if conversation is None:
             raise HTTPException(404, "Conversazione non trovata")
         return conversation
 
     @app.delete("/api/conversations/{conv_id}", status_code=204)
-    def delete_conversation(conv_id: int, conn: Conn) -> None:
+    def delete_conversation(conv_id: DbId, conn: Conn) -> None:
         if not conversations.delete(conn, conv_id):
             raise HTTPException(404, "Conversazione non trovata")
 
     @app.post("/api/conversations/{conv_id}/stop", status_code=204)
-    def stop_generation(conv_id: int, conn: Conn) -> None:
+    def stop_generation(conv_id: DbId, conn: Conn) -> None:
         """C3 / FR-28: cancel any active generation stream on this conversation."""
         if not conversations.exists(conn, conv_id):
             raise HTTPException(404, "Conversazione non trovata")
@@ -287,7 +298,7 @@ def create_app(
             token.cancel()
 
     @app.post("/api/conversations/{conv_id}/messages")
-    def post_message(conv_id: int, body: QuestionIn, conn: Conn) -> StreamingResponse:
+    def post_message(conv_id: DbId, body: QuestionIn, conn: Conn) -> StreamingResponse:
         """Answer over SSE: `token`* then one `final` (the stored assistant message), `error`,
         or `stopped`. Completed turns and non-empty interrupted replies are persisted."""
         if not conversations.exists(conn, conv_id):

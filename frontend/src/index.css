@@ -310,7 +310,8 @@ a:hover {
   color: var(--error);
 }
 
-.status-badge.status-tone-loading {
+.status-badge.status-tone-loading,
+.status-badge.status-tone-idle {
   background: var(--surface-2);
   border-color: var(--border-strong);
   color: var(--muted);
@@ -415,6 +416,10 @@ a:hover {
 
 .status-value.status-tone-ok {
   color: var(--green);
+}
+
+.status-value.status-tone-idle {
+  color: var(--ink);
 }
 
 .status-value.status-tone-warn {

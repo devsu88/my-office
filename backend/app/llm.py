@@ -2,7 +2,7 @@ import contextlib
 import json
 import threading
 from collections.abc import Callable, Iterator
-from pathlib import Path
+from pathlib import PurePosixPath
 from typing import Literal, Protocol
 
 import httpx
@@ -93,8 +93,9 @@ class _LlamaServer:
             if isinstance(data, list) and data:
                 model_id = data[0].get("id")
                 if isinstance(model_id, str) and model_id.strip():
-                    # llama-server often reports a file path: expose only the base name.
-                    return Path(model_id.strip()).name
+                    # llama-server often reports a POSIX or Windows file path: expose only basename.
+                    normalized = model_id.strip().rstrip("/\\").replace("\\", "/")
+                    return PurePosixPath(normalized).name or model_id.strip()
         except (httpx.HTTPError, ValueError, TypeError, AttributeError):
             return None
         return None
