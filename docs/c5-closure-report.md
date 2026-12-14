@@ -8,7 +8,7 @@ Models: `Qwen3.5-4B-Q4_K_M.gguf` (chat `:8081`) + `Qwen3-Embedding-0.6B-Q8_0.ggu
 
 - **Slices A, B, C** implemented and hardened across **QA tickets `MO-01`–`MO-25`**.
 - **Product decisions recorded** in [`intent/intent.md`](../intent/intent.md) and [`spec/spec.md`](../spec/spec.md):
-  - **MO-19 / D8:** `SYSTEM_PROMPT` stays strictly document-grounded without system-clock injection (trade-off documented below).
+  - **D8 (Date anchoring, updated 2026-12-14):** `answer.build_system_prompt(today)` injects the local Italian date as a non-citable temporal reference (`today_fn` injectable); standalone calendar queries stay `off_topic`/`no_answer` (`citations: []`).
   - **MO-22 (document preview):** «Apri originale» serves files inline in a browser tab (no in-app preview modal, consistent with D5).
   - **MO-25 (#1–#7):** All seven residual operational items resolved and documented in **D11** (`trust_env=False`, `nosniff` + non-PDF `sandbox` CSP, concurrent `/api/health` + `/api/status` probes with `data[0]` guard, startup crash recovery + retry, `409` generation lock, declared collection-delete merge, 50 MB chunked upload cap).
 
@@ -66,14 +66,22 @@ All runs executed against fresh throwaway `DATA_DIR` backends on `127.0.0.1:8765
 - Same question inside `Generale`:
   - `kind="answer"`, `content="Il totale da pagare della fattura n. 47 è di 1.830,00 euro [2]."`, citing `fattura_2026_047.pdf` p. 2.
 
-### 2.5 Date-Anchoring Baseline (`MO-19` / `D8`, 2026-12-14)
+### 2.5 Date-Anchoring Measurement (`D8`, 2026-12-14)
 
-Without current-date injection in `SYSTEM_PROMPT`:
-- **Q1** (`"La fattura n. 47 è già scaduta o scade in futuro?"`, issued 12/03/2026, due +30 days): replied `"La fattura n. 47 è scaduta in futuro... il che implica una scadenza futura rispetto all'attuale data di riferimento del documento."` (hallucinated future relative tense).
-- **Q2** (`"Il contratto di fornitura di cancelleria è già scaduto o è ancora valido oggi?"`): quoted the 24-month duration from 1 April 2026 without judging past vs future.
-- **Q3** (`"Qual è la scadenza della fattura n. 47 e siamo oltre quella data?"`): computed 12 April 2026 and explicitly answered `"Non è possibile determinare dalla fonte se siamo oltre quella data, poiché il documento non indica la data corrente [2]."`
+Measured via `scripts/measure_dates.py --runs 3` (`Qwen3.5-4B-Q4_K_M.gguf`, fresh `DATA_DIR` on `:8765`, `today = lunedì 14 dicembre 2026`):
 
-**Decision:** Keep `SYSTEM_PROMPT` unchanged to protect `AC-11`/`AC-14`/`AC-15` and record this limitation explicitly in `spec/spec.md` (**D8**) and `intent/intent.md`.
+| Case | Before (`7/18`) | After (`17/18`) | Notes / Trade-off |
+| :--- | :---: | :---: | :--- |
+| `D1_past_invoice` (`fattura_2026_047.pdf`) | `0/3` | `3/3` | Before: hallucinated `"scaduta in futuro"`. After: cites p.1/p.2, marks expired. |
+| `D2_past_project` (`note_riunione_progetto.md`) | `1/3` | `3/3` | After: compares `30 giugno 2026` vs `14 dicembre 2026`, marks past `[1]`. |
+| `D3_future_contract` (`contratto_fornitura.pdf`) | `3/3` | `3/3` | Cites 24-month duration from `1 aprile 2026`, marks valid `[3]`. |
+| `D4_today_order` (`ordine_99_oggi.txt`) | `0/3` | `3/3` | Before: repeated date without judging today. After: states `"la scadenza è oggi [1]"`. |
+| `D5_no_date_doc` (`procedura_rimborsi.md`) | `0/3` | `2/3` | Trade-off: on `1/3` runs of `"entro 30 giorni"` without a start date, 4B still assumed expired. |
+| `D6_calendar_only` (`"Che giorno è oggi?"`) | `3/3` | `3/3` | After: `OFF_TOPIC` (`kind="off_topic"`, `citations=[]`), never `answer`. |
+
+**Post-change regression suite (2026-12-14):**
+- `scripts/eval.py` (**`AC-11: PASS`**): `Answerable 10/10`, `Out of scope 38/38` (expected reply `37/38`), `After chit-chat 19/20`, `Follow-ups 3/3`, `Library 17/18`.
+- `scripts/measure_offtopic.py --runs 5` (**`AC-14: PASS`**, **`AC-15: PASS`**): `greeting 15/15 (100%)`, `off_topic 35/35 (100%)`, `about_assistant 115/120 (96%)`, `no_answer 20/20 (100%)`, `library 85/90 (94%)` (held-out `80/85 = 94%`), `0` free-text answers, `0` citations on refusals, `on-topic 99/100` (`0` sent to fixed reply), `reactions to refusal 5/90 <= 10%`, `held-out assistant 30/30`, `held-out 2nd-person doc 0/30`.
 
 ### 2.6 Vector Search Scaling Benchmark (`MO-18`)
 

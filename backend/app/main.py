@@ -5,8 +5,9 @@ import json
 import logging
 import sqlite3
 import threading
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
+from datetime import date
 from typing import Annotated
 
 import httpx
@@ -70,10 +71,13 @@ def create_app(
     settings: Settings | None = None,
     embedder: Embedder | None = None,
     chat: ChatModel | None = None,
+    *,
+    today_fn: Callable[[], date] | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
     embedder = embedder or LlamaEmbedder.from_url(settings.embed_url)
     chat = chat or LlamaChat.from_url(settings.chat_url)
+    current_date = today_fn or answer.local_today
     worker = ingest.IngestWorker(settings.db_path, settings.files_dir, embedder)
 
     @asynccontextmanager
@@ -425,7 +429,7 @@ def create_app(
                     _push(("error", model_error_message(search_error, "embedding")))
                 else:
                     for kind, payload in answer.answer_events(
-                        question, hits, chat, history, cancel=cancel
+                        question, hits, chat, history, cancel=cancel, today=current_date()
                     ):
                         if cancel.cancelled:
                             return

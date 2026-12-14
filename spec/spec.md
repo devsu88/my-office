@@ -289,14 +289,22 @@ Each item is checked by an automated test (T) using fakes, or manually with real
 - **D7 — Extended status endpoint (2026-12-13).** Keep `GET /api/health` unchanged and add
   `GET /api/status` in Slice B5. Model names come from optional `CHAT_MODEL` / `EMBED_MODEL` env
   vars with fallback to live `/v1/models` on the local `llama-server` (or `null` when unavailable).
-- **D8 — Default collection and date anchoring (2026-12-13; measured 2026-12-14, MO-19).** Default
-  collection is named `Generale` (non-deletable). `SYSTEM_PROMPT` stays strictly document-grounded
-  without system-clock injection: on 2026-12-14 (`Qwen3.5-4B-Q4_K_M.gguf`), baseline probes without
-  date injection achieved `AC-11` (`10/10`), `AC-14` (`PASS`), and `AC-15` (`PASS`), while
-  relative-date questions either hallucinated `"scaduta in futuro"` for `fattura_2026_047.pdf`
-  (issued 12/03/2026, due +30 days) or stated that the current date is unknown from the source.
-  Current-date anchoring remains deferred to avoid risking `OFF_TOPIC` regressions on calendar/date
-  queries.
+- **D8 — Default collection and date anchoring (2026-12-13; updated 2026-12-14, superseding prior
+  D8).** Default collection is named `Generale` (non-deletable). `answer.build_system_prompt(today)`
+  injects the machine's local Italian date (via `answer.local_today()` / injectable `today_fn` on
+  `create_app`) as an explicit **non-citable temporal reference** (`format_italian_date`), solely to
+  evaluate calendar dates and deadlines present in numbered sources `[n]`. Standalone calendar
+  questions without document support (e.g. `"Che giorno è oggi?"`) must yield `FUORI_CONTESTO`
+  (`kind: "off_topic"`) or `no_answer` with `citations: []`, never `kind: "answer"` or fabricated
+  citations. On 2026-12-14 (`Qwen3.5-4B-Q4_K_M.gguf`, `scripts/measure_dates.py --runs 3`),
+  date-anchoring improved from **`7/18`** before (`D1_past_invoice 0/3`, `D2_past_project 1/3`,
+  `D3_future_contract 3/3`, `D4_today_order 0/3`, `D5_no_date_doc 0/3`, `D6_calendar_only 3/3`) to
+  **`17/18`** after (`D1 3/3`, `D2 3/3`, `D3 3/3`, `D4 3/3`, `D5 2/3`, `D6 3/3` as `off_topic` with
+  `citations: []`), with `AC-11: PASS` (`10/10` answerable, `38/38` out-of-scope refused),
+  `AC-14: PASS` (`off_topic 35/35`, `about_assistant 115/120`, `greeting 15/15`, `5/90` refusal
+  reactions), and `AC-15: PASS` (`library 85/90`, held-out `80/85`). Trade-off recorded: on `1/3`
+  runs of `D5_no_date_doc` (`"entro 30 giorni"` with no calendar start date), the 4B model still
+  extrapolated that the relative term had expired.
 - **D9 — Stop generation server semantics (2026-12-13).** In Slice C3, stopping mid-generation
   cancels the upstream `llama-server` stream; if at least one token was streamed, the partial text
   is persisted with `kind: "interrupted"` and `citations: []`, labeled "Risposta interrotta" in
