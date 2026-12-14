@@ -617,4 +617,144 @@ describe('DocumentsView (ticket A5, §4.6)', () => {
     fireEvent(window, new Event('dragend'))
     expect(dropzone.dataset.dragging).toBeUndefined()
   })
+
+  it('opens extracted-text preview for ready PDF/TXT/MD with PDF disclaimer, Esc and focus return (MO-22)', async () => {
+    const txtDoc: DocumentInfo = {
+      id: 10,
+      name: 'appunti.txt',
+      mime: 'text/plain',
+      status: 'ready',
+      stage: 'done',
+      error: null,
+      pages: 1,
+      created_at: '2026-12-13 09:01:00',
+      collection_id: 1,
+    }
+    const mdDoc: DocumentInfo = {
+      id: 11,
+      name: 'verbale.md',
+      mime: 'text/markdown',
+      status: 'ready',
+      stage: 'done',
+      error: null,
+      pages: 1,
+      created_at: '2026-12-13 09:02:00',
+      collection_id: 1,
+    }
+
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === '/api/documents/1/preview') {
+        return Response.json({
+          id: 1,
+          name: 'contratto-fornitura.pdf',
+          mime: 'application/pdf',
+          status: 'ready',
+          stage: 'done',
+          error: null,
+          pages: 12,
+          collection_id: 1,
+          collection_name: 'Generale',
+          preview_pages: [{ page: 1, text: 'Oggetto del contratto: fornitura annuale.' }],
+          truncated: false,
+        })
+      }
+      if (url === '/api/documents/10/preview') {
+        return Response.json({
+          id: 10,
+          name: 'appunti.txt',
+          mime: 'text/plain',
+          status: 'ready',
+          stage: 'done',
+          error: null,
+          pages: 1,
+          collection_id: 1,
+          collection_name: 'Generale',
+          preview_pages: [{ page: 1, text: 'Contenuto TXT di test.' }],
+          truncated: false,
+        })
+      }
+      if (url === '/api/documents/11/preview') {
+        return Response.json({
+          id: 11,
+          name: 'verbale.md',
+          mime: 'text/markdown',
+          status: 'ready',
+          stage: 'done',
+          error: null,
+          pages: 1,
+          collection_id: 1,
+          collection_name: 'Generale',
+          preview_pages: [{ page: 1, text: '# Verbale\n\nPunto uno approvato.' }],
+          truncated: false,
+        })
+      }
+      return Response.json({ detail: 'Not found' }, { status: 404 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { rerender } = render(
+      <DocumentsView documentsState={makeState([DOCS[0], txtDoc, mdDoc])} />,
+    )
+
+    // PDF preview shows disclaimer, collection, page text and Apri originale link.
+    const pdfBtn = screen.getByRole('button', {
+      name: strings.previewDocument('contratto-fornitura.pdf'),
+    })
+    fireEvent.click(pdfBtn)
+
+    const dialog = screen.getByRole('dialog', { name: strings.previewTitle })
+    expect(dialog.getAttribute('aria-modal')).toBe('true')
+    expect(await within(dialog).findByText('Oggetto del contratto: fornitura annuale.')).toBeTruthy()
+    expect(within(dialog).getByText(strings.previewPdfNotice)).toBeTruthy()
+    expect(
+      within(dialog).getByRole('link', { name: strings.openOriginal }).getAttribute('target'),
+    ).toBe('_blank')
+
+    // Background outside the drawer is marked inert while open, and Tab stays trapped inside.
+    const docsHeading = screen.getByRole('heading', { name: strings.tabDocuments })
+    expect(docsHeading.closest('[inert]')).not.toBeNull()
+    const closeBtn = within(dialog).getByRole('button', { name: strings.close })
+    expect(document.activeElement).toBe(closeBtn)
+    const tabNotCancelled = fireEvent.keyDown(document, { key: 'Tab', shiftKey: true })
+    expect(tabNotCancelled).toBe(false)
+    expect(dialog.contains(document.activeElement)).toBe(true)
+
+    // Re-render (e.g. polling) preserves open state and focus; Escape closes and restores focus.
+    rerender(<DocumentsView documentsState={makeState([DOCS[0], txtDoc, mdDoc])} />)
+    expect(screen.getByRole('dialog', { name: strings.previewTitle })).toBeTruthy()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: strings.previewTitle })).toBeNull()
+    expect(document.activeElement).toBe(pdfBtn)
+    expect(docsHeading.closest('[inert]')).toBeNull()
+
+    // TXT & MD previews render extracted text without the PDF-only disclaimer.
+    fireEvent.click(screen.getByRole('button', { name: strings.previewDocument('appunti.txt') }))
+    const txtDialog = screen.getByRole('dialog', { name: strings.previewTitle })
+    expect(await within(txtDialog).findByText('Contenuto TXT di test.')).toBeTruthy()
+    expect(within(txtDialog).queryByText(strings.previewPdfNotice)).toBeNull()
+    fireEvent.keyDown(document, { key: 'Escape' })
+
+    fireEvent.click(screen.getByRole('button', { name: strings.previewDocument('verbale.md') }))
+    const mdDialog = screen.getByRole('dialog', { name: strings.previewTitle })
+    expect(await within(mdDialog).findByText(/Punto uno approvato\./)).toBeTruthy()
+    expect(within(mdDialog).queryByText(strings.previewPdfNotice)).toBeNull()
+  })
+
+  it('shows honest non-crashing messages when previewing processing or failed documents (MO-22)', async () => {
+    render(<DocumentsView documentsState={makeState(DOCS)} />)
+
+    fireEvent.click(
+      screen.getByRole('button', { name: strings.previewDocument('note-riunione.md') }),
+    )
+    const procDialog = screen.getByRole('dialog', { name: strings.previewTitle })
+    expect(within(procDialog).getByText(strings.previewProcessingNote)).toBeTruthy()
+    fireEvent.keyDown(document, { key: 'Escape' })
+
+    fireEvent.click(screen.getByRole('button', { name: strings.previewDocument('scansione.pdf') }))
+    const failedDialog = screen.getByRole('dialog', { name: strings.previewTitle })
+    expect(within(failedDialog).getByText(strings.previewFailedNote)).toBeTruthy()
+    expect(
+      within(failedDialog).getByText('Nessun testo trovato (le scansioni non sono ancora supportate)'),
+    ).toBeTruthy()
+  })
 })

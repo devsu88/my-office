@@ -417,3 +417,77 @@ def test_short_windows_1252_note_with_a_chance_utf8_pair_stays_windows_1252(clie
     with connect(settings) as conn:
         [(indexed,)] = conn.execute("SELECT text FROM chunks WHERE document_id = ?", (doc["id"],))
     assert indexed == text
+
+
+# --- MO-22: lightweight extracted-text document preview (D10) ---------------------------------
+
+
+def test_mo22_preview_returns_stitched_pages_for_ready_pdf_txt_and_md(client):
+    long_page = " ".join(f"parola{i:03d}" for i in range(180))  # > CHUNK_SIZE, tests overlap stitch
+    pdf_doc = upload_and_wait(
+        client, "contratto.pdf", make_pdf([long_page, "Seconda pagina del contratto."])
+    ).json()
+    txt_doc = upload_and_wait(client, "appunti.txt", b"Testo semplice degli appunti.").json()
+    md_doc = upload_and_wait(client, "verbale.md", b"# Verbale\n\nDecisione approvata.").json()
+
+    pdf_resp = client.get(f"/api/documents/{pdf_doc['id']}/preview")
+    assert pdf_resp.status_code == 200
+    pdf_body = pdf_resp.json()
+    assert pdf_body["id"] == pdf_doc["id"]
+    assert pdf_body["name"] == "contratto.pdf"
+    assert pdf_body["mime"] == "application/pdf"
+    assert pdf_body["status"] == "ready"
+    assert pdf_body["stage"] == "done"
+    assert pdf_body["pages"] == 2
+    assert pdf_body["collection_name"] == "Generale"
+    assert pdf_body["truncated"] is False
+    assert [p["page"] for p in pdf_body["preview_pages"]] == [1, 2]
+    assert pdf_body["preview_pages"][0]["text"] == long_page
+    assert pdf_body["preview_pages"][1]["text"] == "Seconda pagina del contratto."
+
+    txt_body = client.get(f"/api/documents/{txt_doc['id']}/preview").json()
+    assert txt_body["preview_pages"] == [{"page": 1, "text": "Testo semplice degli appunti."}]
+    md_body = client.get(f"/api/documents/{md_doc['id']}/preview").json()
+    assert md_body["preview_pages"] == [{"page": 1, "text": "# Verbale Decisione approvata."}]
+
+
+def test_mo22_preview_handles_failed_processing_truncated_and_404(settings, embedder):
+    # Failed scanned PDF -> 200 with empty preview_pages and honest error.
+    with TestClient(create_app(settings, embedder)) as client:
+        scan = upload_and_wait(client, "scansione.pdf", make_pdf([None])).json()
+        resp = client.get(f"/api/documents/{scan['id']}/preview")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["status"] == "failed"
+        assert body["error"] == ingest.NO_TEXT_PDF_ERROR
+        assert body["preview_pages"] == []
+        assert body["truncated"] is False
+
+        # Unknown id -> 404.
+        assert client.get("/api/documents/9999/preview").status_code == 404
+
+    # Processing document (gated embedder) -> 200 with empty preview_pages.
+    gated = GatedEmbedder()
+    with TestClient(create_app(settings, gated)) as client:
+        proc = client.post(
+            "/api/documents", files={"file": ("coda.txt", b"Testo in attesa.")}
+        ).json()
+        proc_resp = client.get(f"/api/documents/{proc['id']}/preview")
+        assert proc_resp.status_code == 200
+        assert proc_resp.json()["status"] == "processing"
+        assert proc_resp.json()["preview_pages"] == []
+        assert proc_resp.json()["truncated"] is False
+        gated.gate.set()
+        client.app.state.ingest_worker.join()
+
+    # Large document exceeding MAX_PREVIEW_CHARS -> truncated=True and capped length.
+    big_text = ("Articolo lungo con molte clausole ripetute. " * 1400).strip()
+    assert len(big_text) > 55_000
+    with TestClient(create_app(settings, embedder)) as client:
+        big = upload_and_wait(client, "lungo.txt", big_text.encode()).json()
+        big_resp = client.get(f"/api/documents/{big['id']}/preview")
+        assert big_resp.status_code == 200
+        big_body = big_resp.json()
+        assert big_body["truncated"] is True
+        total_chars = sum(len(p["text"]) for p in big_body["preview_pages"])
+        assert 0 < total_chars <= ingest.MAX_PREVIEW_CHARS
