@@ -937,3 +937,12 @@ checks and a slice report before starting the next.
    - finally run `scripts/eval.py`.
 3. Disk hygiene: delete the llama.cpp build intermediates after the build. Keep one `.venv`. Don't
    touch the uv cache.
+
+## Residual Fixes Plan (2026-12-14, approved on `feat/interfaccia-ibrida` from `4bd5ec3`)
+
+Four ordered tickets with separate TDD commits (`test:` failing first, then `fix:` without weakening tests):
+
+1. **Ticket 3a (`MO-22`, model label):** Export `formatModelLabel` in `frontend/src/localStatus.ts` (strip paths, `.gguf`, shard/quantization suffixes, clean fallback), remove `.status-model-tech` raw `.gguf` display from `LocalStatusBadge.tsx`, and verify in Vitest + Playwright (`e2e_server.py` + `app.e2e.ts`).
+2. **Ticket 2 (`ancoraggio date`, superseding D8):** Measure real-model baseline via `scripts/measure_dates.py`, inject local Italian date (`today_fn` / `format_italian_date`) as a non-citable temporal reference in `backend/app/answer.py` and `backend/app/main.py` (standalone calendar questions yield `off_topic`/`no_answer`, never fake citations), re-measure `measure_dates.py`, `eval.py` (`AC-11`), and `measure_offtopic.py` (`AC-14`/`AC-15`), and update `spec/spec.md` (D8), `intent/intent.md`, and `docs/c5-closure-report.md`.
+3. **Ticket 1 (`MO-18`, vector search O(N)):** Migrate `chunks_vec` (`SCHEMA_VERSION = 6`) to `vec0(collection_id integer partition key, is_ready integer, embedding float[1024])`, keep partitions synchronized on ingest/move/collection-delete/retry/delete, query via `WITH knn AS MATERIALIZED (...)` in `backend/app/search.py`, verify exact top-k equivalence and `vector_scoped_p50_ms < 50 ms` at 10,000 chunks, and record 500/2k/10k/50k benchmark numbers in `spec/spec.md` and `docs/c5-closure-report.md`.
+4. **Ticket 3b (`MO-22`, document preview, superseding D10):** Add `GET /api/documents/{doc_id}/preview` (indexed chunks stitched per page without overlap, capped safely, honest state for `processing`/`failed`) and an accessible `DocumentPreviewDrawer` in `DocumentsView.tsx` (zero new dependencies, no `pdf.js`, explicit PDF extracted-text disclaimer, Esc/focus-trap/inert/focus-return/390px mobile), and update `spec/spec.md` (D10), `intent/intent.md`, and `docs/c5-closure-report.md`.
