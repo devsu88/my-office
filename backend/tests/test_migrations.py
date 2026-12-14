@@ -262,3 +262,29 @@ def test_partial_migration_with_nullable_collection_id_nulls_is_backfilled_and_i
         assert [c["id"] for c in conversations.list_all(conn, collection_id=1)] == [5]
     finally:
         conn.close()
+
+
+def test_mo18_migrates_v5_chunks_vec_to_v6_partitioned_preserving_vectors(tmp_path):
+    from app import search
+    from tests.conftest import FakeEmbedder
+
+    db_path = tmp_path / "v5_mig.db"
+    _build_legacy_db(db_path)
+
+    conn = db.connect(db_path)
+    try:
+        db.init_schema(conn)
+        db.init_schema(conn)
+
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 6
+        vec_cols = {row["name"] for row in conn.execute("PRAGMA table_info(chunks_vec)")}
+        assert {"collection_id", "is_ready"}.issubset(vec_cols)
+
+        class ConstantEmbedder(FakeEmbedder):
+            def embed(self, texts: list[str]) -> list[list[float]]:
+                return [[0.5] + [0.0] * (db.EMBED_DIM - 1) for _ in texts]
+
+        hits = search.vector_search(conn, ConstantEmbedder(), "pagamento", collection_id=1)
+        assert hits == [10]
+    finally:
+        conn.close()
