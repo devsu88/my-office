@@ -171,7 +171,7 @@ describe('ChatView generation stop (ticket C3, FR-28, AC-20)', () => {
       'fetch',
       vi.fn(async (url: string, init?: RequestInit) => {
         if (url === '/api/conversations' && init?.method === 'POST') {
-          createSignal = init.signal
+          createSignal = init.signal ?? undefined
           return new Promise<Response>((_resolve, reject) => {
             init.signal?.addEventListener('abort', () => {
               reject(new DOMException('Aborted', 'AbortError'))

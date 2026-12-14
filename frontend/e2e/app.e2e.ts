@@ -391,3 +391,109 @@ test('supports drag-and-drop validation, failed stage, and atomic retry without 
 
   expect(external).toEqual([])
 })
+
+test('blocks cross-origin mutation requests with 403 at runtime (MO-01)', async ({ request }) => {
+  const blocked = await request.post('/api/collections', {
+    headers: { Origin: 'https://evil.example' },
+    data: { name: 'Blocked' },
+  })
+  expect(blocked.status()).toBe(403)
+
+  const ok = await request.get('/api/health')
+  expect(ok.status()).toBe(200)
+})
+
+test('keeps collection dialog focus and typed input across real 10s health polling (MO-04)', async ({
+  page,
+}) => {
+  const external = trackExternalRequests(page)
+  await page.goto('/')
+
+  await page.getByRole('button', { name: strings.newCollection }).click()
+  const dialog = page.getByRole('dialog', { name: strings.newCollectionTitle })
+  const input = dialog.getByLabel(strings.collectionNameLabel)
+  await expect(input).toBeFocused()
+  await input.fill('Bozza polling')
+
+  // Wait for a real /api/health poll tick (~10s).
+  await page.waitForResponse(
+    (res) => res.url().endsWith('/api/health') && res.status() === 200,
+    { timeout: 15_000 },
+  )
+
+  await expect(input).toBeFocused()
+  await expect(input).toHaveValue('Bozza polling')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  expect(external).toEqual([])
+})
+
+test('surfaces collections fetch error, blocks composer, and recovers on retry (MO-05)', async ({
+  page,
+}) => {
+  const external = trackExternalRequests(page)
+  await page.route('**/api/collections', (route) => route.abort())
+  await page.goto('/')
+
+  await expect(page.getByRole('alert').first()).toBeVisible()
+  await expect(page.getByLabel(strings.questionLabel)).toBeDisabled()
+
+  await page.unroute('**/api/collections')
+  await page.getByRole('button', { name: strings.retry }).click()
+  await expect(page.getByRole('tab', { name: /Generale/ })).toBeVisible()
+  expect(external).toEqual([])
+})
+
+test('keeps status dialog within 640x400 viewport and traps Tab focus (MO-17)', async ({ page }) => {
+  const external = trackExternalRequests(page)
+  await page.setViewportSize({ width: 640, height: 400 })
+  await page.goto('/')
+
+  const trigger = page.locator('button.status-badge')
+  await trigger.click()
+  const dialog = page.getByRole('dialog', { name: strings.statusPanelTitle })
+  await expect(dialog).toBeVisible()
+
+  const box = await dialog.boundingBox()
+  expect(box).not.toBeNull()
+  expect(box!.height).toBeLessThanOrEqual(400)
+
+  await page.keyboard.press('Tab')
+  await expect(dialog.locator(':focus')).toHaveCount(1)
+
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  expect(external).toEqual([])
+})
+
+test('renders Documents table without page horizontal overflow at 820px width (MO-23)', async ({
+  page,
+}) => {
+  const external = trackExternalRequests(page)
+  await page.setViewportSize({ width: 820, height: 800 })
+  await page.goto('/')
+  await tab(page, strings.tabDocuments).click()
+
+  const tempDoc = 'layout_check.txt'
+  await page.getByLabel(strings.uploadLabel).setInputFiles([
+    {
+      name: tempDoc,
+      mimeType: 'text/plain',
+      buffer: Buffer.from('Testo verifica layout tabella.'),
+    },
+  ])
+
+  const row = page.getByRole('row').filter({ hasText: tempDoc })
+  await expect(row).toContainText(strings.status.ready, { timeout: 15_000 })
+
+  const fitsViewport = await page.evaluate(
+    'document.documentElement.scrollWidth <= window.innerWidth',
+  )
+  expect(fitsViewport).toBe(true)
+
+  await page.getByRole('button', { name: strings.deleteDocument(tempDoc) }).click()
+  const delDialog = page.getByRole('alertdialog', { name: strings.deleteDocumentTitle })
+  await delDialog.getByRole('button', { name: strings.delete }).click()
+  await expect(row).toHaveCount(0)
+  expect(external).toEqual([])
+})
