@@ -711,9 +711,9 @@ describe('DocumentsView (ticket A5, §4.6)', () => {
     ).toBe('_blank')
 
     // Background outside the drawer is marked inert while open, and Tab stays trapped inside.
-    const docsHeading = screen.getByRole('heading', { name: strings.tabDocuments })
+    const docsHeading = screen.getByRole('heading', { name: strings.tabDocuments, hidden: true })
     expect(docsHeading.closest('[inert]')).not.toBeNull()
-    const closeBtn = within(dialog).getByRole('button', { name: strings.close })
+    const closeBtn = within(dialog).getAllByRole('button', { name: strings.close })[0]
     expect(document.activeElement).toBe(closeBtn)
     const tabNotCancelled = fireEvent.keyDown(document, { key: 'Tab', shiftKey: true })
     expect(tabNotCancelled).toBe(false)

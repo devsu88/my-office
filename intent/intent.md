@@ -75,9 +75,12 @@ shipped scope includes:
   persisting partial output as `kind: "interrupted"` (excluded from future prompt context), and
   loopback-only API origin/host enforcement.
 - **Recorded product decisions:**
-  - *No inline document preview modal (`MO-22`):* «Apri originale» opens the file inline in a
-    browser tab with `X-Content-Type-Options: nosniff` (plus `Content-Security-Policy:
-    default-src 'none'; sandbox` on `.txt`/`.md`), avoiding an in-app PDF/text viewer.
+  - *Lightweight extracted-text document preview (`MO-22` / `D10`, updated 2026-12-14):*
+    Documents view includes «Anteprima» (an accessible drawer showing indexed extracted text by
+    page without `pdf.js`, declaring for PDFs that it is extracted text rather than rendered pages)
+    alongside «Apri originale», which opens the file inline in a browser tab with
+    `X-Content-Type-Options: nosniff` (plus `Content-Security-Policy: default-src 'none'; sandbox`
+    on `.txt`/`.md`).
   - *Local Italian current-date anchor (`D8`, updated 2026-12-14):* `SYSTEM_PROMPT` injects the
     local Italian date as a non-citable temporal reference so deadlines and durations in documents
     are evaluated against today (`7/18` → `17/18` in `scripts/measure_dates.py`, `AC-11`/`AC-14`/

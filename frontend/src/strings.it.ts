@@ -87,6 +87,20 @@ export const strings = {
   open: 'Apri',
   openOriginal: 'Apri originale',
   openDocument: (name: string) => `Apri originale ${name}`,
+  preview: 'Anteprima',
+  previewDocument: (name: string) => `Anteprima di ${name}`,
+  previewTitle: 'Anteprima documento',
+  previewLoading: 'Caricamento dell’anteprima…',
+  previewPdfNotice:
+    'Testo estratto dall’indice locale (non è la pagina PDF renderizzata). Per impaginazione, tabelle e grafica apri il file originale.',
+  previewProcessingNote:
+    'Il documento è ancora in elaborazione: il testo estratto sarà disponibile appena l’indicizzazione sarà completata.',
+  previewFailedNote:
+    'Anteprima testuale non disponibile perché l’elaborazione del documento non è riuscita.',
+  previewEmptyNote: 'Nessun testo estratto disponibile per questo documento.',
+  previewTruncatedNote:
+    'Anteprima limitata ai primi estratti del documento. Per consultare il testo completo apri il file originale.',
+  previewCollectionLabel: (name: string) => `Raccolta: ${name}`,
   retryDocument: (name: string) => `Riprova elaborazione di ${name}`,
   moveDocumentLabel: (name: string) => `Sposta ${name} in una raccolta`,
   uploadTargetCollection: (name: string) => `I nuovi file verranno aggiunti alla raccolta «${name}».`,

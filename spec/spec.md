@@ -320,9 +320,14 @@ Each item is checked by an automated test (T) using fakes, or manually with real
   cancels the upstream `llama-server` stream; if at least one token was streamed, the partial text
   is persisted with `kind: "interrupted"` and `citations: []`, labeled "Risposta interrotta" in
   UI, and excluded from `conversations.context()`. Stopping before the first token saves nothing.
-- **D10 — Original file opening instead of inline preview modal (2026-12-14, MO-22).** Clicking a
-  document name or «Apri originale» opens `/api/documents/{doc_id}/file` inline in a browser tab
-  (matching D5's no-pdf.js decision) rather than adding an in-app preview modal.
+- **D10 — Lightweight extracted-text preview drawer (2026-12-14, MO-22, superseding prior
+  no-preview D10).** From the Documents view, clicking «Anteprima» opens an accessible
+  right-side drawer (fullscreen on mobile, zero new dependencies, no `pdf.js`) backed by
+  `GET /api/documents/{doc_id}/preview`, which reconstructs page-by-page extracted text from the
+  already-indexed `chunks` table (capped at `MAX_PREVIEW_CHARS = 50,000`). PDF previews declare
+  explicitly that the view shows extracted text rather than the rendered PDF page; `processing` and
+  `failed` documents display honest status/error messages without crashing; «Apri originale»
+  remains available to open `/api/documents/{doc_id}/file` inline in a new browser tab.
 - **D11 — Residual operational and security hardening dispositions (2026-12-14, MO-25 #1–#7).**
   1. Deleting a collection declares a content merge into `Generale` (prior messages stay readable;
      subsequent retrieval searches only `Generale`).

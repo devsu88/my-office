@@ -26,6 +26,7 @@ MAX_NAME = 255
 CHUNK_SIZE = 800
 CHUNK_OVERLAP = 120  # 15%
 EMBED_BATCH = 16
+MAX_PREVIEW_CHARS = 50_000
 
 NO_TEXT_PDF_ERROR = "Nessun testo trovato (le scansioni non sono ancora supportate)"
 NO_TEXT_ERROR = "Nessun testo trovato"
@@ -75,6 +76,76 @@ def get_document(conn: sqlite3.Connection, doc_id: int) -> dict | None:
         f"SELECT {DOCUMENT_COLUMNS} FROM documents WHERE id = ?", (doc_id,)
     ).fetchone()
     return dict(row) if row else None
+
+
+def _stitch_page_chunks(texts: list[str]) -> str:
+    """Reconstruct one page's extracted text from ordered chunks, removing CHUNK_OVERLAP."""
+    if not texts:
+        return ""
+    acc = texts[0]
+    for chunk in texts[1:]:
+        limit = min(len(acc), len(chunk), CHUNK_OVERLAP + 64)
+        overlap = 0
+        for size in range(limit, 0, -1):
+            if acc.endswith(chunk[:size]):
+                overlap = size
+                break
+        if overlap:
+            acc += chunk[overlap:]
+        else:
+            acc = f"{acc} {chunk}" if acc and chunk else (acc or chunk)
+    return acc
+
+
+def get_document_preview(
+    conn: sqlite3.Connection, doc_id: int, *, max_chars: int = MAX_PREVIEW_CHARS
+) -> dict | None:
+    """Return document metadata and indexed extracted text grouped by page (MO-22, D10)."""
+    row = conn.execute(
+        "SELECT d.id, d.name, d.mime, d.status, d.stage, d.error, d.pages, "
+        "d.collection_id, c.name AS collection_name "
+        "FROM documents d "
+        "JOIN collections c ON c.id = d.collection_id "
+        "WHERE d.id = ?",
+        (doc_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    preview_pages: list[dict[str, object]] = []
+    truncated = False
+    if row["status"] == "ready":
+        chunk_rows = conn.execute(
+            "SELECT page, text FROM chunks WHERE document_id = ? ORDER BY page ASC, ord ASC",
+            (doc_id,),
+        ).fetchall()
+        grouped: dict[int, list[str]] = {}
+        for chunk_row in chunk_rows:
+            grouped.setdefault(int(chunk_row["page"]), []).append(chunk_row["text"])
+        remaining = max_chars
+        for page_num, page_chunks in grouped.items():
+            if remaining <= 0:
+                truncated = True
+                break
+            page_text = _stitch_page_chunks(page_chunks)
+            if len(page_text) > remaining:
+                page_text = page_text[:remaining].rstrip()
+                truncated = True
+            if page_text:
+                preview_pages.append({"page": page_num, "text": page_text})
+                remaining -= len(page_text)
+    return {
+        "id": int(row["id"]),
+        "name": row["name"],
+        "mime": row["mime"],
+        "status": row["status"],
+        "stage": row["stage"],
+        "error": row["error"],
+        "pages": row["pages"],
+        "collection_id": int(row["collection_id"]),
+        "collection_name": row["collection_name"],
+        "preview_pages": preview_pages,
+        "truncated": truncated,
+    }
 
 
 def status_summary(conn: sqlite3.Connection) -> dict:

@@ -9,7 +9,7 @@ Models: `Qwen3.5-4B-Q4_K_M.gguf` (chat `:8081`) + `Qwen3-Embedding-0.6B-Q8_0.ggu
 - **Slices A, B, C** implemented and hardened across **QA tickets `MO-01`–`MO-25`**.
 - **Product decisions recorded** in [`intent/intent.md`](../intent/intent.md) and [`spec/spec.md`](../spec/spec.md):
   - **D8 (Date anchoring, updated 2026-12-14):** `answer.build_system_prompt(today)` injects the local Italian date as a non-citable temporal reference (`today_fn` injectable); standalone calendar queries stay `off_topic`/`no_answer` (`citations: []`).
-  - **MO-22 (document preview):** «Apri originale» serves files inline in a browser tab (no in-app preview modal, consistent with D5).
+  - **MO-22 (model label & document preview / D10, updated 2026-12-14):** Technical `.gguf` and quantization suffixes are stripped from the local status panel (`formatModelLabel`); Documents view provides an accessible «Anteprima» drawer (`DocumentPreviewDrawer`, `GET /api/documents/{doc_id}/preview`) showing indexed extracted text without `pdf.js` (with explicit PDF extracted-text notice) alongside «Apri originale».
   - **MO-25 (#1–#7):** All seven residual operational items resolved and documented in **D11** (`trust_env=False`, `nosniff` + non-PDF `sandbox` CSP, concurrent `/api/health` + `/api/status` probes with `data[0]` guard, startup crash recovery + retry, `409` generation lock, declared collection-delete merge, 50 MB chunked upload cap).
 
 ## 2. Real-Model Measurements (2026-12-14)

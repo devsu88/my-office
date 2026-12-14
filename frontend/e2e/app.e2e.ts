@@ -235,10 +235,25 @@ test('mobile 390 px layout, dark mode and reduced motion have no horizontal over
   expect(drawerBox!.width).toBeGreaterThanOrEqual(388)
   await page.keyboard.press('Escape')
 
-  // Check mobile Documents cards view has no horizontal overflow either.
+  // Check mobile Documents cards view and in-app text preview have no horizontal overflow (MO-22).
   await tab(page, strings.tabDocuments).click()
   await expect(page.getByRole('link', { name: invoice, exact: true })).toBeVisible()
   await checkNoHorizontalScroll()
+
+  const previewBtn = page.getByRole('button', { name: strings.previewDocument(invoice) })
+  await previewBtn.click()
+  const previewDrawer = page.getByRole('dialog', { name: strings.previewTitle })
+  await expect(previewDrawer).toBeVisible()
+  await expect(previewDrawer).toContainText(strings.previewPdfNotice)
+  await expect(previewDrawer).toContainText('1.830,00')
+  await expect(previewDrawer.getByRole('link', { name: strings.openOriginal })).toHaveAttribute(
+    'target',
+    '_blank',
+  )
+  await checkNoHorizontalScroll()
+  await page.keyboard.press('Escape')
+  await expect(previewDrawer).not.toBeVisible()
+  await expect(previewBtn).toBeFocused()
 
   // Check 200% desktop zoom equivalent (640x360 CSS viewport, WCAG 1.4.10 Reflow).
   await page.setViewportSize({ width: 640, height: 360 })
@@ -387,10 +402,36 @@ test('supports drag-and-drop validation, failed stage, and atomic retry without 
   await expect(emptyRow).toHaveCount(1)
   await expect(emptyRow).toContainText(strings.stages.error, { timeout: 15_000 })
 
+  // Previewing a failed document shows an honest message without crashing (MO-22).
+  await page.getByRole('button', { name: strings.previewDocument(emptyDoc) }).click()
+  const failedPreview = page.getByRole('dialog', { name: strings.previewTitle })
+  await expect(failedPreview).toContainText(strings.previewFailedNote)
+  await expect(failedPreview).toContainText('Nessun testo trovato')
+  await page.keyboard.press('Escape')
+  await expect(failedPreview).not.toBeVisible()
+
   await page.getByRole('button', { name: strings.deleteDocument(emptyDoc) }).click()
   const delDialog = page.getByRole('alertdialog', { name: strings.deleteDocumentTitle })
   await delDialog.getByRole('button', { name: strings.delete }).click()
   await expect(emptyRow).toHaveCount(0)
+
+  // Previewing a Markdown file renders extracted text without the PDF-only notice (MO-22).
+  const mdDoc = 'nota_preview.md'
+  await page
+    .getByLabel(strings.uploadLabel)
+    .setInputFiles([{ name: mdDoc, mimeType: 'text/markdown', buffer: Buffer.from('# Titolo\n\nContenuto markdown.') }])
+  const mdRow = page.getByRole('row').filter({ hasText: mdDoc })
+  await expect(mdRow).toContainText(strings.status.ready, { timeout: 15_000 })
+  await page.getByRole('button', { name: strings.previewDocument(mdDoc) }).click()
+  const mdPreview = page.getByRole('dialog', { name: strings.previewTitle })
+  await expect(mdPreview).toContainText('Contenuto markdown.')
+  await expect(mdPreview).not.toContainText(strings.previewPdfNotice)
+  await page.keyboard.press('Escape')
+  await expect(mdPreview).not.toBeVisible()
+  await page.getByRole('button', { name: strings.deleteDocument(mdDoc) }).click()
+  const delMdDialog = page.getByRole('alertdialog', { name: strings.deleteDocumentTitle })
+  await delMdDialog.getByRole('button', { name: strings.delete }).click()
+  await expect(mdRow).toHaveCount(0)
 
   expect(external).toEqual([])
 })
@@ -493,6 +534,14 @@ test('renders Documents table without page horizontal overflow at 820px width (M
     'document.documentElement.scrollWidth <= window.innerWidth',
   )
   expect(fitsViewport).toBe(true)
+
+  // Previewing a .txt file renders extracted text without the PDF notice (MO-22).
+  await page.getByRole('button', { name: strings.previewDocument(tempDoc) }).click()
+  const txtPreview = page.getByRole('dialog', { name: strings.previewTitle })
+  await expect(txtPreview).toContainText('Testo verifica layout tabella.')
+  await expect(txtPreview).not.toContainText(strings.previewPdfNotice)
+  await page.keyboard.press('Escape')
+  await expect(txtPreview).not.toBeVisible()
 
   await page.getByRole('button', { name: strings.deleteDocument(tempDoc) }).click()
   const delDialog = page.getByRole('alertdialog', { name: strings.deleteDocumentTitle })

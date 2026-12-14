@@ -1919,6 +1919,44 @@ label.button:has(input:focus-visible) {
   font-size: var(--text-sm);
 }
 
+/* document preview drawer (MO-22, D10) */
+.preview-notice {
+  margin: 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.preview-pages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.preview-page-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.preview-page-heading {
+  margin: 0;
+}
+
+.preview-state-note {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.preview-state-note p {
+  margin: 0;
+}
+
 @media (max-width: 1020px) and (min-width: 761px) {
   .documents-table th,
   .documents-table td {

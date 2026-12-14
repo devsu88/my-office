@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type Dra
 import { api, ApiError, type DocumentInfo } from './api'
 import { CollectionFormDialog } from './CollectionSelector'
 import ConfirmDialog from './ConfirmDialog'
+import DocumentPreviewDrawer from './DocumentPreviewDrawer'
 import {
   documentStageLabel,
   PROCESSING_STAGES,
@@ -106,6 +107,7 @@ function DocumentsViewContent({
     value: '',
   })
   const [pendingDelete, setPendingDelete] = useState<DocumentInfo | null>(null)
+  const [previewDocId, setPreviewDocId] = useState<number | null>(null)
   const [collectionDialog, setCollectionDialog] = useState<'create' | 'rename' | null>(null)
   const [showAllForActive, setShowAllForActive] = useState<number | null>(null)
   const [isDragging, setIsDragging] = useState(false)
@@ -115,6 +117,7 @@ function DocumentsViewContent({
   const nextErrorIdRef = useRef(0)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const uploadInputRef = useRef<HTMLInputElement>(null)
+  const previewTriggerRef = useRef<HTMLButtonElement | null>(null)
   const searchId = useId()
   const lockHintId = useId()
 
@@ -360,9 +363,23 @@ function DocumentsViewContent({
   const shownErrors =
     listError && documents.length > 0 ? [{ id: 0, text: listError }, ...errors] : errors
   const displayedTargetCollectionName = uploading ? uploading.collectionName : activeCollection?.name
+  const previewDoc =
+    previewDocId !== null ? (documents.find((d) => d.id === previewDocId) ?? null) : null
+  const previewCollectionName = previewDoc
+    ? (collectionsState?.collections.find(
+        (c) => c.id === (previewDoc.collection_id ?? collectionsState.defaultId),
+      )?.name ?? null)
+    : null
 
   return (
     <section className="documents" aria-labelledby="documents-title">
+      <DocumentPreviewDrawer
+        doc={previewDoc}
+        collectionName={previewCollectionName}
+        returnFocusTo={previewTriggerRef}
+        onClose={() => setPreviewDocId(null)}
+      />
+
       <ConfirmDialog
         open={pendingDelete !== null}
         title={strings.deleteDocumentTitle}
@@ -696,6 +713,17 @@ function DocumentsViewContent({
                               {strings.retry}
                             </button>
                           )}
+                          <button
+                            type="button"
+                            className="button"
+                            onClick={(e) => {
+                              previewTriggerRef.current = e.currentTarget
+                              setPreviewDocId(doc.id)
+                            }}
+                            aria-label={strings.previewDocument(doc.name)}
+                          >
+                            {strings.preview}
+                          </button>
                           <a
                             className="button"
                             href={api.documentFileUrl(doc.id)}

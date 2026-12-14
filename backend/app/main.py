@@ -252,6 +252,14 @@ def create_app(
         if not ingest.delete_document(conn, settings.files_dir, doc_id):
             raise HTTPException(404, "Documento non trovato")
 
+    @app.get("/api/documents/{doc_id}/preview")
+    def document_preview(doc_id: DbId, conn: Conn) -> dict:
+        """MO-22 / D10: return indexed extracted text grouped by page for lightweight preview."""
+        preview = ingest.get_document_preview(conn, doc_id)
+        if preview is None:
+            raise HTTPException(404, "Documento non trovato")
+        return preview
+
     @app.get("/api/documents/{doc_id}/file")
     def document_file(doc_id: DbId, conn: Conn) -> FileResponse:
         """NFR-2: files are looked up by document id only, never by a client-supplied path."""

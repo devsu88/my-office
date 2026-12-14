@@ -16,6 +16,25 @@ export interface DocumentInfo {
   collection_id?: number
 }
 
+export interface DocumentPreviewPage {
+  page: number
+  text: string
+}
+
+export interface DocumentPreview {
+  id: number
+  name: string
+  mime: string
+  status: DocumentStatus
+  stage: DocumentStage
+  error: string | null
+  pages: number | null
+  collection_id: number
+  collection_name: string
+  preview_pages: DocumentPreviewPage[]
+  truncated: boolean
+}
+
 export interface Citation {
   n: number
   document_id: number
@@ -154,6 +173,11 @@ export const api = {
   retryDocument: (id: number) =>
     request<DocumentInfo>(`/api/documents/${id}/retry`, { method: 'POST' }),
   deleteDocument: (id: number) => request<void>(`/api/documents/${id}`, { method: 'DELETE' }),
+  getDocumentPreview: (id: number, options?: { signal?: AbortSignal }) =>
+    request<DocumentPreview>(
+      `/api/documents/${id}/preview`,
+      options ? { signal: options.signal } : undefined,
+    ),
   documentFileUrl: (id: number, page?: number) =>
     `/api/documents/${id}/file${page ? `#page=${page}` : ''}`,
 
