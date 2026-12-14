@@ -156,7 +156,9 @@ describe('LocalStatusBadge (ticket A1, FR-21)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: strings.statusBadgeHealthy }))
     const dialog = screen.getByRole('dialog', { name: strings.statusPanelTitle })
-    expect(dialog.textContent).toContain('Qwen3.5-4B-Q4_K_M.gguf')
+    expect(dialog.textContent).toContain('Qwen3.5 4B')
+    expect(dialog.textContent).not.toContain('.gguf')
+    expect(dialog.textContent).not.toContain('Q4_K_M')
     expect(dialog.textContent).toContain('0.1.0')
     expect(dialog.textContent).toContain('2026')
     expect(dialog.textContent).not.toContain(strings.statusLastIndexedNone)
@@ -204,7 +206,7 @@ describe('LocalStatusBadge (ticket A1, FR-21)', () => {
     expect(document.activeElement).toBe(closeBtn)
   })
 
-  it('displays a user-friendly model label alongside the technical .gguf filename (MO-22)', () => {
+  it('displays a user-friendly model label without exposing .gguf or quantization tags (MO-22)', () => {
     render(
       <LocalStatusBadge
         health={OK_HEALTH}
@@ -223,8 +225,47 @@ describe('LocalStatusBadge (ticket A1, FR-21)', () => {
     fireEvent.click(screen.getByRole('button', { name: strings.statusBadgeHealthy }))
     const dialog = screen.getByRole('dialog', { name: strings.statusPanelTitle })
     expect(dialog.textContent).toContain('Qwen3.5 4B')
-    expect(dialog.textContent).toContain('Qwen3.5-4B-Q4_K_M.gguf')
+    expect(dialog.textContent?.toLowerCase()).not.toContain('.gguf')
+    expect(dialog.textContent).not.toContain('Q4_K_M')
   })
+
+  it.each<[string, string]>([
+    ['Qwen3.5-4B-Q4_K_M.gguf', 'Qwen3.5 4B'],
+    ['/srv/models/Qwen3.5-4B-Q4_K_M.gguf', 'Qwen3.5 4B'],
+    ['C:\\models\\Llama-3.2-3B-Instruct_IQ4_XS.GGUF', 'Llama 3.2 3B Instruct'],
+    ['Mistral-7B.Q8_0.gguf', 'Mistral 7B'],
+    ['CustomModel-BF16.gguf', 'CustomModel'],
+    ['gemma-2-2b-it-fp16.gguf', 'gemma 2 2b it'],
+    ['Model-F32.gguf', 'Model'],
+    ['Model-MXFP4-00001-of-00002.gguf', 'Model'],
+    ['my-unknown-model', 'my unknown model'],
+    ['.gguf', 'Modello locale'],
+    ['Q4_K_M.gguf', 'Modello locale'],
+  ])(
+    'maps raw model %s to user-friendly label %s without .gguf (MO-22)',
+    (rawModel, expectedLabel) => {
+      render(
+        <LocalStatusBadge
+          health={OK_HEALTH}
+          counts={READY_2}
+          documentsError={null}
+          systemStatus={{
+            chat_model: rawModel,
+            embedding_model: null,
+            documents: { ready: 2, processing: 0, failed: 0 },
+            last_indexed_at: null,
+            version: '0.1.0',
+          }}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: strings.statusBadgeHealthy }))
+      const dialog = screen.getByRole('dialog', { name: strings.statusPanelTitle })
+      const modelEl = dialog.querySelector('.status-model-label')
+      expect(modelEl?.textContent?.trim()).toBe(expectedLabel)
+      expect(dialog.textContent?.toLowerCase()).not.toContain('.gguf')
+    },
+  )
 
   it('uses an idle non-green tone when zero documents exist (MO-24)', () => {
     const status = deriveLocalStatus(OK_HEALTH, EMPTY, null)
