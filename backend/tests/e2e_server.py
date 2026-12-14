@@ -33,7 +33,11 @@ def main() -> None:
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     with tempfile.TemporaryDirectory(prefix="my-office-e2e-") as data_dir:
         settings = Settings(data_dir=Path(data_dir), embed_url="http://127.0.0.1:8082")
-        app = create_app(settings, FakeEmbedder(), ScriptedChat(ANSWER))
+        app = create_app(
+            settings,
+            FakeEmbedder(),
+            ScriptedChat(ANSWER, model="Qwen3.5-4B-Q4_K_M.gguf"),
+        )
         uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
 
 

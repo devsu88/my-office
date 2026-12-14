@@ -5,11 +5,12 @@ the answering prompt fixed that on a 4B model. So one short call sees only the q
 previous user question, as context) and never a document. Anything that goes wrong means "altro":
 the normal flow decides."""
 
+import inspect
 import json
 import logging
 import re
 
-from app.llm import ChatModel
+from app.llm import CancelToken, ChatModel
 
 log = logging.getLogger(__name__)
 
@@ -85,11 +86,29 @@ def target(raw: str) -> str:
     return value if isinstance(value, str) and value in TARGETS else "altro"
 
 
-def classify(chat: ChatModel, question: str, previous: str | None, reply: str | None = None) -> str:
+def classify(
+    chat: ChatModel,
+    question: str,
+    previous: str | None,
+    reply: str | None = None,
+    *,
+    cancel: CancelToken | None = None,
+) -> str:
+    if cancel is not None and cancel.cancelled:
+        return "altro"
     try:
-        raw = chat.complete_json(build_messages(question, previous, reply), SCHEMA, timeout=TIMEOUT)
+        messages = build_messages(question, previous, reply)
+        params = inspect.signature(chat.complete_json).parameters
+        if "cancel" in params:
+            raw = chat.complete_json(messages, SCHEMA, timeout=TIMEOUT, cancel=cancel)
+        else:
+            raw = chat.complete_json(messages, SCHEMA, timeout=TIMEOUT)
     except Exception as exc:  # best effort: whatever goes wrong, the normal flow answers
+        if cancel is not None and cancel.cancelled:
+            return "altro"
         log.warning("Classification of the question failed: %r", exc)
+        return "altro"
+    if cancel is not None and cancel.cancelled:
         return "altro"
     found = target(raw)
     if found == "archivio" and (

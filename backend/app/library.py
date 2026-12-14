@@ -13,20 +13,40 @@ NO_DOCUMENTS = "Non hai ancora caricato documenti consultabili."
 _OPENING = re.compile(r"Hai caricato \d+ document[oi]:\n")
 
 
-def reply(conn: sqlite3.Connection) -> Answer:
-    """The `ready` documents (the only ones that can be searched), by name, with their pages."""
+class _AllCollections:
+    pass
+
+
+ALL_COLLECTIONS = _AllCollections()
+CollectionScope = int | _AllCollections
+
+
+def reply(conn: sqlite3.Connection, collection_id: CollectionScope = ALL_COLLECTIONS) -> Answer:
+    """The `ready` documents (in the active collection when specified), by name, with pages."""
+    if collection_id is ALL_COLLECTIONS:
+        cursor = conn.execute(
+            "SELECT name, pages FROM documents WHERE status = 'ready' ORDER BY id"
+        )
+    elif isinstance(collection_id, int) and not isinstance(collection_id, bool):
+        cursor = conn.execute(
+            "SELECT name, pages FROM documents WHERE status = 'ready' AND collection_id = ? "
+            "ORDER BY id",
+            (collection_id,),
+        )
+    else:
+        raise ValueError("collection_id must be an integer or ALL_COLLECTIONS, never None")
     rows = sorted(
-        conn.execute("SELECT name, pages FROM documents WHERE status = 'ready' ORDER BY id"),
+        cursor,
         key=lambda row: _sort_key(row[0]),  # SQLite's lower() folds ASCII only
     )
     if not rows:
-        return Answer(NO_DOCUMENTS, [])
+        return Answer(NO_DOCUMENTS, [], "library")
     count = f"{len(rows)} documento" if len(rows) == 1 else f"{len(rows)} documenti"
     lines = [
         f"- {name} ({pages} pagina)" if pages == 1 else f"- {name} ({pages} pagine)"
         for name, pages in rows
     ]
-    return Answer(f"Hai caricato {count}:\n" + "\n".join(lines), [])
+    return Answer(f"Hai caricato {count}:\n" + "\n".join(lines), [], "library")
 
 
 def _sort_key(name: str) -> str:

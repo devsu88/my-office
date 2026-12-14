@@ -14,7 +14,7 @@ import httpx
 import sqlite_vec
 from pypdf import PdfReader
 
-from app import db
+from app import collections, db
 from app.llm import Embedder, model_error_message
 
 log = logging.getLogger(__name__)
@@ -26,16 +26,26 @@ MAX_NAME = 255
 CHUNK_SIZE = 800
 CHUNK_OVERLAP = 120  # 15%
 EMBED_BATCH = 16
+MAX_PREVIEW_CHARS = 50_000
 
 NO_TEXT_PDF_ERROR = "Nessun testo trovato (le scansioni non sono ancora supportate)"
 NO_TEXT_ERROR = "Nessun testo trovato"
 INTERRUPTED_ERROR = "interrotto"
 GENERIC_ERROR = "Errore durante l'elaborazione del file"
 
-DOCUMENT_COLUMNS = "id, name, mime, status, error, pages, created_at"
+DOCUMENT_COLUMNS = (
+    "id, name, mime, status, stage, error, pages, created_at, indexed_at, collection_id"
+)
 
 
 class UploadRejected(Exception):
+    def __init__(self, status_code: int, message: str) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.message = message
+
+
+class RetryRejected(Exception):
     def __init__(self, status_code: int, message: str) -> None:
         super().__init__(message)
         self.status_code = status_code
@@ -68,15 +78,139 @@ def get_document(conn: sqlite3.Connection, doc_id: int) -> dict | None:
     return dict(row) if row else None
 
 
-def list_documents(conn: sqlite3.Connection) -> list[dict]:
-    rows = conn.execute(f"SELECT {DOCUMENT_COLUMNS} FROM documents ORDER BY id DESC")
+def _stitch_page_chunks(texts: list[str]) -> str:
+    """Reconstruct one page's extracted text from ordered chunks, removing CHUNK_OVERLAP."""
+    if not texts:
+        return ""
+    acc = texts[0]
+    for chunk in texts[1:]:
+        limit = min(len(acc), len(chunk), CHUNK_OVERLAP + 64)
+        overlap = 0
+        for size in range(limit, 0, -1):
+            if acc.endswith(chunk[:size]):
+                overlap = size
+                break
+        if overlap:
+            acc += chunk[overlap:]
+        else:
+            acc = f"{acc} {chunk}" if acc and chunk else (acc or chunk)
+    return acc
+
+
+def get_document_preview(
+    conn: sqlite3.Connection, doc_id: int, *, max_chars: int = MAX_PREVIEW_CHARS
+) -> dict | None:
+    """Return document metadata and indexed extracted text grouped by page (MO-22, D10)."""
+    row = conn.execute(
+        "SELECT d.id, d.name, d.mime, d.status, d.stage, d.error, d.pages, "
+        "d.collection_id, c.name AS collection_name "
+        "FROM documents d "
+        "JOIN collections c ON c.id = d.collection_id "
+        "WHERE d.id = ?",
+        (doc_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    preview_pages: list[dict[str, object]] = []
+    truncated = False
+    if row["status"] == "ready":
+        chunk_rows = conn.execute(
+            "SELECT page, text FROM chunks WHERE document_id = ? ORDER BY page ASC, ord ASC",
+            (doc_id,),
+        ).fetchall()
+        grouped: dict[int, list[str]] = {}
+        for chunk_row in chunk_rows:
+            grouped.setdefault(int(chunk_row["page"]), []).append(chunk_row["text"])
+        remaining = max_chars
+        for page_num, page_chunks in grouped.items():
+            if remaining <= 0:
+                truncated = True
+                break
+            page_text = _stitch_page_chunks(page_chunks)
+            if len(page_text) > remaining:
+                page_text = page_text[:remaining].rstrip()
+                truncated = True
+            if page_text:
+                preview_pages.append({"page": page_num, "text": page_text})
+                remaining -= len(page_text)
+    return {
+        "id": int(row["id"]),
+        "name": row["name"],
+        "mime": row["mime"],
+        "status": row["status"],
+        "stage": row["stage"],
+        "error": row["error"],
+        "pages": row["pages"],
+        "collection_id": int(row["collection_id"]),
+        "collection_name": row["collection_name"],
+        "preview_pages": preview_pages,
+        "truncated": truncated,
+    }
+
+
+def status_summary(conn: sqlite3.Connection) -> dict:
+    """Measured document counts and latest completed indexing timestamp for GET /api/status."""
+    row = conn.execute(
+        """
+        SELECT
+            COALESCE(SUM(CASE WHEN status = 'ready' THEN 1 ELSE 0 END), 0) AS ready,
+            COALESCE(SUM(CASE WHEN status = 'processing' THEN 1 ELSE 0 END), 0) AS processing,
+            COALESCE(SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END), 0) AS failed,
+            MAX(CASE WHEN status = 'ready' THEN indexed_at END) AS last_indexed_at
+        FROM documents
+        """
+    ).fetchone()
+    return {
+        "documents": {
+            "ready": int(row["ready"]),
+            "processing": int(row["processing"]),
+            "failed": int(row["failed"]),
+        },
+        "last_indexed_at": row["last_indexed_at"],
+    }
+
+
+def list_documents(conn: sqlite3.Connection, collection_id: int | None = None) -> list[dict]:
+    if collection_id is None:
+        rows = conn.execute(f"SELECT {DOCUMENT_COLUMNS} FROM documents ORDER BY id DESC")
+    else:
+        rows = conn.execute(
+            f"SELECT {DOCUMENT_COLUMNS} FROM documents WHERE collection_id = ? ORDER BY id DESC",
+            (collection_id,),
+        )
     return [dict(row) for row in rows]
 
 
+def move_document(conn: sqlite3.Connection, doc_id: int, collection_id: int) -> dict | None:
+    if not collections.exists(conn, collection_id):
+        raise collections.CollectionError(404, collections.NOT_FOUND_ERROR)
+    try:
+        with conn:
+            updated = conn.execute(
+                "UPDATE documents SET collection_id = ? WHERE id = ?",
+                (collection_id, doc_id),
+            ).rowcount
+            if updated:
+                db.repartition_document_vectors(conn, doc_id, collection_id)
+            return get_document(conn, doc_id) if updated else None
+    except sqlite3.IntegrityError as exc:
+        if collections.is_fk_error(exc):
+            raise collections.CollectionError(404, collections.NOT_FOUND_ERROR) from None
+        raise
+
+
 def store_upload(
-    conn: sqlite3.Connection, files_dir: Path, filename: str | None, stream: BinaryIO
+    conn: sqlite3.Connection,
+    files_dir: Path,
+    filename: str | None,
+    stream: BinaryIO,
+    collection_id: int | None = None,
 ) -> dict:
     """Validate and store an upload as a `processing` document. Nothing is kept on rejection."""
+    target_collection = collections.default_id(conn) if collection_id is None else collection_id
+    if not collections.exists(conn, target_collection):
+        raise UploadRejected(404, collections.NOT_FOUND_ERROR)
+
     name = display_name(filename)
     mime = SUPPORTED_TYPES.get(Path(name).suffix.lower())
     if mime is None:
@@ -98,20 +232,56 @@ def store_upload(
         try:
             with conn:
                 cursor = conn.execute(
-                    "INSERT INTO documents (name, sha256, mime, status) "
-                    "VALUES (?, ?, ?, 'processing')",
-                    (name, digest.hexdigest(), mime),
+                    "INSERT INTO documents (name, sha256, mime, status, stage, collection_id) "
+                    "VALUES (?, ?, ?, 'processing', 'queued', ?)",
+                    (name, digest.hexdigest(), mime, target_collection),
                 )
                 doc_id = cursor.lastrowid
                 tmp.rename(file_path(files_dir, doc_id, mime))
-        except sqlite3.IntegrityError:
+                doc = get_document(conn, doc_id)
+        except sqlite3.IntegrityError as exc:
+            if collections.is_fk_error(exc):
+                raise UploadRejected(404, collections.NOT_FOUND_ERROR) from None
             raise UploadRejected(
                 409,
                 "Questo file è già presente tra i tuoi documenti. "
-                "Se la sua elaborazione è fallita, eliminalo e caricalo di nuovo.",
+                "Se la sua elaborazione è fallita, usa «Riprova» oppure eliminalo e caricalo "
+                "di nuovo.",
             ) from None
     finally:
         tmp.unlink(missing_ok=True)
+    if doc is None:
+        raise UploadRejected(404, collections.NOT_FOUND_ERROR)
+    return doc
+
+
+def retry_document(conn: sqlite3.Connection, files_dir: Path, doc_id: int) -> dict:
+    """Re-queue a `failed` document atomically, clearing residual chunks without duplicating."""
+    doc = get_document(conn, doc_id)
+    if doc is None:
+        raise RetryRejected(404, "Documento non trovato")
+    if doc["status"] == "ready":
+        raise RetryRejected(409, "Questo documento è già pronto.")
+    if doc["status"] == "processing":
+        raise RetryRejected(409, "Questo documento è già in elaborazione.")
+    if not file_path(files_dir, doc_id, doc["mime"]).is_file():
+        raise RetryRejected(409, "Il file originale non è più disponibile su questo computer.")
+    with conn:
+        updated = conn.execute(
+            "UPDATE documents SET status = 'processing', stage = 'queued', "
+            "ingest_attempt = ingest_attempt + 1, "
+            "error = NULL, pages = NULL, indexed_at = NULL "
+            "WHERE id = ? AND status = 'failed'",
+            (doc_id,),
+        ).rowcount
+        if updated == 0:
+            current = get_document(conn, doc_id)
+            if current is None:
+                raise RetryRejected(404, "Documento non trovato")
+            if current["status"] == "ready":
+                raise RetryRejected(409, "Questo documento è già pronto.")
+            raise RetryRejected(409, "Questo documento è già in elaborazione.")
+        conn.execute("DELETE FROM chunks WHERE document_id = ?", (doc_id,))
     return get_document(conn, doc_id)
 
 
@@ -130,7 +300,9 @@ def recover(conn: sqlite3.Connection, files_dir: Path) -> None:
     """At startup: documents left `processing` by a previous run failed; drop partial uploads."""
     with conn:
         conn.execute(
-            "UPDATE documents SET status = 'failed', error = ? WHERE status = 'processing'",
+            "UPDATE documents SET status = 'failed', stage = 'error', error = ?, "
+            "ingest_attempt = ingest_attempt + 1 "
+            "WHERE status = 'processing'",
             (INTERRUPTED_ERROR,),
         )
     for partial in files_dir.glob(".upload-*.part"):
@@ -276,30 +448,62 @@ def process_document(db_path: Path, files_dir: Path, doc_id: int, embedder: Embe
         conn.close()
 
 
+def _set_stage(conn: sqlite3.Connection, doc_id: int, stage: str, attempt: int) -> bool:
+    with conn:
+        updated = conn.execute(
+            "UPDATE documents SET stage = ? WHERE id = ? AND status = 'processing' "
+            "AND ingest_attempt = ?",
+            (stage, doc_id, attempt),
+        ).rowcount
+    return updated > 0
+
+
 def _process(conn: sqlite3.Connection, files_dir: Path, doc_id: int, embedder: Embedder) -> None:
-    doc = get_document(conn, doc_id)
-    if doc is None or doc["status"] != "processing":
+    with conn:
+        claimed = conn.execute(
+            "UPDATE documents SET stage = 'reading', ingest_attempt = ingest_attempt + 1 "
+            "WHERE id = ? AND status = 'processing' "
+            "RETURNING ingest_attempt, mime",
+            (doc_id,),
+        ).fetchone()
+    if claimed is None:
         return  # deleted meanwhile, or already handled
+    attempt = int(claimed["ingest_attempt"])
+    mime = claimed["mime"]
     try:
-        pages, page_count = extract_pages(file_path(files_dir, doc_id, doc["mime"]), doc["mime"])
+        pages, page_count = extract_pages(file_path(files_dir, doc_id, mime), mime)
         chunks = [(page, chunk) for page, text in pages for chunk in chunk_text(text)]
         if not chunks:
-            is_pdf = doc["mime"] == "application/pdf"
+            is_pdf = mime == "application/pdf"
             raise IngestError(NO_TEXT_PDF_ERROR if is_pdf else NO_TEXT_ERROR)
+        if not _set_stage(conn, doc_id, "indexing", attempt):
+            return
         vectors = embed_all(embedder, [chunk for _, chunk in chunks])
         with conn:
+            still_current = conn.execute(
+                "SELECT collection_id FROM documents WHERE id = ? AND status = 'processing' "
+                "AND ingest_attempt = ?",
+                (doc_id, attempt),
+            ).fetchone()
+            if still_current is None:
+                return  # deleted, recovered, or superseded while embedding
+            doc_collection_id = int(still_current["collection_id"])
+            conn.execute("DELETE FROM chunks WHERE document_id = ?", (doc_id,))
             for ord_, ((page, chunk), vector) in enumerate(zip(chunks, vectors, strict=True)):
                 cursor = conn.execute(
                     "INSERT INTO chunks (document_id, page, ord, text) VALUES (?, ?, ?, ?)",
                     (doc_id, page, ord_, chunk),
                 )
                 conn.execute(
-                    "INSERT INTO chunks_vec (rowid, embedding) VALUES (?, ?)",
-                    (cursor.lastrowid, sqlite_vec.serialize_float32(vector)),
+                    "INSERT INTO chunks_vec (rowid, collection_id, is_ready, embedding) "
+                    "VALUES (?, ?, 1, ?)",
+                    (cursor.lastrowid, doc_collection_id, sqlite_vec.serialize_float32(vector)),
                 )
             conn.execute(
-                "UPDATE documents SET status = 'ready', error = NULL, pages = ? WHERE id = ?",
-                (page_count, doc_id),
+                "UPDATE documents SET status = 'ready', stage = 'done', error = NULL, pages = ?, "
+                "indexed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') "
+                "WHERE id = ? AND status = 'processing' AND ingest_attempt = ?",
+                (page_count, doc_id, attempt),
             )
         return
     except IngestError as exc:
@@ -312,5 +516,7 @@ def _process(conn: sqlite3.Connection, files_dir: Path, doc_id: int, embedder: E
         error = GENERIC_ERROR
     with conn:
         conn.execute(
-            "UPDATE documents SET status = 'failed', error = ? WHERE id = ?", (error, doc_id)
+            "UPDATE documents SET status = 'failed', stage = 'error', error = ? "
+            "WHERE id = ? AND status = 'processing' AND ingest_attempt = ?",
+            (error, doc_id, attempt),
         )

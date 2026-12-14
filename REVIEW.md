@@ -8,8 +8,11 @@ decision; they never approve or block a merge on their own. The user approves me
 
 1. **Bugs and logic** — does the change do what it claims, on every path?
    - Data stays consistent: a document's rows (`documents`, `chunks`, FTS, vectors) are written in
-     one transaction and removed together; a conversation turn is saved only when complete.
-   - Every answer stream ends with exactly one `final` or `error` event.
+     one transaction and removed together; a conversation turn is saved when complete, or when
+     stopped by the user after at least one token with `kind = "interrupted"`, `citations = []`,
+     and excluded from subsequent `context()` (FR-28 / D9).
+   - Every answer stream ends with exactly one `final`, `error`, or `stopped` (user abort before
+     any token) event.
    - Citations resolve to the right document and page; the no-answer rules match FR-13 exactly.
    - Resources are released: SQLite connections closed, temporary upload files deleted.
    - Concurrency: one ingestion worker, one connection per request or task, ids never reused.

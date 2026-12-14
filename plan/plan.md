@@ -844,6 +844,76 @@ retrieval happened to bring the cover pages.
 - **Done when:** the tests pass, AC-15 and AC-14 hold on the measurement, `eval.py` passes and
   `scripts/verify.sh` passes; then verifier and review.
 
+### J. `feat/interfaccia-ibrida`: essential hybrid interface (FR-14, FR-16, FR-21, FR-25…28, NFR-7, AC-12, AC-16…20)
+
+Approved with the user on 2026-12-13 (branch `feat/interfaccia-ibrida`, based on `main` `5c8a681`,
+without mixing the separate `feat/docker-compose` branch). Zero new frontend or backend dependencies
+(frontend stays `react`/`react-dom` only, existing self-hosted IBM Plex fonts, inline SVG icons).
+Three sequential slices; each closes with `scripts/verify.sh`, a fresh `verifier` run, manual
+checks and a slice report before starting the next.
+
+- **Slice A — Hybrid restyle on existing backend contracts (A0→A6):**
+  - **A0 (Design tokens):** replace graphite/orange tokens in `frontend/src/index.css` with the
+    warm-ivory light / deep-navy dark palette (adjusting dark `--border-strong` from `#5B718C` to
+    `#5F7692` so contrast on `--surface-2` reaches 3.11:1 ≥ 3.0:1 AA; headings use weight `600`,
+    matching the bundled woff2 weights); add `frontend/src/theme.test.ts` verifying AA contrasts
+    and zero external URLs in CSS.
+  - **A1 (App shell, shared documents, local badge):** lift document state + 2 s processing poll
+    into `useDocuments` shared by `App`, `ChatView` and `DocumentsView`; add persistent header
+    (brand, payoff, Chat/Documenti tabs, `LocalStatusBadge` + plain-language status panel derived
+    from `/api/health` and document counts, no references to `scripts/serve-models.sh`); keep both
+    views mounted (`hidden`).
+  - **A2 (Single-column chat & conversation drawer):** 760 px centered thread, persistent scope bar
+    ("Tutti i documenti · N pronti", ready document chips, "+ N altri", explicit note for non-ready
+    documents), accessible `ConversationDrawer` (focus trap, `inert`, Esc/scrim, focus return),
+    reusable `ConfirmDialog` replacing `window.confirm`, sticky composer with guaranteed thread
+    bottom padding so the last source card is never covered, streaming lock on conversation switch.
+  - **A3 (Suggested questions):** static curated Italian questions in `SuggestedQuestions`, shown
+    only when ≥ 1 document is `ready` (never while loading or with only `processing`/`failed`),
+    submitting through the same `ask()` path.
+  - **A4 (Inline citations, source cards, source drawer):** render valid `[n]` markers in assistant
+    replies as clickable chips, add numbered `SourceCards` under each cited reply, replace the
+    permanent third column with `SourceDrawer` (520 px desktop / fullscreen mobile, serif `Excerpt`
+    with `<mark>` spans, explicit "Apri originale a pagina N" link, focus trap / `inert` / Esc /
+    scrim / focus return, `aria-live` announcing file and page only, deleted documents readable
+    without broken link); update all 15 tests in `ChatView.sources.test.tsx` without losing coverage.
+  - **A5 (Onboarding & Documents view):** `OnboardingEmptyState` (zero documents, only processing,
+    only failed, loading/error with retry) and responsive `DocumentsView` (desktop table / mobile
+    cards, format, pages, Italian date, file-name search with `aria-live` count, specific
+    409/413/415/scanned-PDF errors, `ConfirmDialog` with zero `window.confirm` left).
+  - **A6 (Accessibility, mobile, zero-egress, slice close):** Playwright e2e covering onboarding →
+    upload → question → citation → drawer → open original → reload → delete → historical citation,
+    runtime zero-external-requests assertion, 390×844 mobile layout and composer non-overlap check;
+    `scripts/verify.sh` + fresh `verifier` + Slice A report.
+- **Slice B — Real collections, message `kind`, extended status (B1→B6):**
+  - **B1:** `PRAGMA user_version` additive idempotent migration (`collections`, `Generale` default,
+    `collection_id` on `documents` and `conversations`) with pre-Slice-B fixture migration tests.
+  - **B2:** `/api/collections` CRUD, `collection_id` on upload/`PATCH /api/documents/{id}` and
+    conversations, `library.reply` scoped to collection; deleting a collection moves documents and
+    conversations to `Generale`.
+  - **B3:** FTS5 and sqlite-vec search strictly filtered to `ready` documents in the active
+    collection, verified with cross-collection distractor isolation tests before any UI selector.
+  - **B4:** additive `messages.kind` end-to-end (`answer | no_answer | off_topic | library |
+    greeting | info | interrupted`), backend contract tests, calm UI `no_answer` card keyed on
+    `kind` (keeping `answer.NO_ANSWER` verbatim), nullable pre-migration history fallback.
+  - **B5:** `GET /api/status`, `documents.indexed_at`, optional `CHAT_MODEL`/`EMBED_MODEL` config
+    with live `/v1/models` fallback, app version, full status panel.
+  - **B6:** `CollectionSelector` (arrow-key navigation, create/rename/delete), per-collection
+    conversations/chips/suggestions/documents filter + move, streaming lock on collection switch,
+    multi-collection e2e, `scripts/verify.sh` + `verifier` + Slice B report.
+- **Slice C — Real stages, retry, stop generation, drag & drop, release polish (C1→C5):**
+  - **C1:** real `documents.stage` (`queued | reading | indexing | done | error`) from worker; no
+    fabricated percentages.
+  - **C2:** atomic `POST /api/documents/{id}/retry` (202 from `failed` only) + UI "Riprova".
+  - **C3:** `AbortController` in `streamAnswer` + `POST /api/conversations/{id}/stop` and
+    server-side stream cancellation saving non-empty partial replies as `kind: "interrupted"`
+    (`citations: []`, excluded from `context()`, labeled "Risposta interrotta"); update `REVIEW.md`
+    for this explicit exception.
+  - **C4:** drag-and-drop upload sharing file-picker validation/errors; ingestion cancellation
+    explicitly out of scope without worker cooperation.
+  - **C5:** copy polish, short user guide, final checklist, real-model eval (with user consent),
+    `scripts/verify.sh`, `verifier`, diff review against `REVIEW.md`, final report.
+
 ### At the end: licence and CI
 
 - **Licence (done, `docs/license`):** MIT, chosen by the user, copyright "devsu88" (the git author),
@@ -867,3 +937,12 @@ retrieval happened to bring the cover pages.
    - finally run `scripts/eval.py`.
 3. Disk hygiene: delete the llama.cpp build intermediates after the build. Keep one `.venv`. Don't
    touch the uv cache.
+
+## Residual Fixes Plan (2026-12-14, approved on `feat/interfaccia-ibrida` from `4bd5ec3`)
+
+Four ordered tickets with separate TDD commits (`test:` failing first, then `fix:` without weakening tests):
+
+1. **Ticket 3a (`MO-22`, model label):** Export `formatModelLabel` in `frontend/src/localStatus.ts` (strip paths, `.gguf`, shard/quantization suffixes, clean fallback), remove `.status-model-tech` raw `.gguf` display from `LocalStatusBadge.tsx`, and verify in Vitest + Playwright (`e2e_server.py` + `app.e2e.ts`).
+2. **Ticket 2 (`ancoraggio date`, superseding D8):** Measure real-model baseline via `scripts/measure_dates.py`, inject local Italian date (`today_fn` / `format_italian_date`) as a non-citable temporal reference in `backend/app/answer.py` and `backend/app/main.py` (standalone calendar questions yield `off_topic`/`no_answer`, never fake citations), re-measure `measure_dates.py`, `eval.py` (`AC-11`), and `measure_offtopic.py` (`AC-14`/`AC-15`), and update `spec/spec.md` (D8), `intent/intent.md`, and `docs/c5-closure-report.md`.
+3. **Ticket 1 (`MO-18`, vector search O(N)):** Migrate `chunks_vec` (`SCHEMA_VERSION = 6`) to `vec0(collection_id integer partition key, is_ready integer, embedding float[1024])`, keep partitions synchronized on ingest/move/collection-delete/retry/delete, query via `WITH knn AS MATERIALIZED (...)` in `backend/app/search.py`, verify exact top-k equivalence and `vector_scoped_p50_ms < 50 ms` at 10,000 chunks, and record 500/2k/10k/50k benchmark numbers in `spec/spec.md` and `docs/c5-closure-report.md`.
+4. **Ticket 3b (`MO-22`, document preview, superseding D10):** Add `GET /api/documents/{doc_id}/preview` (indexed chunks stitched per page without overlap, capped safely, honest state for `processing`/`failed`) and an accessible `DocumentPreviewDrawer` in `DocumentsView.tsx` (zero new dependencies, no `pdf.js`, explicit PDF extracted-text disclaimer, Esc/focus-trap/inert/focus-return/390px mobile), and update `spec/spec.md` (D10), `intent/intent.md`, and `docs/c5-closure-report.md`.

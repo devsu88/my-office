@@ -45,6 +45,11 @@ afterEach(() => {
   vi.mocked(api.streamAnswer).mockClear()
 })
 
+function openDrawer() {
+  const trigger = screen.getByRole('button', { name: strings.conversationsButton })
+  if (trigger.getAttribute('aria-expanded') !== 'true') fireEvent.click(trigger)
+}
+
 async function askQuestion() {
   fireEvent.change(screen.getByLabelText(strings.questionLabel), { target: { value: QUESTION } })
   fireEvent.click(screen.getByRole('button', { name: strings.send }))
@@ -52,6 +57,7 @@ async function askQuestion() {
 
 it('after "conversation deleted" the next question starts a new conversation', async () => {
   render(<ChatView />)
+  openDrawer()
   fireEvent.click(await screen.findByRole('button', { name: 'Vecchia' }))
   await screen.findByText(OLD_ANSWER)
 
@@ -74,12 +80,15 @@ it('a failing answer handler unlocks the chat and shows a generic error', async 
   vi.mocked(api.streamAnswer).mockRejectedValueOnce(bug)
   const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
   render(<ChatView />)
+  openDrawer()
   await screen.findByRole('button', { name: 'Vecchia' })
+  fireEvent.keyDown(document, { key: 'Escape' })
 
   await askQuestion()
 
   await screen.findByText(strings.genericError)
   expect(screen.queryByText(strings.thinking)).toBeNull()
+  openDrawer()
   expect(screen.getByRole('button', { name: strings.newConversation }).hasAttribute('disabled')).toBe(
     false,
   )
@@ -120,16 +129,19 @@ it('does not close a conversation the user opened while the list was refreshing'
     })
   })
   render(<ChatView />)
+  openDrawer()
   fireEvent.click(await screen.findByRole('button', { name: 'Vecchia' }))
   await screen.findByText(OLD_ANSWER)
   await askQuestion()
   await screen.findByText(DELETED)
 
   // The answer is over (the composer is unlocked) but the list has not come back yet.
+  openDrawer()
   fireEvent.click(screen.getByRole('button', { name: 'Altra' }))
   await screen.findByText(OTHER_ANSWER)
   await act(async () => releaseList())
 
   expect(screen.getByText(OTHER_ANSWER)).not.toBeNull()
+  openDrawer()
   expect(screen.getByRole('button', { name: 'Altra' }).getAttribute('aria-current')).toBe('true')
 })

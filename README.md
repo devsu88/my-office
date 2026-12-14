@@ -18,16 +18,12 @@ independent implementation. The UI is in Italian only.
 
 ## What it does
 
-- **Documents.** Drop in digital PDFs (scans are not supported yet), `.txt` and `.md` files, up to
-  50 MB each. Text files may be UTF-8, UTF-16 with a BOM, or Windows-1252.
-- **Ask.** Answers stream in, with numbered citations such as `[1] fattura.pdf, p. 2`. Clicking a
-  citation opens the PDF at that page and marks the sentence that supports the answer, as a hint
-  (the whole passage is shown when no sentence can be picked). When the documents don't hold the
-  answer, it says so instead of making one up.
-- **Conversations.** They are saved: reopen one and continue it, with follow-up questions.
-- **Chit-chat and the library.** Greetings, off-topic questions and questions to the assistant get a
-  fixed reply, and "how many documents are there?" gets the list of your documents with their
-  pages, without calling the model.
+- **Collections.** Organize documents and conversations into separate collections (starting from the default **Generale** collection): search, citations, suggested questions, and conversation history stay strictly scoped to the active collection. Deleting a collection moves its documents and conversations safely to **Generale**.
+- **Documents.** Drag and drop or pick digital PDFs (scans are not supported yet), `.txt` and `.md` files, up to 50 MB each. Text files may be UTF-8, UTF-16 with a BOM, or Windows-1252. Indexing shows real stages (**In coda → Lettura del documento → Indicizzazione → Pronto / Errore**) with no fabricated percentages, and failed documents can be retried with **Riprova**.
+- **Ask.** Single-column chat with streams token by token, numbered inline citations `[n]`, numbered source cards, and a calm **Informazione non trovata nei documenti** card when the documents do not hold the answer. You can stop generation at any time with **Interrompi** (saving non-empty partial text as **Risposta interrotta**, excluded from subsequent conversation context).
+- **Source drawer.** Clicking a citation chip or source card opens the accessible source drawer showing the cited passage (with supporting sentences marked as a hint) and an explicit **Apri originale a pagina N** link. Citations of deleted documents remain readable as historical excerpts without a broken link.
+- **Local status.** A persistent header badge and status panel (`/api/status`) report real backend/model reachability, loaded model names, document counts, last completed indexing timestamp, and app version in plain Italian.
+- **Chit-chat and the library.** Greetings, off-topic questions, and questions to the assistant get fixed replies, and "how many documents are there?" lists the ready documents of the active collection with their page counts.
 
 ## Models
 
@@ -106,6 +102,14 @@ cd backend && uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
 Open <http://127.0.0.1:8000>, upload your documents on the **Documenti** page, wait for them to
 become **Pronto**, then ask on the **Chat** page.
 
+### User guide
+
+- **First launch & uploads:** on **Documenti**, drag and drop files or use **Carica documenti**. If a file fails (e.g. an unreachable model or an error), use **Riprova** on that row once the issue is resolved.
+- **Collections:** create collections (for example *Contratti* or *Fatture*) from the chat bar, move documents between collections on **Documenti**, and switch tabs to keep conversations and answers isolated.
+- **Verifying sources:** click any `[n]` badge or source card under an answer to inspect the exact passage in the source drawer, then click **Apri originale a pagina N** to open the original file.
+- **Stopping an answer:** click **Interrompi** while an answer is streaming to stop the local model. Any partial text already generated is marked **Risposta interrotta** and ignored by follow-up questions.
+- **Local status:** click the status badge in the top bar (**Stato del sistema locale**) to check whether the local chat and search services are active, which models are loaded, and when indexing last completed.
+
 Your data (the SQLite database and the uploaded files) lives in `~/.local/share/my-office`.
 
 ### Configuration
@@ -115,6 +119,8 @@ Your data (the SQLite database and the uploaded files) lives in `~/.local/share/
 | `DATA_DIR` | `~/.local/share/my-office` | Where the database and uploaded files are kept |
 | `EMBED_URL` | `http://127.0.0.1:8082` | The embedding llama-server |
 | `CHAT_URL` | `http://127.0.0.1:8081` | The chat llama-server |
+| `CHAT_MODEL` | *(optional, live `/v1/models` fallback)* | Explicit chat model name shown in `/api/status` |
+| `EMBED_MODEL` | *(optional, live `/v1/models` fallback)* | Explicit embedding model name shown in `/api/status` |
 
 The two URLs must point to the local machine: the backend refuses to start with anything else, so
 documents can't be sent to another host by mistake. `scripts/serve-models.sh` also reads
@@ -172,8 +178,7 @@ branch before it is merged.
 
 ## Not supported yet
 
-OCR for scanned PDFs and photos, Word, Excel and PowerPoint files, folder sync, several users, and
-UI languages other than Italian.
+OCR for scanned PDFs and photos, cancelling an in-progress document indexing job, Word, Excel and PowerPoint files, folder sync, several users, and UI languages other than Italian.
 
 ## License
 

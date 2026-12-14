@@ -17,13 +17,19 @@ from app.main import create_app
 class FakeEmbedder:
     """Deterministic unit vectors derived from the text hash: no model, no network."""
 
-    def __init__(self, dim: int = EMBED_DIM, healthy: bool = True) -> None:
+    def __init__(
+        self, dim: int = EMBED_DIM, healthy: bool = True, model: str | None = None
+    ) -> None:
         self.dim = dim
         self.is_healthy = healthy
+        self.model = model
         self.calls: list[list[str]] = []
 
     def healthy(self) -> bool:
         return self.is_healthy
+
+    def model_name(self) -> str | None:
+        return self.model
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         self.calls.append(list(texts))
@@ -48,6 +54,7 @@ class ScriptedChat:
         *tokens: str,
         fail_after: int | None = None,
         healthy: bool = True,
+        model: str | None = None,
         json_replies: tuple[str, ...] = (),
         json_error: Exception | None = None,
         addressee_replies: tuple[str, ...] = (),
@@ -56,6 +63,7 @@ class ScriptedChat:
         self.tokens = tokens
         self.fail_after = fail_after
         self.is_healthy = healthy
+        self.model = model
         self.calls: list[list[dict]] = []
         self.json_replies = list(json_replies)
         self.json_error = json_error
@@ -85,6 +93,9 @@ class ScriptedChat:
 
     def healthy(self) -> bool:
         return self.is_healthy
+
+    def model_name(self) -> str | None:
+        return self.model
 
 
 def make_pdf(pages: list[str | None]) -> bytes:

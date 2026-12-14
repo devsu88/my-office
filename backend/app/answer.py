@@ -1,14 +1,16 @@
 """Grounded answers: prompt with numbered sources, stream, then resolve citations (FR-11…13)."""
 
+import inspect
 import logging
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
+from datetime import date, datetime
 from typing import Literal
 
 import httpx
 
-from app.llm import ChatModel, model_error_message
+from app.llm import CancelToken, ChatModel, model_error_message
 from app.search import Hit
 
 log = logging.getLogger(__name__)
@@ -78,6 +80,11 @@ MARKDOWN = [
 ]
 
 
+MessageKind = Literal[
+    "answer", "no_answer", "off_topic", "library", "greeting", "info", "interrupted"
+]
+
+
 @dataclass(frozen=True)
 class Citation:
     n: int  # the [n] marker in the answer text
@@ -92,12 +99,13 @@ class Citation:
 class Answer:
     text: str
     citations: list[Citation]
+    kind: MessageKind = "answer"
 
 
-NO_ANSWER_REPLY = Answer(NO_ANSWER, [])
-OFF_TOPIC_REPLY = Answer(OFF_TOPIC, [])
-GREETING_REPLY = Answer(GREETING, [])
-ASSISTANT_INFO_REPLY = Answer(ASSISTANT_INFO, [])
+NO_ANSWER_REPLY = Answer(NO_ANSWER, [], "no_answer")
+OFF_TOPIC_REPLY = Answer(OFF_TOPIC, [], "off_topic")
+GREETING_REPLY = Answer(GREETING, [], "greeting")
+ASSISTANT_INFO_REPLY = Answer(ASSISTANT_INFO, [], "info")
 # Checked in this order when a reply holds more than one sentinel.
 SENTINEL_REPLIES = [
     (SENTINEL, NO_ANSWER_REPLY),
@@ -111,6 +119,59 @@ Event = (
 )
 
 
+_ITALIAN_WEEKDAYS = (
+    "lunedì",
+    "martedì",
+    "mercoledì",
+    "giovedì",
+    "venerdì",
+    "sabato",
+    "domenica",
+)
+_ITALIAN_MONTHS = (
+    "",
+    "gennaio",
+    "febbraio",
+    "marzo",
+    "aprile",
+    "maggio",
+    "giugno",
+    "luglio",
+    "agosto",
+    "settembre",
+    "ottobre",
+    "novembre",
+    "dicembre",
+)
+
+
+def local_today() -> date:
+    """Return today's date in the machine's local timezone."""
+    return datetime.now().astimezone().date()
+
+
+def format_italian_date(day: date) -> str:
+    """Format a calendar date in Italian without relying on OS locale settings."""
+    return f"{_ITALIAN_WEEKDAYS[day.weekday()]} {day.day} {_ITALIAN_MONTHS[day.month]} {day.year}"
+
+
+def build_system_prompt(today: date) -> str:
+    """Build the system prompt with a non-citable local-date anchor for deadline checks."""
+    return (
+        f"{SYSTEM_PROMPT}\n"
+        "Data odierna (solo riferimento temporale, non è una fonte citabile): "
+        f"{format_italian_date(today)}.\n"
+        "- Usa la data odierna solo per valutare date o scadenze di calendario esplicite presenti "
+        "nelle fonti numerate (ad esempio se una scadenza è già passata, è oggi o è futura), "
+        "citando sempre la fonte con [n]. Se la fonte indica solo un termine relativo senza una "
+        "data di calendario di partenza, non dedurre se è scaduto: rispondi soltanto "
+        f"{SENTINEL}.\n"
+        "- Se la domanda chiede solo che giorno è oggi o informazioni non presenti nelle fonti, "
+        f"non usare la data odierna per rispondere: scrivi soltanto {OFF_TOPIC_SENTINEL} "
+        f"(se fuori tema) oppure {SENTINEL} (se riguarda i documenti ma manca la data)."
+    )
+
+
 def strip_markers(text: str) -> str:
     """Remove [n] markers, e.g. from past answers whose sources were numbered differently."""
     return _tidy(MARKER_GROUP.sub("", text))
@@ -120,14 +181,20 @@ def _tidy(text: str) -> str:
     return MULTI_SPACE.sub(" ", SPACE_BEFORE_PUNCT.sub(r"\1", text)).strip()
 
 
-def build_messages(question: str, hits: list[Hit], history: Sequence[dict] = ()) -> list[dict]:
+def build_messages(
+    question: str,
+    hits: list[Hit],
+    history: Sequence[dict] = (),
+    *,
+    today: date | None = None,
+) -> list[dict]:
     """System prompt, then past turns (plain role/content dicts), then sources + question."""
     sources = "\n\n".join(
         f"[{n}] {hit.document_name}, pagina {hit.page}\n{hit.text}"
         for n, hit in enumerate(hits, start=1)
     )
     return [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": build_system_prompt(today or local_today())},
         *history,
         {
             "role": "user",
@@ -178,23 +245,64 @@ def finalize(raw: str, hits: list[Hit]) -> Answer:
     return Answer(text, citations)
 
 
+def finalize_interrupted(raw: str) -> Answer | None:
+    """Clean a partially streamed answer when generation was stopped by the user (C3 / FR-28).
+
+    Returns an Answer with `kind="interrupted"` and no citations, or None when nothing usable
+    was streamed yet."""
+    text = THINK_BLOCK.sub("", raw).strip()
+    for sentinel, _ in SENTINEL_REPLIES:
+        text = text.replace(sentinel, "")
+    for pattern, replacement in MARKDOWN:
+        text = pattern.sub(replacement, text)
+    text = strip_markers(text)
+    if not text:
+        return None
+    return Answer(text, [], "interrupted")
+
+
 def answer_events(
-    question: str, hits: list[Hit], chat: ChatModel, history: Sequence[dict] = ()
+    question: str,
+    hits: list[Hit],
+    chat: ChatModel,
+    history: Sequence[dict] = (),
+    *,
+    cancel: CancelToken | None = None,
+    today: date | None = None,
 ) -> Iterator[Event]:
     """Yield `token` events while the model streams, then exactly one `final` or `error`.
 
-    The streamed tokens are raw model output; clients must replace them with the `final` text,
-    which has invalid markers removed (or is the no-answer reply)."""
+    When `cancel` is triggered mid-stream, the upstream stream is closed and no `final` is emitted.
+    """
     if not hits:
+        if cancel is not None and cancel.cancelled:
+            return
         yield "final", NO_ANSWER_REPLY
         return
+    if cancel is not None and cancel.cancelled:
+        return
     parts: list[str] = []
+    messages = build_messages(question, hits, history, today=today)
+    params = inspect.signature(chat.stream).parameters
+    raw_stream = (
+        chat.stream(messages, cancel=cancel) if "cancel" in params else chat.stream(messages)
+    )
     try:
-        for token in chat.stream(build_messages(question, hits, history)):
+        for token in raw_stream:
+            if cancel is not None and cancel.cancelled:
+                return
             parts.append(token)
             yield "token", token
     except httpx.HTTPError as exc:
+        if cancel is not None and cancel.cancelled:
+            return
         log.warning("Chat request failed: %r", exc)
         yield "error", model_error_message(exc, "chat")
+        return
+    finally:
+        close = getattr(raw_stream, "close", None)
+        if callable(close):
+            close()
+    if cancel is not None and cancel.cancelled:
         return
     yield "final", finalize("".join(parts), hits)
