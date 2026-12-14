@@ -90,3 +90,40 @@ def test_historical_messages_without_kind_stay_readable_and_filter_chit_chat(set
 
         stored = client.get(f"/api/conversations/{conv_id}").json()["messages"]
         assert all(m["kind"] is None for m in stored)
+
+
+def test_interrupted_kind_is_persisted_and_returned(settings, embedder):
+    import threading
+    import time
+
+    started = threading.Event()
+    release = threading.Event()
+
+    class _InterruptChat(ScriptedChat):
+        def stream(self, messages, *, cancel=None):
+            yield "Risposta parziale "
+            started.set()
+            while not release.is_set() and not (cancel and cancel.cancelled):
+                time.sleep(0.01)
+
+    chat = _InterruptChat()
+    with TestClient(create_app(settings, embedder, chat)) as client:
+        setup_conversation(client)
+        conv_id = client.post("/api/conversations").json()["id"]
+
+        def _stop() -> None:
+            assert started.wait(timeout=2.0)
+            client.post(f"/api/conversations/{conv_id}/stop")
+            release.set()
+
+        t = threading.Thread(target=_stop)
+        t.start()
+        with client.stream(
+            "POST", f"/api/conversations/{conv_id}/messages", json={"question": "Penale?"}
+        ) as resp:
+            assert resp.status_code == 200
+            _ = resp.read()
+        t.join(timeout=2.0)
+
+        stored = client.get(f"/api/conversations/{conv_id}").json()["messages"]
+        assert stored[-1]["kind"] == "interrupted"

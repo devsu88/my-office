@@ -225,4 +225,12 @@ describe('LocalStatusBadge (ticket A1, FR-21)', () => {
     expect(dialog.textContent).toContain('Qwen3.5 4B')
     expect(dialog.textContent).toContain('Qwen3.5-4B-Q4_K_M.gguf')
   })
+
+  it('uses an idle non-green tone when zero documents exist (MO-24)', () => {
+    const status = deriveLocalStatus(OK_HEALTH, EMPTY, null)
+    expect(status.tone).toBe('idle')
+    expect(status.tone).not.toBe('ok')
+    expect(status.badgeLabel).toMatch(/nessun documento/i)
+    expect(status.degradedBanner).toBeNull()
+  })
 })
