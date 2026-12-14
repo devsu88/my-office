@@ -29,6 +29,7 @@ export const strings = {
   statusRowVersion: 'Versione',
   statusLastIndexedNone: 'Nessuna preparazione completata',
   statusModelUnavailable: 'Non disponibile',
+  statusModelFallback: 'Modello locale',
   statusAssistantActive: 'Assistente attivo su questo computer',
   statusAssistantActiveDetail:
     'Ricerca e risposte avvengono solo su questa macchina, senza connessioni esterne.',

@@ -14,6 +14,25 @@ export interface DerivedLocalStatus {
   degradedBanner: string | null
 }
 
+const MODEL_SHARD_SUFFIX = /-\d{5}-of-\d{5}$/i
+const MODEL_QUANT_TAIL =
+  /(?:^|[-_.])(?:I?Q\d+(?:_[A-Z0-9]+)*|B?F(?:16|32)|FP(?:16|32)|MXFP\d+|INT\d+)$/i
+
+/** Turn a technical model filename or path into a plain user-facing label (MO-22). */
+export function formatModelLabel(raw: string): string {
+  const baseName = raw.trim().replace(/^.*[\\/]/, '')
+  let name = baseName.replace(/\.gguf$/i, '').replace(MODEL_SHARD_SUFFIX, '')
+  while (MODEL_QUANT_TAIL.test(name)) {
+    name = name.replace(MODEL_QUANT_TAIL, '')
+  }
+  const cleaned = name
+    .replace(/[-_]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/[.-]+$/g, '')
+    .trim()
+  return cleaned || strings.statusModelFallback
+}
+
 /** Derive an honest, plain-language local status from real `/api/health` and document counts. */
 export function deriveLocalStatus(
   health: HealthState,

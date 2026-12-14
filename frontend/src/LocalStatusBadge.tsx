@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { SystemStatus } from './api'
 import { trapTabKey } from './focusTrap'
-import { deriveLocalStatus, type HealthState } from './localStatus'
+import { deriveLocalStatus, formatModelLabel, type HealthState } from './localStatus'
 import { strings } from './strings.it'
 import type { DocumentCounts } from './useDocuments'
 
@@ -16,13 +16,6 @@ function formatTimestamp(raw: string): string {
     hour: '2-digit',
     minute: '2-digit',
   }).format(date)
-}
-
-function formatModelLabel(raw: string): string {
-  const withoutExt = raw.replace(/\.gguf$/i, '')
-  const withoutQuant = withoutExt.replace(/-(?:I?Q\d+(?:_[A-Z0-9]+)*|B?F16)$/i, '')
-  const cleaned = withoutQuant.replace(/[-_]+/g, ' ').trim()
-  return cleaned || withoutExt || raw
 }
 
 interface LocalStatusBadgeProps {
@@ -187,7 +180,6 @@ export default function LocalStatusBadge({
                           <span className="status-model-label">
                             {formatModelLabel(systemStatus.chat_model)}
                           </span>
-                          <span className="status-model-tech mono">{systemStatus.chat_model}</span>
                         </div>
                       ) : (
                         <span className="mono">{strings.statusModelUnavailable}</span>

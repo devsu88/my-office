@@ -408,12 +408,6 @@ a:hover {
   font-weight: 500;
 }
 
-.status-model-tech {
-  font-size: var(--text-xs);
-  color: var(--muted);
-  word-break: break-all;
-}
-
 .status-value.status-tone-ok {
   color: var(--green);
 }
