@@ -289,10 +289,33 @@ Each item is checked by an automated test (T) using fakes, or manually with real
 - **D7 — Extended status endpoint (2026-12-13).** Keep `GET /api/health` unchanged and add
   `GET /api/status` in Slice B5. Model names come from optional `CHAT_MODEL` / `EMBED_MODEL` env
   vars with fallback to live `/v1/models` on the local `llama-server` (or `null` when unavailable).
-- **D8 — Default collection and date anchoring (2026-12-13).** Default collection is named
-  `Generale` (non-deletable). `SYSTEM_PROMPT` is not changed for current-date anchoring before
-  real-model evaluation in Slice C5.
+- **D8 — Default collection and date anchoring (2026-12-13; measured 2026-12-14, MO-19).** Default
+  collection is named `Generale` (non-deletable). `SYSTEM_PROMPT` stays strictly document-grounded
+  without system-clock injection: on 2026-12-14 (`Qwen3.5-4B-Q4_K_M.gguf`), baseline probes without
+  date injection achieved `AC-11` (`10/10`), `AC-14` (`PASS`), and `AC-15` (`PASS`), while
+  relative-date questions either hallucinated `"scaduta in futuro"` for `fattura_2026_047.pdf`
+  (issued 12/03/2026, due +30 days) or stated that the current date is unknown from the source.
+  Current-date anchoring remains deferred to avoid risking `OFF_TOPIC` regressions on calendar/date
+  queries.
 - **D9 — Stop generation server semantics (2026-12-13).** In Slice C3, stopping mid-generation
   cancels the upstream `llama-server` stream; if at least one token was streamed, the partial text
   is persisted with `kind: "interrupted"` and `citations: []`, labeled "Risposta interrotta" in
   UI, and excluded from `conversations.context()`. Stopping before the first token saves nothing.
+- **D10 — Original file opening instead of inline preview modal (2026-12-14, MO-22).** Clicking a
+  document name or «Apri originale» opens `/api/documents/{doc_id}/file` inline in a browser tab
+  (matching D5's no-pdf.js decision) rather than adding an in-app preview modal.
+- **D11 — Residual operational and security hardening dispositions (2026-12-14, MO-25 #1–#7).**
+  1. Deleting a collection declares a content merge into `Generale` (prior messages stay readable;
+     subsequent retrieval searches only `Generale`).
+  2. Concurrent generations on the same conversation return HTTP `409` (`post_message` lock).
+  3. Process death between upload storage and worker scheduling leaves `status='processing'`, which
+     startup `ingest.recover()` transitions to `failed` (`error='interrotto'`) for atomic retry.
+  4. `/api/documents/{doc_id}/file` sends `X-Content-Type-Options: nosniff` on all files and
+     `Content-Security-Policy: default-src 'none'; sandbox` on `.txt`/`.md` (omitting `sandbox` on
+     PDFs so Chrome's inline PDF viewer continues to render).
+  5. Uploads stream in 1 MB chunks capped at `MAX_UPLOAD_BYTES` (50 MB); large-PDF RAM streaming
+     is accepted as-is for personal-scale documents.
+  6. `/api/health` and `/api/status` probe chat and embedding servers concurrently
+     (`ThreadPoolExecutor(max_workers=2)`), and `_LlamaServer.model_name()` guards `isinstance(data[0], dict)`.
+  7. `LlamaEmbedder.from_url` and `LlamaChat.from_url` construct `httpx.Client(..., trust_env=False)`
+     so host proxy env vars (e.g. `NO_PROXY=[::1]`) never break loopback inference.

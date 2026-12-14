@@ -58,3 +58,30 @@ other than Italian.
 - For questions the documents don't answer, the app says it can't find the answer.
 - After a restart, past conversations are still there and can be continued.
 - `uv run pytest` passes with no models downloaded.
+
+## Addendum (2026-12-14): hybrid interface, collections, operational controls, and recorded decisions
+
+Following the hybrid-interface expansion (Slices A/B/C) and QA hardening (`MO-01`–`MO-25`), the
+shipped scope includes:
+
+- **Hybrid UI:** Single-column chat, right-side source drawer with supporting-sentence highlights
+  and «Apri originale» inline tab opening, left-side conversation drawer, and a plain-language
+  local-status badge/panel (`GET /api/health`, `GET /api/status`).
+- **Document collections:** Single collection per document and conversation (`Generale` non-deletable
+  default) with strict retrieval/prompt isolation, per-scope composer drafts, and collection
+  management from both Chat and Documenti.
+- **Ingestion & generation lifecycle:** Ordered real indexing stages (`queued → reading → indexing →
+  done`/`error`), atomic retry without duplicate chunks, drag-and-drop upload, mid-stream stop
+  persisting partial output as `kind: "interrupted"` (excluded from future prompt context), and
+  loopback-only API origin/host enforcement.
+- **Recorded product decisions:**
+  - *No inline document preview modal (`MO-22`):* «Apri originale» opens the file inline in a
+    browser tab with `X-Content-Type-Options: nosniff` (plus `Content-Security-Policy:
+    default-src 'none'; sandbox` on `.txt`/`.md`), avoiding an in-app PDF/text viewer.
+  - *No system-clock injection in `SYSTEM_PROMPT` (`MO-19` / `D8`):* Prompt stays strictly
+    document-grounded; relative-date anchoring against today's date was measured on 2026-12-14
+    and remains an explicitly documented limitation (see `docs/c5-closure-report.md`).
+  - *Residual operational dispositions (`MO-25` #1–#7):* Declared conversation merge to `Generale`
+    on collection delete, `409` concurrent-generation lock, startup recovery + retry for orphaned
+    uploads, `nosniff`/CSP headers, streaming 1 MB / 50 MB upload cap, concurrent health/status
+    probes with defensive `data[0]` check, and `trust_env=False` on local `llama-server` clients.
