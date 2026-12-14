@@ -550,4 +550,71 @@ describe('DocumentsView (ticket A5, §4.6)', () => {
       screen.getByRole('button', { name: strings.renameCollection }).hasAttribute('disabled'),
     ).toBe(true)
   })
+
+  it('clears hidden search query on collection switch and matches accent-insensitively (MO-23)', () => {
+    const docsWithAccents: DocumentInfo[] = [
+      { ...DOCS[0], id: 10, name: 'Relazione città.pdf', collection_id: 1 },
+      { ...DOCS[0], id: 11, name: 'Verbale.pdf', collection_id: 2 },
+    ]
+    const cols: CollectionInfo[] = [
+      { id: 1, name: 'Generale', is_default: true, documents_total: 1, documents_ready: 1 },
+      { id: 2, name: 'Contratti', is_default: false, documents_total: 1, documents_ready: 1 },
+    ]
+    const makeColsState = (activeId: number): CollectionsState => ({
+      collections: cols,
+      activeId,
+      defaultId: 1,
+      loading: false,
+      error: null,
+      setActiveId: vi.fn(),
+      refresh: vi.fn(async () => cols),
+      createCollection: vi.fn(async () => cols[0]),
+      renameCollection: vi.fn(async () => cols[0]),
+      deleteCollection: vi.fn(async () => {}),
+    })
+
+    const { rerender } = render(
+      <DocumentsView
+        documentsState={makeState(docsWithAccents)}
+        collectionsState={makeColsState(1)}
+      />,
+    )
+
+    const searchInput = screen.getByLabelText<HTMLInputElement>(strings.documentsSearchLabel)
+    fireEvent.change(searchInput, { target: { value: 'citta' } })
+    expect(screen.getByText('Relazione città.pdf')).toBeTruthy()
+
+    // Switch to collection 2: search query resets and does not hide Verbale.pdf.
+    rerender(
+      <DocumentsView
+        documentsState={makeState(docsWithAccents)}
+        collectionsState={makeColsState(2)}
+      />,
+    )
+    expect(screen.getByLabelText<HTMLInputElement>(strings.documentsSearchLabel).value).toBe('')
+    expect(screen.getByText('Verbale.pdf')).toBeTruthy()
+
+    // Switch back to collection 1: query remains cleared.
+    rerender(
+      <DocumentsView
+        documentsState={makeState(docsWithAccents)}
+        collectionsState={makeColsState(1)}
+      />,
+    )
+    expect(screen.getByLabelText<HTMLInputElement>(strings.documentsSearchLabel).value).toBe('')
+  })
+
+  it('ignores non-file drags and clears active drag state on window dragend (MO-23)', () => {
+    render(<DocumentsView documentsState={makeState(DOCS)} />)
+
+    const dropzone = document.querySelector<HTMLElement>('.upload')!
+    fireEvent.dragEnter(dropzone, { dataTransfer: { types: ['text/plain'] } })
+    expect(dropzone.dataset.dragging).toBeUndefined()
+
+    fireEvent.dragEnter(dropzone, { dataTransfer: { types: ['Files'] } })
+    expect(dropzone.dataset.dragging).toBe('true')
+
+    fireEvent(window, new Event('dragend'))
+    expect(dropzone.dataset.dragging).toBeUndefined()
+  })
 })

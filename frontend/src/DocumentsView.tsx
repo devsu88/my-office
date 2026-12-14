@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import { api, ApiError, type DocumentInfo } from './api'
 import { CollectionFormDialog } from './CollectionSelector'
 import ConfirmDialog from './ConfirmDialog'
@@ -15,6 +15,19 @@ interface DocumentsViewProps {
   documentsState?: DocumentsState
   collectionsState?: CollectionsState
   streaming?: boolean
+}
+
+function normalizeSearchText(raw: string): string {
+  return raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+}
+
+function isFileDrag(event: DragEvent<HTMLDivElement>): boolean {
+  const types = event.dataTransfer?.types
+  if (!types || types.length === 0) return true
+  return Array.from(types).includes('Files')
 }
 
 function formatMime(mime: string): string {
@@ -88,7 +101,10 @@ function DocumentsViewContent({
   } | null>(null)
   const [busyDocs, setBusyDocs] = useState<Record<number, 'moving' | 'retrying' | 'deleting'>>({})
   const [errors, setErrors] = useState<Array<{ id: number; text: string }>>([])
-  const [searchQuery, setSearchQuery] = useState('')
+  const [searchState, setSearchState] = useState<{ scope: string; value: string }>({
+    scope: '',
+    value: '',
+  })
   const [pendingDelete, setPendingDelete] = useState<DocumentInfo | null>(null)
   const [collectionDialog, setCollectionDialog] = useState<'create' | 'rename' | null>(null)
   const [showAllForActive, setShowAllForActive] = useState<number | null>(null)
@@ -152,10 +168,30 @@ function DocumentsViewContent({
     )
   }, [documents, hasCollections, filterMode, activeCollectionId, collectionsState])
 
+  const searchScope = `${filterMode}:${activeCollectionId ?? 'none'}`
+  if (searchState.scope && searchState.scope !== searchScope) {
+    setSearchState({ scope: searchScope, value: '' })
+  }
+  const searchQuery = searchState.scope === searchScope ? searchState.value : ''
+  const setSearchQuery = (value: string) => setSearchState({ scope: searchScope, value })
+
+  useEffect(() => {
+    const resetDrag = () => {
+      dragDepth.current = 0
+      setIsDragging(false)
+    }
+    window.addEventListener('dragend', resetDrag)
+    window.addEventListener('drop', resetDrag)
+    return () => {
+      window.removeEventListener('dragend', resetDrag)
+      window.removeEventListener('drop', resetDrag)
+    }
+  }, [])
+
   const filtered = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase()
+    const q = normalizeSearchText(searchQuery.trim())
     if (!q) return collectionFiltered
-    return collectionFiltered.filter((d) => d.name.toLowerCase().includes(q))
+    return collectionFiltered.filter((d) => normalizeSearchText(d.name).includes(q))
   }, [collectionFiltered, searchQuery])
 
   const visibleCounts = useMemo(() => countDocuments(collectionFiltered), [collectionFiltered])
@@ -242,6 +278,7 @@ function DocumentsViewContent({
   }
 
   function onDragEnter(event: DragEvent<HTMLDivElement>) {
+    if (!isFileDrag(event)) return
     event.preventDefault()
     if (uploadBlocked) return
     dragDepth.current += 1
@@ -249,6 +286,7 @@ function DocumentsViewContent({
   }
 
   function onDragOver(event: DragEvent<HTMLDivElement>) {
+    if (!isFileDrag(event)) return
     event.preventDefault()
     if (event.dataTransfer) {
       event.dataTransfer.dropEffect = uploadBlocked ? 'none' : 'copy'
@@ -307,6 +345,9 @@ function DocumentsViewContent({
     setDocBusy(target.id, 'deleting')
     try {
       await api.deleteDocument(target.id)
+      if (collectionFiltered.length <= 1) {
+        setSearchState({ scope: searchScope, value: '' })
+      }
       uploadInputRef.current?.focus()
     } catch (e) {
       setErrors([makeError(e instanceof ApiError ? e.message : strings.genericError)])
@@ -567,7 +608,8 @@ function DocumentsViewContent({
               <p className="muted">{strings.documentsSearchCount(0, collectionFiltered.length)}</p>
             </div>
           ) : (
-            <table className="documents-table">
+            <div className="documents-table-wrap">
+              <table className="documents-table">
               <caption className="visually-hidden">{strings.documentsCaption}</caption>
               <thead>
                 <tr>
@@ -678,7 +720,8 @@ function DocumentsViewContent({
                   )
                 })}
               </tbody>
-            </table>
+              </table>
+            </div>
           )}
         </>
       )}

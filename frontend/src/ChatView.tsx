@@ -81,6 +81,7 @@ export default function ChatView({
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [pendingDelete, setPendingDelete] = useState<ConversationSummary | null>(null)
   const [stopping, setStopping] = useState(false)
+  const [switchingConversation, setSwitchingConversation] = useState(false)
   const [composerHeight, setComposerHeight] = useState(176)
   const [scrolledUpDuringStream, setScrolledUpDuringStream] = useState(false)
   const [liveAnnouncement, setLiveAnnouncement] = useState('')
@@ -142,6 +143,14 @@ export default function ChatView({
         : null,
     [hasCollections, collectionsState, activeCollectionId],
   )
+
+  const [prevCollectionForSwitch, setPrevCollectionForSwitch] = useState(activeCollectionId)
+  if (prevCollectionForSwitch !== activeCollectionId) {
+    setPrevCollectionForSwitch(activeCollectionId)
+    if (switchingConversation) {
+      setSwitchingConversation(false)
+    }
+  }
 
   const draftScopeKey = (collectionId: number | undefined, convId: number | null) =>
     `${collectionId ?? 'none'}:${convId ?? 'new'}`
@@ -323,6 +332,8 @@ export default function ChatView({
   async function open(id: number) {
     if (pending) return
     const current = ++selection.current
+    const hadActive = activeId !== null || messages.length > 0
+    if (hadActive) setSwitchingConversation(true)
     setError(null)
     setFailedQuestion(null)
     try {
@@ -333,12 +344,15 @@ export default function ChatView({
       setPicked(null)
     } catch (e) {
       if (current === selection.current) showError(e)
+    } finally {
+      if (current === selection.current) setSwitchingConversation(false)
     }
   }
 
   function startNew() {
     if (pending) return
     selection.current++
+    setSwitchingConversation(false)
     setActiveId(null)
     setMessages([])
     setPicked(null)
@@ -442,7 +456,16 @@ export default function ChatView({
 
   async function submitQuestion(rawText: string) {
     const text = rawText.trim()
-    if (!text || pending || assistantDown || composerBlockedByDocs || collectionsUnavailable) return
+    if (
+      !text ||
+      pending ||
+      switchingConversation ||
+      assistantDown ||
+      composerBlockedByDocs ||
+      collectionsUnavailable
+    ) {
+      return
+    }
     setError(null)
     setFailedQuestion(null)
     setStopping(false)
@@ -676,9 +699,11 @@ export default function ChatView({
         : strings.collectionsBlockedComposer
       : composerBlockedByDocs
         ? docsBlockingReason
-        : pending
-          ? strings.streamingComposerHint
-          : null
+        : switchingConversation
+          ? strings.switchingConversation
+          : pending
+            ? strings.streamingComposerHint
+            : null
   const describedBy = [composerHintId, composerNotice ? composerStatusId : null]
     .filter(Boolean)
     .join(' ')
@@ -967,6 +992,7 @@ export default function ChatView({
                   disabled={
                     !question.trim() ||
                     !!pending ||
+                    switchingConversation ||
                     assistantDown ||
                     composerBlockedByDocs ||
                     collectionsUnavailable

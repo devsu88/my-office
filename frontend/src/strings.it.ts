@@ -207,6 +207,7 @@ export const strings = {
   send: 'Invia',
   stopGeneration: 'Interrompi',
   stoppingGeneration: 'Interruzione…',
+  switchingConversation: 'Apertura conversazione in corso…',
   interruptedLabel: 'Risposta interrotta',
   you: 'Tu',
   assistant: 'my-office',

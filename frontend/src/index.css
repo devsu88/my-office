@@ -708,6 +708,11 @@ label.button:has(input:focus-visible) {
   margin: 0;
 }
 
+.documents-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
 .documents-table {
   width: 100%;
   border-collapse: collapse;
@@ -1915,6 +1920,21 @@ label.button:has(input:focus-visible) {
   font-size: var(--text-sm);
 }
 
+@media (max-width: 1020px) and (min-width: 761px) {
+  .documents-table th,
+  .documents-table td {
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .documents-table td:first-child a {
+    overflow-wrap: anywhere;
+  }
+
+  .doc-collection-select {
+    max-width: 130px;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .inline-cite,
   .source-list-card,
@@ -2035,7 +2055,12 @@ label.button:has(input:focus-visible) {
     width: 100%;
   }
 
-  .documents-table {
+  .documents-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.documents-table {
     border: none;
     background: transparent;
     box-shadow: none;

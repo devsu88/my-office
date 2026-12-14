@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { DocumentInfo } from './api'
 import ChatView from './ChatView'
@@ -409,4 +409,77 @@ it('scrolls thread error alert into view above the sticky composer (MO-13)', asy
 
   await vi.waitFor(() => expect(scrollSpy).toHaveBeenCalledWith({ top: 78 }))
   vi.restoreAllMocks()
+})
+
+it('disables Send while switching away from an open conversation until the next one finishes loading (MO-23)', async () => {
+  let releaseSecond!: (res: Response) => void
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string) => {
+      if (url === '/api/conversations') {
+        return Promise.resolve(
+          Response.json([
+            { id: 1, title: 'Prima', created_at: '', updated_at: '' },
+            { id: 2, title: 'Seconda', created_at: '', updated_at: '' },
+          ]),
+        )
+      }
+      if (url === '/api/conversations/1') {
+        return Promise.resolve(
+          Response.json({
+            id: 1,
+            title: 'Prima',
+            created_at: '',
+            updated_at: '',
+            messages: [{ id: 10, role: 'user', content: 'Messaggio prima', citations: [] }],
+          }),
+        )
+      }
+      if (url === '/api/conversations/2') {
+        return new Promise<Response>((resolve) => {
+          releaseSecond = resolve
+        })
+      }
+      return Promise.resolve(Response.json([]))
+    }),
+  )
+
+  render(<ChatView />)
+  // Open conversation 1.
+  fireEvent.click(screen.getByRole('button', { name: strings.conversationsButton }))
+  const drawer1 = screen.getByRole('dialog', { name: strings.conversationsLabel })
+  fireEvent.click(await within(drawer1).findByRole('button', { name: 'Prima' }))
+  await screen.findByText('Messaggio prima')
+
+  // Prepare a question and start switching to conversation 2 (slow).
+  fireEvent.change(screen.getByLabelText(strings.questionLabel), {
+    target: { value: 'Domanda per seconda' },
+  })
+  const sendBtn = screen.getByRole('button', { name: strings.send }) as HTMLButtonElement
+  expect(sendBtn.disabled).toBe(false)
+
+  fireEvent.click(screen.getByRole('button', { name: strings.conversationsButton }))
+  const drawer2 = screen.getByRole('dialog', { name: strings.conversationsLabel })
+  fireEvent.click(await within(drawer2).findByRole('button', { name: 'Seconda' }))
+
+  expect(sendBtn.disabled).toBe(true)
+
+  await act(async () => {
+    releaseSecond(
+      Response.json({
+        id: 2,
+        title: 'Seconda',
+        created_at: '',
+        updated_at: '',
+        messages: [{ id: 20, role: 'user', content: 'Messaggio seconda', citations: [] }],
+      }),
+    )
+  })
+
+  await screen.findByText('Messaggio seconda')
+  expect(screen.queryByText(strings.switchingConversation)).toBeNull()
+  fireEvent.change(screen.getByLabelText(strings.questionLabel), {
+    target: { value: 'Domanda in seconda' },
+  })
+  expect(sendBtn.disabled).toBe(false)
 })
