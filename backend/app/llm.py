@@ -90,7 +90,7 @@ class _LlamaServer:
             if response.status_code != 200:
                 return None
             data = response.json().get("data")
-            if isinstance(data, list) and data:
+            if isinstance(data, list) and data and isinstance(data[0], dict):
                 model_id = data[0].get("id")
                 if isinstance(model_id, str) and model_id.strip():
                     # llama-server often reports a POSIX or Windows file path: expose only basename.
@@ -106,7 +106,7 @@ class LlamaEmbedder(_LlamaServer):
 
     @classmethod
     def from_url(cls, base_url: str) -> "LlamaEmbedder":
-        return cls(httpx.Client(base_url=base_url, timeout=120))
+        return cls(httpx.Client(base_url=base_url, timeout=120, trust_env=False))
 
     def embed(self, texts: list[str], *, cancel: CancelToken | None = None) -> list[list[float]]:
         if cancel is not None and cancel.cancelled:
@@ -132,7 +132,9 @@ class LlamaChat(_LlamaServer):
 
     @classmethod
     def from_url(cls, base_url: str) -> "LlamaChat":
-        return cls(httpx.Client(base_url=base_url, timeout=httpx.Timeout(120, connect=5)))
+        return cls(
+            httpx.Client(base_url=base_url, timeout=httpx.Timeout(120, connect=5), trust_env=False)
+        )
 
     def stream(self, messages: list[dict], *, cancel: CancelToken | None = None) -> Iterator[str]:
         if cancel is not None and cancel.cancelled:

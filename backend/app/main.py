@@ -1,4 +1,5 @@
 import asyncio
+import concurrent.futures
 import contextlib
 import json
 import logging
@@ -151,15 +152,23 @@ def create_app(
 
     @app.get("/api/health")
     def health() -> dict:
-        return {"status": "ok", "chat": chat.healthy(), "embeddings": embedder.healthy()}
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            chat_ok = pool.submit(chat.healthy)
+            embed_ok = pool.submit(embedder.healthy)
+            return {"status": "ok", "chat": chat_ok.result(), "embeddings": embed_ok.result()}
 
     @app.get("/api/status")
     def status(conn: Conn) -> dict:
         """B5 / FR-21: measured local runtime info (never invented values)."""
         summary = ingest.status_summary(conn)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            chat_name = pool.submit(_resolve_model_name, settings.chat_model, chat)
+            embed_name = pool.submit(_resolve_model_name, settings.embedding_model, embedder)
+            chat_model = chat_name.result()
+            embedding_model = embed_name.result()
         return {
-            "chat_model": _resolve_model_name(settings.chat_model, chat),
-            "embedding_model": _resolve_model_name(settings.embedding_model, embedder),
+            "chat_model": chat_model,
+            "embedding_model": embedding_model,
             "documents": summary["documents"],
             "last_indexed_at": summary["last_indexed_at"],
             "version": settings.version,
@@ -246,15 +255,18 @@ def create_app(
         path = ingest.file_path(settings.files_dir, doc_id, doc["mime"]) if doc else None
         if path is None or not path.is_file():
             raise HTTPException(404, "Documento non trovato")
+        headers = {"X-Content-Type-Options": "nosniff"}
         if doc["mime"] == "application/pdf":
             media_type = "application/pdf"
         else:  # FR-14: .txt and .md open as plain text, declared in the file's own encoding
             media_type = f"text/plain; charset={ingest.text_encoding(path.read_bytes())}"
+            headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
         return FileResponse(
             path,
             media_type=media_type,
             filename=doc["name"],
             content_disposition_type="inline",
+            headers=headers,
         )
 
     # --- conversations --------------------------------------------------------------------------
