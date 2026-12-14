@@ -12,9 +12,11 @@ access is the one-time model download.
 Inspired by [mfranzon/local-office](https://github.com/mfranzon/local-office); this is an
 independent implementation. The UI is in Italian only.
 
-![A cited answer: the chip opens the passage in the side panel, with the supporting sentences marked](docs/screenshots/chat.png)
+![A cited answer in the single-column chat, with numbered citations and source cards](docs/screenshots/chat.png)
 
-![The documents page: upload and the state of each file](docs/screenshots/documents.png)
+![The documents page: collections, upload, indexing state and document actions](docs/screenshots/documents.png)
+
+![The in-app document preview: extracted text, clearly labelled as not the rendered PDF page](docs/screenshots/preview.png)
 
 ## What it does
 
@@ -22,7 +24,9 @@ independent implementation. The UI is in Italian only.
 - **Documents.** Drag and drop or pick digital PDFs (scans are not supported yet), `.txt` and `.md` files, up to 50 MB each. Text files may be UTF-8, UTF-16 with a BOM, or Windows-1252. Indexing shows real stages (**In coda → Lettura del documento → Indicizzazione → Pronto / Errore**) with no fabricated percentages, and failed documents can be retried with **Riprova**.
 - **Ask.** Single-column chat with streams token by token, numbered inline citations `[n]`, numbered source cards, and a calm **Informazione non trovata nei documenti** card when the documents do not hold the answer. You can stop generation at any time with **Interrompi** (saving non-empty partial text as **Risposta interrotta**, excluded from subsequent conversation context).
 - **Source drawer.** Clicking a citation chip or source card opens the accessible source drawer showing the cited passage (with supporting sentences marked as a hint) and an explicit **Apri originale a pagina N** link. Citations of deleted documents remain readable as historical excerpts without a broken link.
-- **Local status.** A persistent header badge and status panel (`/api/status`) report real backend/model reachability, loaded model names, document counts, last completed indexing timestamp, and app version in plain Italian.
+- **Document preview.** From **Documenti**, **Anteprima** opens the extracted text already in the local index (capped at 50,000 characters), clearly labelled as extracted text rather than the rendered PDF page, with **Apri originale** for the real file.
+- **Dates.** The current local date is given to the model, so questions about deadlines and terms can tell past from future. A relative term with no start date in the documents can still be extrapolated by the small model: check the citation.
+- **Local status.** A persistent **100% locale** header badge and status panel (`/api/status`) report real backend/model reachability, document counts, last completed indexing timestamp, and app version in plain Italian, with friendly model names (no `.gguf` filenames).
 - **Chit-chat and the library.** Greetings, off-topic questions, and questions to the assistant get fixed replies, and "how many documents are there?" lists the ready documents of the active collection with their page counts.
 
 ## Models
@@ -55,7 +59,9 @@ half second: read it as an order of magnitude. The 16 GB RAM is not measured her
 - **Ingestion:** pages are split into chunks of about 800 characters, never across two pages, and
   each chunk is embedded and indexed for keywords.
 - **Search:** keyword and vector search are fused with Reciprocal Rank Fusion; the top 6 chunks go
-  to the model as numbered sources.
+  to the model as numbered sources. The vector index is partitioned by collection, so a scoped
+  search only scans its own collection (measured p50 22.4 ms with 10,000 chunks in the searched
+  collection, no cross-collection leakage).
 - **Citations:** the model cites sources as `[n]`; the backend turns them into file and page links.
 
 ## Requirements
@@ -105,10 +111,11 @@ become **Pronto**, then ask on the **Chat** page.
 ### User guide
 
 - **First launch & uploads:** on **Documenti**, drag and drop files or use **Carica documenti**. If a file fails (e.g. an unreachable model or an error), use **Riprova** on that row once the issue is resolved.
-- **Collections:** create collections (for example *Contratti* or *Fatture*) from the chat bar, move documents between collections on **Documenti**, and switch tabs to keep conversations and answers isolated.
+- **Collections:** create and rename collections (for example *Contratti* or *Fatture*) from **Documenti** or the chat bar, move documents between collections on **Documenti**, and switch collections to keep conversations and answers isolated.
 - **Verifying sources:** click any `[n]` badge or source card under an answer to inspect the exact passage in the source drawer, then click **Apri originale a pagina N** to open the original file.
 - **Stopping an answer:** click **Interrompi** while an answer is streaming to stop the local model. Any partial text already generated is marked **Risposta interrotta** and ignored by follow-up questions.
-- **Local status:** click the status badge in the top bar (**Stato del sistema locale**) to check whether the local chat and search services are active, which models are loaded, and when indexing last completed.
+- **Document preview:** click **Anteprima** on a ready document to read its extracted text without leaving the app; use **Apri originale** for the real file (PDFs open at the cited page from a citation).
+- **Local status:** click the **100% locale** badge in the top bar to check whether the local chat and search services are active, which models are loaded, and when indexing last completed.
 
 Your data (the SQLite database and the uploaded files) lives in `~/.local/share/my-office`.
 
@@ -145,7 +152,9 @@ documents can't be sent to another host by mistake. `scripts/serve-models.sh` al
   ```
 
   The target is at least 8 of 10 correct answers with the right page, and every out-of-scope
-  message refused with a fixed reply. `samples/` holds the Italian sample documents;
+  message refused with a fixed reply. Latest recorded run (2026-12-14, see
+  `docs/c5-closure-report.md`): 10/10 answerable, 38/38 out-of-scope refused, follow-ups 3/3;
+  `scripts/verify.sh` green with 409 backend tests, 139 frontend tests and 12 end-to-end tests. `samples/` holds the Italian sample documents;
   `uv run scripts/make_samples.py` regenerates them. The other measurements (`measure_offtopic.py`,
   `measure_followups.py`, `measure_highlights.py`) are described in `CLAUDE.md`.
 
@@ -174,7 +183,8 @@ branch before it is merged.
   similar documents, and a wrong page count when asked about one document's pages).
 - Digital PDFs only: scanned pages give no text.
 - Italian only, for the UI and for the replies.
-- One user, one machine.
+- One user, one machine. No installer yet: setup is the manual steps above, and Docker Compose is
+  not yet verified end to end.
 
 ## Not supported yet
 
